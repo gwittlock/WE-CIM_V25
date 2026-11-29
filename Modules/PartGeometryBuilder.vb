@@ -491,10 +491,14 @@ Public Module PartGeometryBuilder
             ' A circle is inherently closed and requires
             ' no endpoint ordering.
             profile.Segments.Add(
-        New GeoProfileSegment With {
-            .Entity = circle,
-            .Reversed = False
-        })
+    New GeoProfileSegment With {
+        .Entity = circle,
+        .Reversed = False
+    })
+
+            profile.SignedArea = CalculateGeoProfileSignedArea(profile)
+
+            'profiles.Add(profile)
 
             profiles.Add(profile)
 
@@ -1184,47 +1188,121 @@ Public Module PartGeometryBuilder
 
     End Function
 
-
-
     Private Function ValidateGeoProfileSegments(
     profile As GeoProfile,
     gapTolerance As Double) As Boolean
 
         If profile Is Nothing OrElse
-           profile.Segments.Count = 0 Then
+       profile.Entities Is Nothing OrElse
+       profile.Segments Is Nothing Then
+
             Return False
+
+        End If
+
+        If profile.Entities.Count = 0 OrElse
+       profile.Segments.Count = 0 Then
+
+            Return False
+
         End If
 
         If profile.Segments.Count <> profile.Entities.Count Then
             Return False
         End If
 
-        For i As Integer = 0 To profile.Segments.Count - 2
+        ' Validate entity membership.
+        Dim remainingEntities As New List(Of GeoEntity)(
+        profile.Entities)
 
-            Dim endPoint As GeoPoint =
-                GetSegmentEndPoint(profile.Segments(i))
+        For Each segment As GeoProfileSegment In profile.Segments
 
-            Dim nextStart As GeoPoint =
-                GetSegmentStartPoint(profile.Segments(i + 1))
-
-            If Not PointsWithinGap(
-    endPoint, nextStart, gapTolerance) Then
+            If segment Is Nothing OrElse
+           segment.Entity Is Nothing Then
 
                 Return False
+
+            End If
+
+            Dim entityIndex As Integer =
+            remainingEntities.FindIndex(
+                Function(entity) Object.ReferenceEquals(
+                    entity, segment.Entity))
+
+            If entityIndex < 0 Then
+                Return False
+            End If
+
+            remainingEntities.RemoveAt(entityIndex)
+
+        Next
+
+        If remainingEntities.Count <> 0 Then
+            Return False
+        End If
+
+        ' Reject duplicate entity references.
+        For i As Integer = 0 To profile.Entities.Count - 1
+
+            For j As Integer = i + 1 To profile.Entities.Count - 1
+
+                If Object.ReferenceEquals(
+                profile.Entities(i),
+                profile.Entities(j)) Then
+
+                    Return False
+
+                End If
+
+            Next
+
+        Next
+
+
+        ' A circle must constitute its own closed profile.
+        For Each segment As GeoProfileSegment In profile.Segments
+
+            If TypeOf segment.Entity Is GeoCircle Then
+
+                Return profile.IsClosed AndAlso
+               profile.Segments.Count = 1
+
             End If
 
         Next
 
+
+
+        ' Validate continuity between consecutive segments.
+        For i As Integer = 0 To profile.Segments.Count - 2
+
+            Dim endPoint As GeoPoint =
+            GetSegmentEndPoint(profile.Segments(i))
+
+            Dim nextStart As GeoPoint =
+            GetSegmentStartPoint(profile.Segments(i + 1))
+
+            If Not PointsWithinGap(
+            endPoint, nextStart, gapTolerance) Then
+
+                Return False
+
+            End If
+
+        Next
+
+        ' Validate closure when required.
         If profile.IsClosed Then
 
             Dim lastEnd As GeoPoint =
-                GetSegmentEndPoint(
-                    profile.Segments(profile.Segments.Count - 1))
+            GetSegmentEndPoint(
+                profile.Segments(profile.Segments.Count - 1))
 
             Dim firstStart As GeoPoint =
-                GetSegmentStartPoint(profile.Segments(0))
+            GetSegmentStartPoint(profile.Segments(0))
 
-            If Not PointsWithinGap(lastEnd, firstStart, gapTolerance) Then
+            If Not PointsWithinGap(
+            lastEnd, firstStart, gapTolerance) Then
 
                 Return False
 
@@ -2176,9 +2254,6 @@ Public Module PartGeometryBuilder
 
         End If
 
-
-
-
         If requireClosed AndAlso Not profile.IsClosed Then
             Return Nothing
         End If
@@ -2303,13 +2378,37 @@ Public Module PartGeometryBuilder
                     Return Nothing
                 End If
 
-                path.Add(
-                    New ToolShapes.ArcSegment2D(
-                        center,
-                        arc.Radius,
+                Dim sweep As Double =
+                    ToolShapes.Geometry2D.GetDirectedArcSweep(
                         startAngle,
                         endAngle,
-                        clockwise))
+                        clockwise)
+
+                If Double.IsNaN(sweep) Then
+                    Return Nothing
+                End If
+
+                Dim convertedArc As New ToolShapes.ArcSegment2D(
+                    center,
+                    arc.Radius,
+                    startAngle,
+                    endAngle,
+                    clockwise)
+
+                ' Reject endpoint collapse on nonzero partial arcs.
+                If sweep > 0.0 AndAlso
+                        sweep < Math.PI * 2.0 Then
+
+                    If convertedArc.StartPoint.X = convertedArc.EndPoint.X AndAlso
+                            convertedArc.StartPoint.Y = convertedArc.EndPoint.Y Then
+
+                        Return Nothing
+
+                    End If
+
+                End If
+
+                path.Add(convertedArc)
 
             ElseIf TypeOf segment.Entity Is GeoCircle Then
 
@@ -2338,8 +2437,8 @@ Public Module PartGeometryBuilder
         If(segment.Reversed, 0.0, Math.PI * 2.0)
 
                 Dim center As New PointF(
-    CSng(circle.Center.X),
-    CSng(circle.Center.Y))
+                    CSng(circle.Center.X),
+                    CSng(circle.Center.Y))
 
                 If Not IsValidCircularPathRange(center, circle.Radius) Then
                     Return Nothing
@@ -2351,12 +2450,12 @@ Public Module PartGeometryBuilder
 
 
                 path.Add(
-    New ToolShapes.ArcSegment2D(
-        center,
-        circle.Radius,
-        startAngle,
-        endAngle,
-        segment.Reversed))
+                    New ToolShapes.ArcSegment2D(
+                        center,
+                        circle.Radius,
+                        startAngle,
+                        endAngle,
+                        segment.Reversed))
 
             Else
 
@@ -2370,6 +2469,175 @@ Public Module PartGeometryBuilder
 
     End Function
 
+    Private Function HasInvalidAdjacentIntersection(
+    segmentA As ToolShapes.IPathSegment,
+    segmentB As ToolShapes.IPathSegment,
+    tolerance As Double) As Boolean
+
+        Dim lineA As LineSegment2D =
+        TryCast(segmentA, LineSegment2D)
+
+        Dim lineB As LineSegment2D =
+        TryCast(segmentB, LineSegment2D)
+
+        Dim arcA As ArcSegment2D =
+        TryCast(segmentA, ArcSegment2D)
+
+        Dim arcB As ArcSegment2D =
+        TryCast(segmentB, ArcSegment2D)
+
+        ' Line / Line
+        If lineA IsNot Nothing AndAlso
+       lineB IsNot Nothing Then
+
+            Return DoLineSegmentsOverlap(
+            lineA, lineB, tolerance) OrElse
+               DoLineSegmentsCross(
+            lineA, lineB, tolerance)
+
+        End If
+
+        ' Line / Arc
+        If lineA IsNot Nothing AndAlso
+       arcB IsNot Nothing Then
+
+            Return DoLineArcSegmentsCross(
+            lineA, arcB, tolerance)
+
+        End If
+
+        ' Arc / Line
+        If arcA IsNot Nothing AndAlso
+       lineB IsNot Nothing Then
+
+            Return DoLineArcSegmentsCross(
+            lineB, arcA, tolerance)
+
+        End If
+
+        ' Arc / Arc
+        If arcA IsNot Nothing AndAlso
+       arcB IsNot Nothing Then
+
+            Return DoArcSegmentsOverlap(
+            arcA, arcB, tolerance) OrElse
+               DoArcSegmentsCross(
+            arcA, arcB, tolerance)
+
+        End If
+
+        ' Unsupported segment combination.
+        Return True
+
+    End Function
+
+    Private Function HasInvalidPathIntersections(
+    path As ToolShapes.IPath2D,
+    tolerance As Double) As Boolean
+
+        If path Is Nothing Then Return True
+
+        Dim segments As List(Of ToolShapes.IPathSegment) =
+        path.Segments.ToList()
+
+        If segments.Count = 0 Then Return True
+
+        For i As Integer = 0 To segments.Count - 1
+
+            For j As Integer = i + 1 To segments.Count - 1
+
+                Dim segmentA As ToolShapes.IPathSegment =
+                segments(i)
+
+                Dim segmentB As ToolShapes.IPathSegment =
+                segments(j)
+
+                Dim adjacent As Boolean =
+                j = i + 1 OrElse
+                (i = 0 AndAlso j = segments.Count - 1)
+
+                If adjacent Then
+
+                    If HasInvalidAdjacentIntersection(
+                    segmentA,
+                    segmentB,
+                    tolerance) Then
+
+                        Return True
+
+                    End If
+
+                    ' A two-segment closed boundary may
+                    ' legitimately share both endpoints.
+                    If segments.Count > 2 Then
+
+                        Dim closingPair As Boolean =
+        i = 0 AndAlso j = segments.Count - 1
+
+                        ' Reject an unintended second connection
+                        ' between adjacent segments.
+                        If closingPair Then
+
+                            If PointsWithinTolerance(
+            segmentA.EndPoint,
+            segmentB.StartPoint,
+            tolerance) Then
+
+                                Return True
+
+                            End If
+
+                        Else
+
+                            If PointsWithinTolerance(
+            segmentA.StartPoint,
+            segmentB.EndPoint,
+            tolerance) Then
+
+                                Return True
+
+                            End If
+
+                        End If
+
+                        ' Reject coincident starts or coincident ends.
+                        If PointsWithinTolerance(
+        segmentA.StartPoint,
+        segmentB.StartPoint,
+        tolerance) OrElse
+       PointsWithinTolerance(
+        segmentA.EndPoint,
+        segmentB.EndPoint,
+        tolerance) Then
+
+                            Return True
+
+                        End If
+
+                    End If
+
+                Else
+
+                    If ToolShapes.Geometry2D.SegmentsIntersect(
+                    segmentA,
+                    segmentB,
+                    tolerance) Then
+
+                        Return True
+
+                    End If
+
+                End If
+
+            Next
+
+        Next
+
+        Return False
+
+    End Function
+
+
     Private Function CreateContainmentPath(
     profile As GeoProfile,
     gapTolerance As Double) As ToolShapes.IPath2D
@@ -2381,6 +2649,43 @@ Public Module PartGeometryBuilder
 
         End If
 
+        ' Validate gap tolerance before using it.
+        If Double.IsNaN(gapTolerance) OrElse
+       Double.IsInfinity(gapTolerance) OrElse
+       gapTolerance < 0.0 Then
+
+            Return Nothing
+
+        End If
+
+        Dim tolerance As Double =
+        Math.Max(gapTolerance, 0.000001)
+
+        ' Validate source profile membership and continuity.
+        If Not ValidateGeoProfileSegments(
+        profile, gapTolerance) Then
+
+            Return Nothing
+
+        End If
+
+        ' Validate the internal geometry of each source arc.
+        For Each segment As GeoProfileSegment In profile.Segments
+
+            If TypeOf segment.Entity Is GeoArc Then
+
+                Dim arc As GeoArc =
+                DirectCast(segment.Entity, GeoArc)
+
+                If Not HasConsistentArcEndpoints(arc) Then
+                    Return Nothing
+                End If
+
+            End If
+
+        Next
+
+        ' Convert the original profile to analytical geometry.
         Dim sourcePath As ToolShapes.IPath2D =
         ConvertGeoProfileToPath(profile)
 
@@ -2395,15 +2700,24 @@ Public Module PartGeometryBuilder
             Return Nothing
         End If
 
-        If Double.IsNaN(gapTolerance) OrElse
-       Double.IsInfinity(gapTolerance) Then
+        ' Reject degenerate source segments.
+        For Each segment As ToolShapes.IPathSegment In segments
 
-            Return Nothing
+            If segment Is Nothing Then
+                Return Nothing
+            End If
 
-        End If
+            Dim segmentLength As Double = segment.Length
 
-        Dim tolerance As Double =
-        Math.Max(gapTolerance, 0.000001)
+            If Double.IsNaN(segmentLength) OrElse
+           Double.IsInfinity(segmentLength) OrElse
+           segmentLength <= 0.0 Then
+
+                Return Nothing
+
+            End If
+
+        Next
 
         Dim containmentPath As New ToolShapes.Path2D()
 
@@ -2441,25 +2755,30 @@ Public Module PartGeometryBuilder
             End If
 
             ' Bridge accepted gaps for analytical use only.
-            If distance > 0.0 Then
-
+            ' Do not introduce connectors for insignificant
+            ' numerical endpoint discrepancies.
+            If distance > 0.000001 Then
                 containmentPath.Add(
-                New ToolShapes.LineSegment2D(
-                    endPoint,
-                    nextStart))
-
+        New ToolShapes.LineSegment2D(
+            endPoint, nextStart))
             End If
 
         Next
 
-        If Not containmentPath.IsClosed Then
+        If Not containmentPath.IsClosed Then Return Nothing
+
+        ' Reject self-intersecting analytical boundaries.
+        If HasInvalidPathIntersections(
+    containmentPath,
+    0.000001) Then
+
             Return Nothing
+
         End If
 
         Return containmentPath
 
     End Function
-
     Public Function ShouldReverseProfileDirection(
     profile As GeoProfile,
     isInsideProfile As Boolean) As Boolean
@@ -2468,19 +2787,254 @@ Public Module PartGeometryBuilder
             Return False
         End If
 
-        If Math.Abs(profile.SignedArea) < 0.000001 Then
+        Dim signedArea As Double = profile.SignedArea
+
+        If Double.IsNaN(signedArea) OrElse
+       Double.IsInfinity(signedArea) OrElse
+       Math.Abs(signedArea) < 0.000001 Then
+
             Return False
+
         End If
 
         Dim currentlyClockwise As Boolean =
-            profile.SignedArea < 0.0
+        signedArea < 0.0
 
         Dim requiredClockwise As Boolean =
-            Not isInsideProfile
+        Not isInsideProfile
 
         Return currentlyClockwise <> requiredClockwise
 
     End Function
+
+    Public Function TryResolveProfileDirection(
+    profile As GeoProfile,
+    classification As GeoProfileClassification,
+    ByRef reverseDirection As Boolean) As Boolean
+
+        reverseDirection = False
+
+        If profile Is Nothing OrElse Not profile.IsClosed Then
+            Return False
+        End If
+
+        If classification <> GeoProfileClassification.Inside AndAlso
+       classification <> GeoProfileClassification.Outside Then
+
+            Return False
+
+        End If
+
+        Dim signedArea As Double = profile.SignedArea
+
+        If Double.IsNaN(signedArea) OrElse
+       Double.IsInfinity(signedArea) OrElse
+       Math.Abs(signedArea) < 0.000001 Then
+
+            Return False
+
+        End If
+
+        reverseDirection =
+        ShouldReverseProfileDirection(
+            profile,
+            classification = GeoProfileClassification.Inside)
+
+        Return True
+
+    End Function
+
+    Public Sub TestProfileDirection()
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Dim check As Action(Of String, Boolean) =
+        Sub(description As String, result As Boolean)
+
+            If result Then
+                passed += 1
+                Debug.WriteLine("PASS | " & description)
+            Else
+                failed += 1
+                Debug.WriteLine("FAIL | " & description)
+            End If
+
+        End Sub
+
+        Debug.WriteLine("===== PROFILE DIRECTION TEST =====")
+
+        Dim profile As New GeoProfile With {
+        .IsClosed = True,
+        .SignedArea = -100.0
+    }
+
+        ' Test 1 - Clockwise profile.
+        check("CW outside - no reversal",
+          Not ShouldReverseProfileDirection(profile, False))
+
+        check("CW inside - reversal required",
+          ShouldReverseProfileDirection(profile, True))
+
+        ' Test 2 - Counterclockwise profile.
+        profile.SignedArea = 100.0
+
+        check("CCW outside - reversal required",
+          ShouldReverseProfileDirection(profile, False))
+
+        check("CCW inside - no reversal",
+          Not ShouldReverseProfileDirection(profile, True))
+
+        ' Test 3 - Open profile.
+        profile.IsClosed = False
+
+        check("Open profile outside - no reversal",
+          Not ShouldReverseProfileDirection(profile, False))
+
+        check("Open profile inside - no reversal",
+          Not ShouldReverseProfileDirection(profile, True))
+
+        profile.IsClosed = True
+
+        ' Test 4 - Missing profile.
+        check("Nothing profile - no reversal",
+          Not ShouldReverseProfileDirection(Nothing, False))
+
+        ' Test 5 - Invalid signed areas.
+        For Each invalidArea As Double In New Double() {
+        0.0,
+        0.0000001,
+        -0.0000001,
+        Double.NaN,
+        Double.PositiveInfinity,
+        Double.NegativeInfinity
+    }
+
+            profile.SignedArea = invalidArea
+
+            check($"Invalid area {invalidArea} - outside",
+              Not ShouldReverseProfileDirection(profile, False))
+
+            check($"Invalid area {invalidArea} - inside",
+              Not ShouldReverseProfileDirection(profile, True))
+
+        Next
+
+        ' Test 6 - Original profile properties preserved.
+        profile.SignedArea = 100.0
+
+        Dim reverseRequired As Boolean =
+        ShouldReverseProfileDirection(profile, False)
+
+        check("Reversal decision preserves signed area",
+          profile.SignedArea = 100.0)
+
+        check("Reversal decision preserves closed flag",
+          profile.IsClosed)
+
+        ' Test 7 - Classification-aware direction.
+        Dim reverseDirection As Boolean = False
+
+        profile.IsClosed = True
+        profile.SignedArea = -100.0
+
+        check("CW outside - direction resolved",
+      TryResolveProfileDirection(
+          profile,
+          GeoProfileClassification.Outside,
+          reverseDirection) AndAlso Not reverseDirection)
+
+        check("CW inside - direction resolved",
+      TryResolveProfileDirection(
+          profile,
+          GeoProfileClassification.Inside,
+          reverseDirection) AndAlso reverseDirection)
+
+        profile.SignedArea = 100.0
+
+        check("CCW outside - direction resolved",
+      TryResolveProfileDirection(
+          profile,
+          GeoProfileClassification.Outside,
+          reverseDirection) AndAlso reverseDirection)
+
+        check("CCW inside - direction resolved",
+      TryResolveProfileDirection(
+          profile,
+          GeoProfileClassification.Inside,
+          reverseDirection) AndAlso Not reverseDirection)
+
+        ' Test 8 - Ineligible classifications.
+        reverseDirection = True
+
+        check("Ambiguous classification rejected",
+      Not TryResolveProfileDirection(
+          profile,
+          GeoProfileClassification.Ambiguous,
+          reverseDirection) AndAlso Not reverseDirection)
+
+        reverseDirection = True
+
+        check("Invalid classification rejected",
+      Not TryResolveProfileDirection(
+          profile,
+          GeoProfileClassification.Invalid,
+          reverseDirection) AndAlso Not reverseDirection)
+
+        ' Test 9 - Ineligible profiles.
+        profile.IsClosed = False
+        reverseDirection = True
+
+        check("Open profile direction rejected",
+      Not TryResolveProfileDirection(
+          profile,
+          GeoProfileClassification.Outside,
+          reverseDirection) AndAlso Not reverseDirection)
+
+        profile.IsClosed = True
+        reverseDirection = True
+
+        check("Nothing profile direction rejected",
+      Not TryResolveProfileDirection(
+          Nothing,
+          GeoProfileClassification.Outside,
+          reverseDirection) AndAlso Not reverseDirection)
+
+        ' Test 10 - Invalid signed areas.
+        For Each invalidArea As Double In New Double() {
+    0.0,
+    0.0000001,
+    -0.0000001,
+    Double.NaN,
+    Double.PositiveInfinity,
+    Double.NegativeInfinity
+}
+
+            profile.SignedArea = invalidArea
+            reverseDirection = True
+
+            check($"Invalid area {invalidArea} - direction rejected",
+          Not TryResolveProfileDirection(
+              profile,
+              GeoProfileClassification.Outside,
+              reverseDirection) AndAlso Not reverseDirection)
+
+        Next
+
+        profile.SignedArea = 100.0
+
+
+
+        Debug.WriteLine("------------------------------------")
+        Debug.WriteLine($"Passed: {passed}")
+        Debug.WriteLine($"Failed: {failed}")
+        Debug.WriteLine("====================================")
+
+    End Sub
+
+
+
+
 
 
     Private Function DoLineSegmentsOverlap(
@@ -2762,15 +3316,13 @@ Public Module PartGeometryBuilder
             Dim endAngle As Double =
             If(arc.IsClockwise, arc.StartAngle, arc.EndAngle)
 
-            Dim sweep As Double = endAngle - startAngle
+            Dim sweep As Double =
+    ToolShapes.Geometry2D.GetDirectedArcSweep(
+        arc.StartAngle,
+        arc.EndAngle,
+        arc.IsClockwise)
 
-            While sweep < 0.0
-                sweep += twoPi
-            End While
-
-            While sweep > twoPi
-                sweep -= twoPi
-            End While
+            If Double.IsNaN(sweep) Then Return False
 
             If sweep <= angularTolerance Then Continue For
 
@@ -6042,6 +6594,671 @@ Public Module PartGeometryBuilder
         check("Reversed traversal preserves segment count",
       mixedProfile.Segments.Count = 2)
 
+
+        ' --------------------------------------------------
+        ' Test 18: Strict containment tolerance validation
+        ' --------------------------------------------------
+
+        ' Restore the original rectangle to exact closure.
+        lines(1).StartPoint = p2
+        lines(3).EndPoint = p1
+
+        check("Restored rectangle accepted",
+      CreateContainmentPath(profile, 0.005) IsNot Nothing)
+
+        check("Zero gap tolerance accepted",
+      CreateContainmentPath(profile, 0.0) IsNot Nothing)
+
+        check("Negative gap tolerance rejected",
+      CreateContainmentPath(profile, -0.005) Is Nothing)
+
+        check("NaN gap tolerance rejected",
+      CreateContainmentPath(profile, Double.NaN) Is Nothing)
+
+        check("Positive infinite gap tolerance rejected",
+      CreateContainmentPath(
+          profile, Double.PositiveInfinity) Is Nothing)
+
+        check("Negative infinite gap tolerance rejected",
+      CreateContainmentPath(
+          profile, Double.NegativeInfinity) Is Nothing)
+
+        ' --------------------------------------------------
+        ' Test 19: Source profile membership validation
+        ' --------------------------------------------------
+
+        Dim savedSegment As GeoProfileSegment =
+    profile.Segments(0)
+
+        profile.Segments(0) = Nothing
+
+        check("Missing segment rejected",
+      CreateContainmentPath(profile, 0.005) Is Nothing)
+
+        profile.Segments(0) = savedSegment
+
+        savedSegment.Entity = Nothing
+
+        check("Missing segment entity rejected",
+      CreateContainmentPath(profile, 0.005) Is Nothing)
+
+        savedSegment.Entity = lines(0)
+
+        ' Substitute geometrically identical but unrelated entity.
+        Dim unrelatedLine As New GeoLine With {
+    .StartPoint = p1,
+    .EndPoint = p2
+}
+
+        savedSegment.Entity = unrelatedLine
+
+        check("Unrelated segment entity rejected",
+      CreateContainmentPath(profile, 0.005) Is Nothing)
+
+        savedSegment.Entity = lines(0)
+
+        ' Duplicate a segment entity.
+        savedSegment.Entity = lines(1)
+
+        check("Duplicate segment entity rejected",
+      CreateContainmentPath(profile, 0.005) Is Nothing)
+
+        savedSegment.Entity = lines(0)
+
+        ' Duplicate an entity in both collections.
+        profile.Entities.Add(lines(0))
+
+        profile.Segments.Add(
+    New GeoProfileSegment With {
+        .Entity = lines(0),
+        .Reversed = False
+    })
+
+        check("Duplicate entity membership rejected",
+      CreateContainmentPath(profile, 0.005) Is Nothing)
+
+        profile.Entities.RemoveAt(profile.Entities.Count - 1)
+        profile.Segments.RemoveAt(profile.Segments.Count - 1)
+
+        ' Remove an entity without removing its segment.
+        profile.Entities.RemoveAt(0)
+
+        check("Mismatched collection counts rejected",
+      CreateContainmentPath(profile, 0.005) Is Nothing)
+
+        profile.Entities.Insert(0, lines(0))
+
+        ' Substitute a missing entity.
+        profile.Entities(0) = Nothing
+
+        check("Missing profile entity rejected",
+      CreateContainmentPath(profile, 0.005) Is Nothing)
+
+        profile.Entities(0) = lines(0)
+
+        ' Verify successful recovery.
+        check("Restored membership accepted",
+      CreateContainmentPath(profile, 0.005) IsNot Nothing)
+
+        check("Restored collection counts preserved",
+      profile.Entities.Count = 4 AndAlso
+      profile.Segments.Count = 4)
+
+        check("Restored entity references preserved",
+      Object.ReferenceEquals(profile.Entities(0), lines(0)) AndAlso
+      Object.ReferenceEquals(profile.Segments(0).Entity, lines(0)))
+
+        ' --------------------------------------------------
+        ' Test 20: Degenerate boundary geometry
+        ' --------------------------------------------------
+
+        Dim zeroLine As New GeoLine With {
+    .StartPoint = p1,
+    .EndPoint = p1
+}
+
+        Dim zeroProfile As New GeoProfile With {
+    .IsClosed = True
+}
+
+        zeroProfile.Entities.Add(zeroLine)
+
+        zeroProfile.Segments.Add(
+    New GeoProfileSegment With {
+        .Entity = zeroLine,
+        .Reversed = False
+    })
+
+        check("Zero-length line rejected",
+      CreateContainmentPath(zeroProfile, 0.005) Is Nothing)
+
+        Dim zeroArc As New GeoArc With {
+    .Center = arcCenter,
+    .Radius = 5.0,
+    .StartAngle = 0.0,
+    .EndAngle = 0.0,
+    .IsClockwise = False,
+    .StartPoint = arcStart,
+    .EndPoint = arcStart
+}
+
+        zeroProfile.Entities.Clear()
+        zeroProfile.Segments.Clear()
+
+        zeroProfile.Entities.Add(zeroArc)
+
+        zeroProfile.Segments.Add(
+    New GeoProfileSegment With {
+        .Entity = zeroArc,
+        .Reversed = False
+    })
+
+        check("Zero-sweep arc rejected",
+      CreateContainmentPath(zeroProfile, 0.005) Is Nothing)
+
+        ' --------------------------------------------------
+        ' Test 21: Arc endpoint consistency
+        ' --------------------------------------------------
+
+        check("Valid arc endpoints accepted",
+      HasConsistentArcEndpoints(gapArc))
+
+        gapArc.StartPoint = Nothing
+
+        check("Missing arc start point rejected",
+      Not HasConsistentArcEndpoints(gapArc))
+
+        gapArc.StartPoint = arcStart
+
+        gapArc.EndPoint = Nothing
+
+        check("Missing arc end point rejected",
+      Not HasConsistentArcEndpoints(gapArc))
+
+        gapArc.EndPoint = arcEnd
+
+        ' Error is smaller than the permitted profile gap,
+        ' but larger than the arc consistency tolerance.
+        gapArc.StartPoint = New GeoPoint With {
+    .X = 5.001,
+    .Y = 0
+}
+
+        check("Inconsistent arc start point rejected",
+      Not HasConsistentArcEndpoints(gapArc))
+
+        check("Inconsistent arc start rejects containment",
+      CreateContainmentPath(mixedProfile, 0.005) Is Nothing)
+
+        gapArc.StartPoint = arcStart
+
+        gapArc.EndPoint = New GeoPoint With {
+    .X = -5.001,
+    .Y = 0
+}
+
+        check("Inconsistent arc end point rejected",
+      Not HasConsistentArcEndpoints(gapArc))
+
+        check("Inconsistent arc end rejects containment",
+      CreateContainmentPath(mixedProfile, 0.005) Is Nothing)
+
+        gapArc.EndPoint = arcEnd
+
+        check("Restored arc endpoints accepted",
+      HasConsistentArcEndpoints(gapArc))
+
+        check("Restored mixed profile accepted",
+      CreateContainmentPath(mixedProfile, 0.005) IsNot Nothing)
+
+        ' --------------------------------------------------
+        ' Test 22: Circle boundary validation
+        ' --------------------------------------------------
+
+        Dim testCircle As New GeoCircle With {
+    .Center = arcCenter,
+    .Radius = 5.0
+}
+
+        Dim circleProfile As New GeoProfile With {
+    .IsClosed = True
+}
+
+        circleProfile.Entities.Add(testCircle)
+
+        circleProfile.Segments.Add(
+    New GeoProfileSegment With {
+        .Entity = testCircle,
+        .Reversed = False
+    })
+
+        Dim circlePath As ToolShapes.IPath2D =
+    CreateContainmentPath(circleProfile, 0.005)
+
+        check("Standalone circle accepted",
+      circlePath IsNot Nothing AndAlso circlePath.IsClosed)
+
+        circleProfile.Segments(0).Reversed = True
+
+        check("Reversed standalone circle accepted",
+      CreateContainmentPath(circleProfile, 0.005) IsNot Nothing)
+
+        circleProfile.Entities.Add(lines(0))
+
+        circleProfile.Segments.Add(
+    New GeoProfileSegment With {
+        .Entity = lines(0),
+        .Reversed = False
+    })
+
+        check("Circle mixed with line rejected",
+      CreateContainmentPath(circleProfile, 0.005) Is Nothing)
+
+        circleProfile.Entities.RemoveAt(1)
+        circleProfile.Segments.RemoveAt(1)
+
+        check("Restored standalone circle accepted",
+      CreateContainmentPath(circleProfile, 0.005) IsNot Nothing)
+
+
+        ' Test 23 - Self-crossing boundary (bow tie).
+        Dim crossP1 As New GeoPoint With {.X = 0, .Y = 0}
+        Dim crossP2 As New GeoPoint With {.X = 10, .Y = 10}
+        Dim crossP3 As New GeoPoint With {.X = 0, .Y = 10}
+        Dim crossP4 As New GeoPoint With {.X = 10, .Y = 0}
+
+        Dim crossingProfile As New GeoProfile With {
+    .IsClosed = True
+}
+
+        Dim crossingLines As GeoLine() = {
+    New GeoLine With {
+        .StartPoint = crossP1,
+        .EndPoint = crossP2
+    },
+    New GeoLine With {
+        .StartPoint = crossP2,
+        .EndPoint = crossP3
+    },
+    New GeoLine With {
+        .StartPoint = crossP3,
+        .EndPoint = crossP4
+    },
+    New GeoLine With {
+        .StartPoint = crossP4,
+        .EndPoint = crossP1
+    }
+}
+
+        For Each crossingLine As GeoLine In crossingLines
+
+            crossingProfile.Entities.Add(crossingLine)
+
+            crossingProfile.Segments.Add(
+        New GeoProfileSegment With {
+            .Entity = crossingLine,
+            .Reversed = False
+        })
+
+        Next
+
+        check("Self-crossing profile rejected",
+      CreateContainmentPath(crossingProfile, 0.005) Is Nothing)
+
+        check("Self-crossing profile entities preserved",
+      crossingProfile.Entities.Count = 4)
+
+        check("Self-crossing profile segments preserved",
+      crossingProfile.Segments.Count = 4)
+
+        check("Self-crossing profile closed flag preserved",
+      crossingProfile.IsClosed)
+
+        ' Test 24 - Overlapping adjacent segments.
+        Dim overlapP1 As New GeoPoint With {.X = 0, .Y = 0}
+        Dim overlapP2 As New GeoPoint With {.X = 10, .Y = 0}
+        Dim overlapP3 As New GeoPoint With {.X = 5, .Y = 0}
+        Dim overlapP4 As New GeoPoint With {.X = 5, .Y = 10}
+        Dim overlapP5 As New GeoPoint With {.X = 0, .Y = 10}
+
+        Dim overlapProfile As New GeoProfile With {
+    .IsClosed = True
+}
+
+        Dim overlapLines As GeoLine() = {
+    New GeoLine With {
+        .StartPoint = overlapP1,
+        .EndPoint = overlapP2
+    },
+    New GeoLine With {
+        .StartPoint = overlapP2,
+        .EndPoint = overlapP3
+    },
+    New GeoLine With {
+        .StartPoint = overlapP3,
+        .EndPoint = overlapP4
+    },
+    New GeoLine With {
+        .StartPoint = overlapP4,
+        .EndPoint = overlapP5
+    },
+    New GeoLine With {
+        .StartPoint = overlapP5,
+        .EndPoint = overlapP1
+    }
+}
+
+        For Each overlapLine As GeoLine In overlapLines
+
+            overlapProfile.Entities.Add(overlapLine)
+
+            overlapProfile.Segments.Add(
+        New GeoProfileSegment With {
+            .Entity = overlapLine,
+            .Reversed = False
+        })
+
+        Next
+
+        check("Adjacent overlapping segments rejected",
+      CreateContainmentPath(overlapProfile, 0.005) Is Nothing)
+
+        check("Overlapping profile entities preserved",
+      overlapProfile.Entities.Count = 5)
+
+        check("Overlapping profile segments preserved",
+      overlapProfile.Segments.Count = 5)
+
+        check("Overlapping profile closed flag preserved",
+      overlapProfile.IsClosed)
+
+        ' Test 25 - Nonconsecutive endpoint contact.
+        Dim touchPoints As GeoPoint() = {
+    New GeoPoint With {.X = 10, .Y = 10},
+    New GeoPoint With {.X = 0, .Y = 10},
+    New GeoPoint With {.X = 0, .Y = 20},
+    New GeoPoint With {.X = 10, .Y = 20},
+    New GeoPoint With {.X = 10, .Y = 10},
+    New GeoPoint With {.X = 20, .Y = 10},
+    New GeoPoint With {.X = 20, .Y = 0},
+    New GeoPoint With {.X = 10, .Y = 0}
+}
+
+        Dim touchProfile As New GeoProfile With {
+    .IsClosed = True
+}
+
+        For i As Integer = 0 To touchPoints.Length - 1
+
+            Dim touchLine As New GeoLine With {
+        .StartPoint = touchPoints(i),
+        .EndPoint = touchPoints((i + 1) Mod touchPoints.Length)
+    }
+
+            touchProfile.Entities.Add(touchLine)
+
+            touchProfile.Segments.Add(
+        New GeoProfileSegment With {
+            .Entity = touchLine,
+            .Reversed = False
+        })
+
+        Next
+
+        check("Nonconsecutive endpoint contact rejected",
+      CreateContainmentPath(touchProfile, 0.005) Is Nothing)
+
+        check("Touching profile entities preserved",
+      touchProfile.Entities.Count = 8)
+
+        check("Touching profile segments preserved",
+      touchProfile.Segments.Count = 8)
+
+        check("Touching profile closed flag preserved",
+      touchProfile.IsClosed)
+
+        ' Test 26 - Invalid line/arc intersection.
+        Dim crossArcCenter As New GeoPoint With {
+    .X = 0, .Y = 0
+}
+
+        Dim crossArcStart As New GeoPoint With {
+    .X = 5, .Y = 0
+}
+
+        Dim crossArcEnd As New GeoPoint With {
+    .X = -5, .Y = 0
+}
+
+        Dim crossArcTop As New GeoPoint With {
+    .X = 0, .Y = 10
+}
+
+        Dim crossingArc As New GeoArc With {
+    .Center = crossArcCenter,
+    .Radius = 5,
+    .StartAngle = 0,
+    .EndAngle = 180,
+    .IsClockwise = False,
+    .StartPoint = crossArcStart,
+    .EndPoint = crossArcEnd
+}
+
+        Dim arcCrossLine1 As New GeoLine With {
+    .StartPoint = crossArcEnd,
+    .EndPoint = crossArcTop
+}
+
+        Dim arcCrossLine2 As New GeoLine With {
+    .StartPoint = crossArcTop,
+    .EndPoint = crossArcStart
+}
+
+        Dim lineArcCrossProfile As New GeoProfile With {
+    .IsClosed = True
+}
+
+        For Each entity As GeoEntity In New GeoEntity() {
+    crossingArc, arcCrossLine1, arcCrossLine2
+}
+
+            lineArcCrossProfile.Entities.Add(entity)
+
+            lineArcCrossProfile.Segments.Add(
+        New GeoProfileSegment With {
+            .Entity = entity,
+            .Reversed = False
+        })
+
+        Next
+
+        check("Crossing line/arc boundary rejected",
+      CreateContainmentPath(lineArcCrossProfile, 0.005) Is Nothing)
+
+        check("Crossing line/arc entities preserved",
+      lineArcCrossProfile.Entities.Count = 3)
+
+        check("Crossing line/arc segments preserved",
+      lineArcCrossProfile.Segments.Count = 3)
+
+        check("Crossing line/arc closed flag preserved",
+      lineArcCrossProfile.IsClosed)
+
+
+        ' Test 27 - Valid and overlapping arc boundaries.
+        Dim twoArcCenter As New GeoPoint With {
+    .X = 0, .Y = 0
+}
+
+        Dim twoArcRight As New GeoPoint With {
+    .X = 5, .Y = 0
+}
+
+        Dim twoArcLeft As New GeoPoint With {
+    .X = -5, .Y = 0
+}
+
+        Dim upperArc As New GeoArc With {
+    .Center = twoArcCenter,
+    .Radius = 5,
+    .StartAngle = 0,
+    .EndAngle = 180,
+    .IsClockwise = False,
+    .StartPoint = twoArcRight,
+    .EndPoint = twoArcLeft
+}
+
+        Dim lowerArc As New GeoArc With {
+    .Center = twoArcCenter,
+    .Radius = 5,
+    .StartAngle = 180,
+    .EndAngle = 0,
+    .IsClockwise = False,
+    .StartPoint = twoArcLeft,
+    .EndPoint = twoArcRight
+}
+
+        Dim twoArcProfile As New GeoProfile With {
+    .IsClosed = True
+}
+
+        For Each entity As GeoEntity In New GeoEntity() {
+    upperArc, lowerArc
+}
+
+            twoArcProfile.Entities.Add(entity)
+
+            twoArcProfile.Segments.Add(
+        New GeoProfileSegment With {
+            .Entity = entity,
+            .Reversed = False
+        })
+
+        Next
+
+        Dim twoArcPath As ToolShapes.IPath2D =
+    CreateContainmentPath(twoArcProfile, 0.005)
+
+        check("Valid two-arc boundary accepted",
+      twoArcPath IsNot Nothing)
+
+        check("Valid two-arc boundary closed",
+      twoArcPath IsNot Nothing AndAlso
+      twoArcPath.IsClosed)
+
+        check("Valid two-arc boundary has two segments",
+      twoArcPath IsNot Nothing AndAlso
+      twoArcPath.Segments.Count() = 2)
+
+        ' Make the second arc overlap the first.
+        lowerArc.IsClockwise = True
+
+        check("Overlapping arc boundary rejected",
+      CreateContainmentPath(twoArcProfile, 0.005) Is Nothing)
+
+        check("Overlapping arc entities preserved",
+      twoArcProfile.Entities.Count = 2)
+
+        check("Overlapping arc segments preserved",
+      twoArcProfile.Segments.Count = 2)
+
+        ' Restore the valid boundary.
+        lowerArc.IsClockwise = False
+
+        check("Restored two-arc boundary accepted",
+      CreateContainmentPath(twoArcProfile, 0.005) IsNot Nothing)
+
+
+        ' Test 28 - Crossing noncoincident arcs.
+        Dim intersectArcA As New ToolShapes.ArcSegment2D(
+    New PointF(0, 0),
+    5.0,
+    0.0,
+    Math.PI,
+    False)
+
+        Dim intersectArcB As New ToolShapes.ArcSegment2D(
+    New PointF(6, 0),
+    5.0,
+    0.0,
+    Math.PI,
+    False)
+
+        check("Noncoincident crossing arcs detected",
+      DoArcSegmentsCross(
+          intersectArcA,
+          intersectArcB,
+          0.000001))
+
+        check("Noncoincident crossing arcs not coincident",
+      Not DoArcSegmentsOverlap(
+          intersectArcA,
+          intersectArcB,
+          0.000001))
+
+        check("Invalid adjacent arc intersection detected",
+      HasInvalidAdjacentIntersection(
+          intersectArcA,
+          intersectArcB,
+          0.000001))
+
+        ' Test 29 - Analytical connector crossing.
+        Dim connectorPoints As GeoPoint() = {
+    New GeoPoint With {.X = 0, .Y = 0},
+    New GeoPoint With {.X = 0, .Y = 10},
+    New GeoPoint With {.X = 10, .Y = 10},
+    New GeoPoint With {.X = 10, .Y = -10},
+    New GeoPoint With {.X = 0.002, .Y = -10},
+    New GeoPoint With {.X = 0.002, .Y = 1},
+    New GeoPoint With {.X = 0.004, .Y = 1},
+    New GeoPoint With {.X = 0.004, .Y = 0}
+}
+
+        Dim connectorProfile As New GeoProfile With {
+    .IsClosed = True
+}
+
+        For i As Integer = 0 To connectorPoints.Length - 2
+
+            Dim connectorLine As New GeoLine With {
+        .StartPoint = connectorPoints(i),
+        .EndPoint = connectorPoints(i + 1)
+    }
+
+            connectorProfile.Entities.Add(connectorLine)
+
+            connectorProfile.Segments.Add(
+        New GeoProfileSegment With {
+            .Entity = connectorLine,
+            .Reversed = False
+        })
+
+        Next
+
+        check("Connector source path is open",
+      Not ConvertGeoProfileToPath(connectorProfile).IsClosed)
+
+        check("Crossing analytical connector rejected",
+      CreateContainmentPath(connectorProfile, 0.005) Is Nothing)
+
+        check("Connector profile entities preserved",
+      connectorProfile.Entities.Count = 7)
+
+        check("Connector profile segments preserved",
+      connectorProfile.Segments.Count = 7)
+
+        check("Connector profile endpoint preserved",
+      connectorPoints(7).X = 0.004 AndAlso
+      connectorPoints(7).Y = 0)
+
+        check("Connector profile closed flag preserved",
+      connectorProfile.IsClosed)
+
+
+
+
+
+
         Debug.WriteLine("------------------------------------")
         Debug.WriteLine("Passed: " & passed)
         Debug.WriteLine("Failed: " & failed)
@@ -7423,5 +8640,1067 @@ Public Module PartGeometryBuilder
                maxY > center.Y
 
     End Function
+
+    Public Sub TestGeoProfilePathConversion()
+
+        Debug.WriteLine("===== GEO PROFILE PATH CONVERSION TEST =====")
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Dim check As Action(Of String, Boolean) =
+            Sub(description, success)
+
+                If success Then
+                    passed += 1
+                Else
+                    failed += 1
+                End If
+
+                Debug.WriteLine(
+                    $"{If(success, "PASS", "FAIL")} | {description}")
+
+            End Sub
+
+        Dim createProfile As Func(Of GeoEntity,
+                                      Boolean,
+                                      Boolean,
+                                      GeoProfile) =
+            Function(entity, reversed, closed)
+
+                Dim profile As New GeoProfile With {
+                    .IsClosed = closed
+                }
+
+                profile.Entities.Add(entity)
+
+                profile.Segments.Add(
+                    New GeoProfileSegment With {
+                        .Entity = entity,
+                        .Reversed = reversed
+                    })
+
+                Return profile
+
+            End Function
+
+        Dim createLine As Func(Of Double,
+                                   Double,
+                                   Double,
+                                   Double,
+                                   GeoLine) =
+            Function(x1, y1, x2, y2)
+
+                Return New GeoLine With {
+                    .StartPoint = New GeoPoint With {
+                        .X = x1,
+                        .Y = y1
+                    },
+                    .EndPoint = New GeoPoint With {
+                        .X = x2,
+                        .Y = y2
+                    }
+                }
+
+            End Function
+
+        '----------------------------------------
+        ' Profile collection validation
+        '----------------------------------------
+
+        check(
+            "Missing profile",
+            ConvertGeoProfileToPath(Nothing) Is Nothing)
+
+        Dim emptyProfile As New GeoProfile With {
+            .IsClosed = True
+        }
+
+        check(
+            "Empty profile",
+            ConvertGeoProfileToPath(emptyProfile) Is Nothing)
+
+        Dim missingCollectionProfile As New GeoProfile With {
+    .IsClosed = True,
+    .Segments = Nothing
+}
+
+        check(
+    "Missing segment collection",
+    ConvertGeoProfileToPath(
+        missingCollectionProfile) Is Nothing)
+
+        Dim missingSegment As New GeoProfile With {
+            .IsClosed = True
+        }
+
+        missingSegment.Segments.Add(Nothing)
+
+        check(
+            "Missing segment",
+            ConvertGeoProfileToPath(missingSegment) Is Nothing)
+
+        Dim missingEntity As GeoProfile =
+            createProfile(Nothing, False, True)
+
+        check(
+            "Missing segment entity",
+            ConvertGeoProfileToPath(missingEntity) Is Nothing)
+
+        Dim unsupportedEntity As GeoProfile =
+            createProfile(New GeoPoint(), False, True)
+
+        check(
+            "Unsupported entity type",
+            ConvertGeoProfileToPath(unsupportedEntity) Is Nothing)
+
+        '----------------------------------------
+        ' Valid line conversion
+        '----------------------------------------
+
+        Dim validLine As GeoLine =
+            createLine(-10.0, 5.0, 20.0, 15.0)
+
+        Dim openProfile As GeoProfile =
+            createProfile(validLine, False, False)
+
+        check(
+            "Open profile requires closure",
+            ConvertGeoProfileToPath(openProfile) Is Nothing)
+
+        Dim path As ToolShapes.IPath2D =
+            ConvertGeoProfileToPath(
+                openProfile,
+                requireClosed:=False)
+
+        check(
+            "Open profile conversion allowed",
+            path IsNot Nothing)
+
+        check(
+            "Valid line segment count",
+            path IsNot Nothing AndAlso
+            path.Segments.Count() = 1)
+
+        If path IsNot Nothing AndAlso
+           path.Segments.Count() = 1 Then
+
+            Dim converted = path.Segments.First()
+
+            check(
+                "Forward line start point",
+                converted.StartPoint.X = -10.0F AndAlso
+                converted.StartPoint.Y = 5.0F)
+
+            check(
+                "Forward line end point",
+                converted.EndPoint.X = 20.0F AndAlso
+                converted.EndPoint.Y = 15.0F)
+
+        Else
+
+            check("Forward line start point", False)
+            check("Forward line end point", False)
+
+        End If
+
+        '----------------------------------------
+        ' Reversed line conversion
+        '----------------------------------------
+
+        Dim reversedProfile As GeoProfile =
+            createProfile(validLine, True, False)
+
+        path = ConvertGeoProfileToPath(
+            reversedProfile,
+            requireClosed:=False)
+
+        check(
+            "Reversed line conversion",
+            path IsNot Nothing AndAlso
+            path.Segments.Count() = 1)
+
+        If path IsNot Nothing AndAlso
+           path.Segments.Count() = 1 Then
+
+            Dim converted = path.Segments.First()
+
+            check(
+                "Reversed line start point",
+                converted.StartPoint.X = 20.0F AndAlso
+                converted.StartPoint.Y = 15.0F)
+
+            check(
+                "Reversed line end point",
+                converted.EndPoint.X = -10.0F AndAlso
+                converted.EndPoint.Y = 5.0F)
+
+        Else
+
+            check("Reversed line start point", False)
+            check("Reversed line end point", False)
+
+        End If
+
+        check(
+            "Original line coordinates unchanged",
+            validLine.StartPoint.X = -10.0 AndAlso
+            validLine.StartPoint.Y = 5.0 AndAlso
+            validLine.EndPoint.X = 20.0 AndAlso
+            validLine.EndPoint.Y = 15.0)
+
+        '----------------------------------------
+        ' Invalid line geometry
+        '----------------------------------------
+
+        Dim missingStart As GeoLine =
+            createLine(0, 0, 10, 10)
+
+        missingStart.StartPoint = Nothing
+
+        check(
+            "Missing line start point",
+            ConvertGeoProfileToPath(
+                createProfile(missingStart, False, False),
+                False) Is Nothing)
+
+        Dim missingEnd As GeoLine =
+            createLine(0, 0, 10, 10)
+
+        missingEnd.EndPoint = Nothing
+
+        check(
+            "Missing line end point",
+            ConvertGeoProfileToPath(
+                createProfile(missingEnd, False, False),
+                False) Is Nothing)
+
+        check(
+            "NaN line coordinate",
+            ConvertGeoProfileToPath(
+                createProfile(
+                    createLine(Double.NaN, 0, 10, 10),
+                    False, False),
+                False) Is Nothing)
+
+        check(
+            "Positive infinite line coordinate",
+            ConvertGeoProfileToPath(
+                createProfile(
+                    createLine(0, 0, Double.PositiveInfinity, 10),
+                    False, False),
+                False) Is Nothing)
+
+        check(
+            "Negative infinite line coordinate",
+            ConvertGeoProfileToPath(
+                createProfile(
+                    createLine(0, Double.NegativeInfinity, 10, 10),
+                    False, False),
+                False) Is Nothing)
+
+        check(
+            "Positive coordinate overflow",
+            ConvertGeoProfileToPath(
+                createProfile(
+                    createLine(0, 0, Double.MaxValue, 10),
+                    False, False),
+                False) Is Nothing)
+
+        check(
+            "Negative coordinate overflow",
+            ConvertGeoProfileToPath(
+                createProfile(
+                    createLine(-Double.MaxValue, 0, 10, 10),
+                    False, False),
+                False) Is Nothing)
+
+        '----------------------------------------
+        ' Line precision collapse
+        '----------------------------------------
+
+        check(
+            "Distinct line endpoints collapse to Single",
+            ConvertGeoProfileToPath(
+                createProfile(
+                    createLine(100000000.0, 0,
+                               100000001.0, 0),
+                    False, False),
+                False) Is Nothing)
+
+        check(
+            "Large coordinates remain distinguishable",
+            ConvertGeoProfileToPath(
+                createProfile(
+                    createLine(100000000.0, 0,
+                               100000100.0, 0),
+                    False, False),
+                False) IsNot Nothing)
+
+        check(
+            "Actual zero-length line remains convertible",
+            ConvertGeoProfileToPath(
+                createProfile(
+                    createLine(10, 10, 10, 10),
+                    False, False),
+                False) IsNot Nothing)
+
+        '----------------------------------------
+        ' Arc construction helper
+        '----------------------------------------
+
+        Dim createArc As Func(Of Double,
+                          Double,
+                          Double,
+                          Double,
+                          Double,
+                          Boolean,
+                          GeoArc) =
+    Function(x, y, radius, startAngle, endAngle, clockwise)
+
+        Return New GeoArc With {
+            .Center = New GeoPoint With {
+                .X = x,
+                .Y = y
+            },
+            .Radius = radius,
+            .StartAngle = startAngle,
+            .EndAngle = endAngle,
+            .IsClockwise = clockwise
+        }
+
+    End Function
+
+        '----------------------------------------
+        ' Valid arc conversion
+        '----------------------------------------
+
+        Dim validArc As GeoArc =
+    createArc(10, 20, 5, 0, 90, False)
+
+        path = ConvertGeoProfileToPath(
+    createProfile(validArc, False, False),
+    False)
+
+        Dim convertedArc As ToolShapes.ArcSegment2D = Nothing
+
+        If path IsNot Nothing AndAlso
+   path.Segments.Count() = 1 Then
+
+            convertedArc =
+        TryCast(path.Segments.First(),
+                ToolShapes.ArcSegment2D)
+
+        End If
+
+        check(
+    "Valid arc conversion",
+    convertedArc IsNot Nothing)
+
+        check(
+    "Arc center preserved",
+    convertedArc IsNot Nothing AndAlso
+    convertedArc.Center.X = 10.0F AndAlso
+    convertedArc.Center.Y = 20.0F)
+
+        check(
+    "Arc radius preserved",
+    convertedArc IsNot Nothing AndAlso
+    convertedArc.Radius = 5.0)
+
+        check(
+    "Arc start angle converted to radians",
+    convertedArc IsNot Nothing AndAlso
+    convertedArc.StartAngle = 0.0)
+
+        check(
+    "Arc end angle converted to radians",
+    convertedArc IsNot Nothing AndAlso
+    Math.Abs(convertedArc.EndAngle -
+             Math.PI / 2.0) <= 0.000000001)
+
+        check(
+    "Arc direction preserved",
+    convertedArc IsNot Nothing AndAlso
+    Not convertedArc.IsClockwise)
+
+        check(
+    "Arc start point",
+    convertedArc IsNot Nothing AndAlso
+    convertedArc.StartPoint.X = 15.0F AndAlso
+    convertedArc.StartPoint.Y = 20.0F)
+
+        check(
+    "Arc end point",
+    convertedArc IsNot Nothing AndAlso
+    convertedArc.EndPoint.X = 10.0F AndAlso
+    convertedArc.EndPoint.Y = 25.0F)
+
+        '----------------------------------------
+        ' Reversed arc conversion
+        '----------------------------------------
+
+        path = ConvertGeoProfileToPath(
+    createProfile(validArc, True, False),
+    False)
+
+        convertedArc = Nothing
+
+        If path IsNot Nothing AndAlso
+   path.Segments.Count() = 1 Then
+
+            convertedArc =
+        TryCast(path.Segments.First(),
+                ToolShapes.ArcSegment2D)
+
+        End If
+
+        check(
+    "Reversed arc conversion",
+    convertedArc IsNot Nothing)
+
+        check(
+    "Reversed arc direction",
+    convertedArc IsNot Nothing AndAlso
+    convertedArc.IsClockwise)
+
+        check(
+    "Reversed arc start point",
+    convertedArc IsNot Nothing AndAlso
+    convertedArc.StartPoint.X = 10.0F AndAlso
+    convertedArc.StartPoint.Y = 25.0F)
+
+        check(
+    "Reversed arc end point",
+    convertedArc IsNot Nothing AndAlso
+    convertedArc.EndPoint.X = 15.0F AndAlso
+    convertedArc.EndPoint.Y = 20.0F)
+
+        check(
+    "Original arc geometry unchanged",
+    validArc.Center.X = 10.0 AndAlso
+    validArc.Center.Y = 20.0 AndAlso
+    validArc.Radius = 5.0 AndAlso
+    validArc.StartAngle = 0.0 AndAlso
+    validArc.EndAngle = 90.0 AndAlso
+    Not validArc.IsClockwise)
+
+        '----------------------------------------
+        ' Invalid arc geometry
+        '----------------------------------------
+
+        Dim missingCenterArc As GeoArc =
+    createArc(0, 0, 5, 0, 90, False)
+
+        missingCenterArc.Center = Nothing
+
+        check(
+    "Missing arc center",
+    ConvertGeoProfileToPath(
+        createProfile(missingCenterArc, False, False),
+        False) Is Nothing)
+
+        check(
+    "Zero arc radius",
+    ConvertGeoProfileToPath(
+        createProfile(
+            createArc(0, 0, 0, 0, 90, False),
+            False, False),
+        False) Is Nothing)
+
+        check(
+    "Negative arc radius",
+    ConvertGeoProfileToPath(
+        createProfile(
+            createArc(0, 0, -5, 0, 90, False),
+            False, False),
+        False) Is Nothing)
+
+        check(
+    "NaN arc radius",
+    ConvertGeoProfileToPath(
+        createProfile(
+            createArc(0, 0, Double.NaN, 0, 90, False),
+            False, False),
+        False) Is Nothing)
+
+        check(
+    "Infinite arc radius",
+    ConvertGeoProfileToPath(
+        createProfile(
+            createArc(0, 0, Double.PositiveInfinity,
+                      0, 90, False),
+            False, False),
+        False) Is Nothing)
+
+        check(
+    "NaN arc center coordinate",
+    ConvertGeoProfileToPath(
+        createProfile(
+            createArc(Double.NaN, 0, 5, 0, 90, False),
+            False, False),
+        False) Is Nothing)
+
+        check(
+    "Infinite arc center coordinate",
+    ConvertGeoProfileToPath(
+        createProfile(
+            createArc(0, Double.PositiveInfinity,
+                      5, 0, 90, False),
+            False, False),
+        False) Is Nothing)
+
+        check(
+    "Arc center coordinate overflow",
+    ConvertGeoProfileToPath(
+        createProfile(
+            createArc(Double.MaxValue, 0,
+                      5, 0, 90, False),
+            False, False),
+        False) Is Nothing)
+
+        check(
+    "NaN arc start angle",
+    ConvertGeoProfileToPath(
+        createProfile(
+            createArc(0, 0, 5, Double.NaN, 90, False),
+            False, False),
+        False) Is Nothing)
+
+        check(
+    "Infinite arc end angle",
+    ConvertGeoProfileToPath(
+        createProfile(
+            createArc(0, 0, 5, 0,
+                      Double.PositiveInfinity, False),
+            False, False),
+        False) Is Nothing)
+
+
+
+        '----------------------------------------
+        ' Arc range and precision validation
+        '----------------------------------------
+
+        check(
+    "Arc circular coordinate range overflow",
+    ConvertGeoProfileToPath(
+        createProfile(
+            createArc(CDbl(Single.MaxValue), 0,
+                      CDbl(Single.MaxValue),
+                      0, 90, False),
+            False, False),
+        False) Is Nothing)
+
+        check(
+    "Arc cardinal extent precision collapse",
+    ConvertGeoProfileToPath(
+        createProfile(
+            createArc(100000000.0, 100000000.0,
+                      1.0, 0, 90, False),
+            False, False),
+        False) Is Nothing)
+
+        check(
+    "Large arc remains representable",
+    ConvertGeoProfileToPath(
+        createProfile(
+            createArc(100000000.0, 100000000.0,
+                      100.0, 0, 90, False),
+            False, False),
+        False) IsNot Nothing)
+
+        check(
+    "Partial arc endpoint precision collapse",
+    ConvertGeoProfileToPath(
+        createProfile(
+            createArc(10, 20, 5,
+                      0, 0.000000001, False),
+            False, False),
+        False) Is Nothing)
+
+        check(
+    "Full-circle arc remains convertible",
+    ConvertGeoProfileToPath(
+        createProfile(
+            createArc(10, 20, 5, 0, 360, False),
+            False, True)) IsNot Nothing)
+
+        check(
+    "Zero-sweep arc remains convertible",
+    ConvertGeoProfileToPath(
+        createProfile(
+            createArc(10, 20, 5, 90, 90, False),
+            False, False),
+        False) IsNot Nothing)
+
+        '----------------------------------------
+        ' Circle construction helper
+        '----------------------------------------
+
+        Dim createCircle As Func(Of Double,
+                             Double,
+                             Double,
+                             GeoCircle) =
+    Function(x, y, radius)
+
+        Return New GeoCircle With {
+            .Center = New GeoPoint With {
+                .X = x,
+                .Y = y
+            },
+            .Radius = radius
+        }
+
+    End Function
+
+        '----------------------------------------
+        ' Valid circle conversion
+        '----------------------------------------
+
+        Dim validCircle As GeoCircle =
+    createCircle(10, 20, 5)
+
+        path = ConvertGeoProfileToPath(
+    createProfile(validCircle, False, True))
+
+        convertedArc = Nothing
+
+        If path IsNot Nothing AndAlso
+   path.Segments.Count() = 1 Then
+
+            convertedArc =
+        TryCast(path.Segments.First(),
+                ToolShapes.ArcSegment2D)
+
+        End If
+
+        check(
+    "Valid circle conversion",
+    convertedArc IsNot Nothing)
+
+        check(
+    "Circle center preserved",
+    convertedArc IsNot Nothing AndAlso
+    convertedArc.Center.X = 10.0F AndAlso
+    convertedArc.Center.Y = 20.0F)
+
+        check(
+    "Circle radius preserved",
+    convertedArc IsNot Nothing AndAlso
+    convertedArc.Radius = 5.0)
+
+        check(
+    "Circle start angle",
+    convertedArc IsNot Nothing AndAlso
+    convertedArc.StartAngle = 0.0)
+
+        check(
+    "Circle end angle",
+    convertedArc IsNot Nothing AndAlso
+    convertedArc.EndAngle = Math.PI * 2.0)
+
+        check(
+    "Circle CCW direction",
+    convertedArc IsNot Nothing AndAlso
+    Not convertedArc.IsClockwise)
+
+        check(
+    "Circle path is closed",
+    path IsNot Nothing AndAlso
+    path.IsClosed)
+
+        check(
+    "Circle circumference preserved",
+    convertedArc IsNot Nothing AndAlso
+    Math.Abs(convertedArc.Length -
+             2.0 * Math.PI * 5.0) <= 0.000000001)
+
+        '----------------------------------------
+        ' Reversed circle conversion
+        '----------------------------------------
+
+        path = ConvertGeoProfileToPath(
+    createProfile(validCircle, True, True))
+
+        convertedArc = Nothing
+
+        If path IsNot Nothing AndAlso
+   path.Segments.Count() = 1 Then
+
+            convertedArc =
+        TryCast(path.Segments.First(),
+                ToolShapes.ArcSegment2D)
+
+        End If
+
+        check(
+    "Reversed circle conversion",
+    convertedArc IsNot Nothing)
+
+        check(
+    "Reversed circle CW direction",
+    convertedArc IsNot Nothing AndAlso
+    convertedArc.IsClockwise)
+
+        check(
+    "Reversed circle start angle",
+    convertedArc IsNot Nothing AndAlso
+    convertedArc.StartAngle = Math.PI * 2.0)
+
+        check(
+    "Reversed circle end angle",
+    convertedArc IsNot Nothing AndAlso
+    convertedArc.EndAngle = 0.0)
+
+        check(
+    "Reversed circle path is closed",
+    path IsNot Nothing AndAlso
+    path.IsClosed)
+
+        check(
+    "Reversed circle circumference preserved",
+    convertedArc IsNot Nothing AndAlso
+    Math.Abs(convertedArc.Length -
+             2.0 * Math.PI * 5.0) <= 0.000000001)
+
+        check(
+    "Original circle geometry unchanged",
+    validCircle.Center.X = 10.0 AndAlso
+    validCircle.Center.Y = 20.0 AndAlso
+    validCircle.Radius = 5.0)
+
+        '----------------------------------------
+        ' Invalid circle geometry
+        '----------------------------------------
+
+        Dim missingCenterCircle As GeoCircle =
+    createCircle(0, 0, 5)
+
+        missingCenterCircle.Center = Nothing
+
+        check(
+    "Missing circle center",
+    ConvertGeoProfileToPath(
+        createProfile(
+            missingCenterCircle,
+            False, True)) Is Nothing)
+
+        check(
+    "Zero circle radius",
+    ConvertGeoProfileToPath(
+        createProfile(
+            createCircle(0, 0, 0),
+            False, True)) Is Nothing)
+
+        check(
+    "Negative circle radius",
+    ConvertGeoProfileToPath(
+        createProfile(
+            createCircle(0, 0, -5),
+            False, True)) Is Nothing)
+
+        check(
+    "NaN circle radius",
+    ConvertGeoProfileToPath(
+        createProfile(
+            createCircle(0, 0, Double.NaN),
+            False, True)) Is Nothing)
+
+        check(
+    "Infinite circle radius",
+    ConvertGeoProfileToPath(
+        createProfile(
+            createCircle(
+                0, 0, Double.PositiveInfinity),
+            False, True)) Is Nothing)
+
+        check(
+    "NaN circle center coordinate",
+    ConvertGeoProfileToPath(
+        createProfile(
+            createCircle(Double.NaN, 0, 5),
+            False, True)) Is Nothing)
+
+        check(
+    "Infinite circle center coordinate",
+    ConvertGeoProfileToPath(
+        createProfile(
+            createCircle(
+                0, Double.NegativeInfinity, 5),
+            False, True)) Is Nothing)
+
+        check(
+    "Circle center coordinate overflow",
+    ConvertGeoProfileToPath(
+        createProfile(
+            createCircle(Double.MaxValue, 0, 5),
+            False, True)) Is Nothing)
+
+        '----------------------------------------
+        ' Circle range and precision validation
+        '----------------------------------------
+
+        check(
+    "Circle coordinate range overflow",
+    ConvertGeoProfileToPath(
+        createProfile(
+            createCircle(
+                CDbl(Single.MaxValue),
+                0,
+                CDbl(Single.MaxValue)),
+            False, True)) Is Nothing)
+
+        check(
+    "Circle cardinal extent precision collapse",
+    ConvertGeoProfileToPath(
+        createProfile(
+            createCircle(
+                100000000.0,
+                100000000.0,
+                1.0),
+            False, True)) Is Nothing)
+
+        check(
+    "Large circle remains representable",
+    ConvertGeoProfileToPath(
+        createProfile(
+            createCircle(
+                100000000.0,
+                100000000.0,
+                100.0),
+            False, True)) IsNot Nothing)
+
+
+        '----------------------------------------
+        ' Mixed line and arc geometry
+        '----------------------------------------
+
+        Dim mixedLine As GeoLine =
+    createLine(5, 0, -5, 0)
+
+        Dim mixedArc As GeoArc =
+    createArc(0, 0, 5, 0, 180, False)
+
+        Dim mixedProfile As New GeoProfile With {
+    .IsClosed = True
+}
+
+        mixedProfile.Entities.Add(mixedLine)
+        mixedProfile.Entities.Add(mixedArc)
+
+        mixedProfile.Segments.Add(
+    New GeoProfileSegment With {
+        .Entity = mixedLine,
+        .Reversed = True
+    })
+
+        mixedProfile.Segments.Add(
+    New GeoProfileSegment With {
+        .Entity = mixedArc,
+        .Reversed = False
+    })
+
+        path = ConvertGeoProfileToPath(mixedProfile)
+
+        check(
+    "Mixed geometry conversion",
+    path IsNot Nothing)
+
+        check(
+    "Mixed geometry segment count",
+    path IsNot Nothing AndAlso
+    path.Segments.Count() = 2)
+
+        If path IsNot Nothing AndAlso
+   path.Segments.Count() = 2 Then
+
+            Dim segments = path.Segments.ToList()
+
+            check(
+        "Mixed geometry first segment is line",
+        TypeOf segments(0) Is ToolShapes.LineSegment2D)
+
+            check(
+        "Mixed geometry second segment is arc",
+        TypeOf segments(1) Is ToolShapes.ArcSegment2D)
+
+            check(
+        "Mixed geometry line reversal preserved",
+        segments(0).StartPoint.X = -5.0F AndAlso
+        segments(0).EndPoint.X = 5.0F)
+
+            check(
+        "Mixed geometry arc direction preserved",
+        TypeOf segments(1) Is ToolShapes.ArcSegment2D AndAlso
+        Not DirectCast(
+            segments(1),
+            ToolShapes.ArcSegment2D).IsClockwise)
+
+        Else
+
+            check("Mixed geometry first segment is line", False)
+            check("Mixed geometry second segment is arc", False)
+            check("Mixed geometry line reversal preserved", False)
+            check("Mixed geometry arc direction preserved", False)
+
+        End If
+
+        check(
+    "Mixed geometry path is closed",
+    path IsNot Nothing AndAlso
+    path.IsClosed)
+
+        check(
+    "Mixed geometry source entities preserved",
+    mixedProfile.Entities.Count = 2 AndAlso
+    Object.ReferenceEquals(
+        mixedProfile.Entities(0), mixedLine) AndAlso
+    Object.ReferenceEquals(
+        mixedProfile.Entities(1), mixedArc))
+
+        check(
+    "Mixed geometry source segments preserved",
+    mixedProfile.Segments.Count = 2 AndAlso
+    Object.ReferenceEquals(
+        mixedProfile.Segments(0).Entity, mixedLine) AndAlso
+    Object.ReferenceEquals(
+        mixedProfile.Segments(1).Entity, mixedArc) AndAlso
+    mixedProfile.Segments(0).Reversed AndAlso
+    Not mixedProfile.Segments(1).Reversed)
+
+        '----------------------------------------
+        ' Reject partially converted paths
+        '----------------------------------------
+
+        Dim invalidMixedLine As GeoLine =
+    createLine(0, 0, Double.NaN, 10)
+
+        mixedProfile.Entities.Add(invalidMixedLine)
+
+        mixedProfile.Segments.Add(
+    New GeoProfileSegment With {
+        .Entity = invalidMixedLine,
+        .Reversed = False
+    })
+
+        check(
+    "Invalid later segment rejects entire path",
+    ConvertGeoProfileToPath(mixedProfile) Is Nothing)
+
+        check(
+    "Rejected conversion preserves source entities",
+    mixedProfile.Entities.Count = 3 AndAlso
+    Object.ReferenceEquals(
+        mixedProfile.Entities(2), invalidMixedLine))
+
+        check(
+    "Rejected conversion preserves source segments",
+    mixedProfile.Segments.Count = 3 AndAlso
+    Object.ReferenceEquals(
+        mixedProfile.Segments(2).Entity, invalidMixedLine))
+
+        ' Remove the invalid segment from the test profile.
+        mixedProfile.Segments.RemoveAt(2)
+        mixedProfile.Entities.RemoveAt(2)
+
+        path = ConvertGeoProfileToPath(mixedProfile)
+
+        check(
+    "Conversion succeeds after invalid segment removed",
+    path IsNot Nothing AndAlso
+    path.Segments.Count() = 2 AndAlso
+    path.IsClosed)
+
+
+        Debug.WriteLine("------------------------------------")
+        Debug.WriteLine($"Passed: {passed}")
+        Debug.WriteLine($"Failed: {failed}")
+        Debug.WriteLine("====================================")
+
+    End Sub
+
+    Private Function HasConsistentArcEndpoints(
+    arc As GeoArc) As Boolean
+
+        If arc Is Nothing OrElse
+           arc.Center Is Nothing OrElse
+           arc.StartPoint Is Nothing OrElse
+           arc.EndPoint Is Nothing Then
+
+            Return False
+
+        End If
+
+        If Double.IsNaN(arc.Radius) OrElse
+           Double.IsInfinity(arc.Radius) OrElse
+           arc.Radius <= 0.0 Then
+
+            Return False
+
+        End If
+
+        Dim startRad As Double =
+            arc.StartAngle * (Math.PI / 180.0)
+
+        Dim endRad As Double =
+            arc.EndAngle * (Math.PI / 180.0)
+
+        Dim expectedStartX As Double =
+            arc.Center.X + arc.Radius * Math.Cos(startRad)
+
+        Dim expectedStartY As Double =
+            arc.Center.Y + arc.Radius * Math.Sin(startRad)
+
+        Dim expectedEndX As Double =
+            arc.Center.X + arc.Radius * Math.Cos(endRad)
+
+        Dim expectedEndY As Double =
+            arc.Center.Y + arc.Radius * Math.Sin(endRad)
+
+        Dim startDX As Double =
+            arc.StartPoint.X - expectedStartX
+
+        Dim startDY As Double =
+            arc.StartPoint.Y - expectedStartY
+
+        Dim endDX As Double =
+            arc.EndPoint.X - expectedEndX
+
+        Dim endDY As Double =
+            arc.EndPoint.Y - expectedEndY
+
+        Dim startError As Double =
+            Math.Sqrt(startDX * startDX + startDY * startDY)
+
+        Dim endError As Double =
+            Math.Sqrt(endDX * endDX + endDY * endDY)
+
+        If Double.IsNaN(startError) OrElse
+           Double.IsInfinity(startError) OrElse
+           Double.IsNaN(endError) OrElse
+           Double.IsInfinity(endError) Then
+
+            Return False
+
+        End If
+
+        ' Allow for numerical precision in imported geometry.
+        Dim magnitude As Double =
+            Math.Max(
+                Math.Max(Math.Abs(arc.Center.X),
+                         Math.Abs(arc.Center.Y)),
+                arc.Radius)
+
+        Dim tolerance As Double =
+            Math.Max(0.000001, magnitude * 0.0000002)
+
+        Return startError <= tolerance AndAlso
+               endError <= tolerance
+
+    End Function
+
+
+
 
 End Module

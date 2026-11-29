@@ -2785,7 +2785,7 @@ Namespace ToolShapes
 
         End Function
 
-        Private Shared Function SegmentsIntersect(
+        Public Shared Function SegmentsIntersect(
     segmentA As IPathSegment,
     segmentB As IPathSegment,
     tolerance As Double) As Boolean

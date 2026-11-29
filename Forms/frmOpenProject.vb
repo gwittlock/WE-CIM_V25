@@ -60,8 +60,9 @@ Public Class frmOpenProject
     Private _importedEntities As List(Of ImportedEntity)
 
     Private _loadingDefaults As Boolean = False
-
-
+    Private _pendingMachineID As Integer = 0
+    Private _pendingToolSetupID As Integer = 0
+    Private _pendingLayerSetupID As Integer = 0
 
     ' Stores the currently loaded DXF file path
     Private _currentDxfPath As String
@@ -85,6 +86,7 @@ Public Class frmOpenProject
     ' ----------------------------
     Private Sub frmOpenProject_Load(sender As Object, e As EventArgs) Handles MyBase.Load
 
+
         _loadingDefaults = True
 
         sMyToolSetup = RegGetString("Global", "ToolSetup", "PunchDemo6")
@@ -103,12 +105,6 @@ Public Class frmOpenProject
         _machines = AppData.Machines
         _toolSetups = AppData.ToolSetups
         _layerSetups = AppData.LayerSetups
-        SelectedLayerSetupID = nMyLayerSetupID
-
-        _selectedLayerSetup =
-    _layerSetups.FirstOrDefault(
-        Function(ls) ls.ID = SelectedLayerSetupID)
-
 
         _materialTypes = AppData.MaterialTypes
         _materialSheets = AppData.MaterialSheets
@@ -226,137 +222,223 @@ Public Class frmOpenProject
     End Sub
 
     Private Sub cboMachine_EditValueChanged(sender As Object, e As EventArgs) Handles cboMachine.EditValueChanged
-        Dim selectedToolSetup As myItemData = Nothing
-        'If _loadingDefaults Then Return
+
 
         Dim selectedItem = TryCast(cboMachine.SelectedItem, myItemData)
-        If selectedItem Is Nothing Then Return
 
-        SelectedMachineID = selectedItem.ItemData
+        _pendingMachineID = If(selectedItem IsNot Nothing,
+                           selectedItem.ItemData, 0)
 
-
-        ' Filter ToolSetup ComboBox for this machine
         cboToolSetup.Properties.Items.Clear()
-        cboToolSetup.Properties.Items.Add(New myItemData("None", 0))
 
-        Dim setups = _toolSetups.Where(Function(ts) ts.MachineID = SelectedMachineID)
+        Dim noneItem As New myItemData("None", 0)
+        cboToolSetup.Properties.Items.Add(noneItem)
 
-        For Each ts In setups
-            Dim item As New myItemData(ts.Description, ts.ID)
-            cboToolSetup.Properties.Items.Add(item)
+        Dim selectedToolSetup As myItemData = noneItem
 
-            If ts.ID = nMyToolSetupID Then
-                selectedToolSetup = item   ' ← remember the exact instance we just added
-            End If
-        Next
+        If _pendingMachineID > 0 Then
+
+            Dim setups = _toolSetups.Where(
+            Function(ts) ts.MachineID = _pendingMachineID)
+
+            For Each ts In setups
+
+                Dim item As New myItemData(ts.Description, ts.ID)
+                cboToolSetup.Properties.Items.Add(item)
+
+                If ts.ID = nMyToolSetupID Then
+                    selectedToolSetup = item
+                End If
+
+            Next
+
+        End If
 
         cboToolSetup.EditValue = selectedToolSetup
 
+        LoadLayerSetupsForMachine(_pendingMachineID)
 
-        ' Reload Layer Setups filtered by machine
-        LoadLayerSetupsForMachine(SelectedMachineID)
 
     End Sub
 
-    Private Sub cboToolSetup_EditValueChanged(sender As Object, e As EventArgs) Handles cboToolSetup.EditValueChanged
+    Private Sub cboToolSetup_EditValueChanged(
+    sender As Object,
+    e As EventArgs) Handles cboToolSetup.EditValueChanged
 
-        'If _loadingDefaults Then Return
+        _pendingToolSetupID = 0
 
         Dim selectedItem = TryCast(cboToolSetup.SelectedItem, myItemData)
+
         If selectedItem Is Nothing Then Return
-        SelectedToolSetupID = selectedItem.ItemData
-        _selectedToolSetup = ToolSetups.FirstOrDefault(Function(ts) ts.ID = SelectedToolSetupID)
+        If selectedItem.ItemData <= 0 Then Return
+        If _pendingMachineID <= 0 Then Return
+
+        Dim selectedSetup = _toolSetups.FirstOrDefault(
+        Function(ts) ts.ID = selectedItem.ItemData AndAlso
+                     ts.MachineID = _pendingMachineID)
+
+        If selectedSetup Is Nothing Then Return
+
+        _pendingToolSetupID = selectedSetup.ID
+
     End Sub
+    Private Sub cboLayerSetup_EditValueChanged(
+    sender As Object,
+    e As EventArgs) Handles cboLayerSetup.EditValueChanged
 
-    Private Sub cboLayerSetup_EditValueChanged(sender As Object, e As EventArgs) Handles cboLayerSetup.EditValueChanged
-
-        If _loadingDefaults Then Return
+        _pendingLayerSetupID = 0
 
         Dim selectedItem = TryCast(cboLayerSetup.SelectedItem, myItemData)
+
         If selectedItem Is Nothing Then Return
-        If UCase(selectedItem.Name) = "NONE" Then Return
+        If selectedItem.ItemData <= 0 Then Return
+        If _pendingMachineID <= 0 Then Return
 
-        ' Update the selected ID
-        SelectedLayerSetupID = selectedItem.ItemData
+        Dim selectedSetup = _layerSetups.FirstOrDefault(
+        Function(ls) ls.ID = selectedItem.ItemData AndAlso
+                     ls.MachineID = _pendingMachineID)
 
-        ' Lookup the selected LayerSetup object
-        _selectedLayerSetup = LayerSetups.FirstOrDefault(Function(ls) ls.ID = SelectedLayerSetupID)
+        If selectedSetup Is Nothing Then Return
 
-        If _selectedLayerSetup Is Nothing Then
-            MessageBox.Show("Selected Layer Setup not found.")
-            Return
-        End If
+        _pendingLayerSetupID = selectedSetup.ID
 
     End Sub
+    Private Sub cmdOK_Click(
+    sender As Object,
+    e As EventArgs) Handles cmdOK.Click
 
-
-    Private Sub cmdOK_Click(sender As Object, e As EventArgs) Handles cmdOK.Click
+        Me.DialogResult = DialogResult.None
 
         Try
 
-            ' MyStopWatch.Sw.Restart()
-            ' Validate selections
-            If SelectedMachineID = 0 Then
-                MessageBox.Show("Please select a machine.", "Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning)
-                Exit Sub
-            End If
+            ' Validate Machine
+            Dim selectedMachine = _machines.FirstOrDefault(
+            Function(m) m.ID = _pendingMachineID)
 
-        If SelectedToolSetupID = 0 Then
-            MessageBox.Show("Please select a tool setup.", "Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning)
-                Exit Sub
-            End If
+            If _pendingMachineID <= 0 OrElse
+           selectedMachine Is Nothing Then
 
-            If MatListTree1.SelectedMaterialID = -1 Then
-                MessageBox.Show("Please select a material.", "Validation",
-                    MessageBoxButtons.OK, MessageBoxIcon.Warning)
-                Exit Sub
-
-            End If
-            If MatListTree1.SelectedMaterialID = 0 Then
-
-                MessageBox.Show("Please select a material.", "Validation",
-                    MessageBoxButtons.OK, MessageBoxIcon.Warning)
-                Exit Sub
-            End If
-
-            ' Lookup the selected LayerSetup object
-            _selectedLayerSetup = LayerSetups.FirstOrDefault(Function(ls) ls.ID = SelectedLayerSetupID)
-
-            If _selectedLayerSetup Is Nothing Then
-                MessageBox.Show("Selected Layer Setup not found.")
+                MessageBox.Show("Please select a machine.",
+                            "Validation",
+                            MessageBoxButtons.OK,
+                            MessageBoxIcon.Warning)
                 Return
+
             End If
 
+            ' Validate Tool Setup
+            Dim selectedToolSetup = _toolSetups.FirstOrDefault(
+            Function(ts) ts.ID = _pendingToolSetupID AndAlso
+                         ts.MachineID = _pendingMachineID)
+
+            If _pendingToolSetupID <= 0 OrElse
+           selectedToolSetup Is Nothing Then
+
+                MessageBox.Show("Please select a valid tool setup.",
+                            "Validation",
+                            MessageBoxButtons.OK,
+                            MessageBoxIcon.Warning)
+                Return
+
+            End If
+
+            ' Validate Material
+            Dim selectedMaterialID As Integer =
+            MatListTree1.SelectedMaterialID
+
+            If selectedMaterialID <= 0 OrElse
+           MatListTree1.SelectedMaterial Is Nothing Then
+
+                MessageBox.Show("Please select a material.",
+                            "Validation",
+                            MessageBoxButtons.OK,
+                            MessageBoxIcon.Warning)
+                Return
+
+            End If
+
+            ' Validate Layer Setup
+            Dim selectedLayerSetup = _layerSetups.FirstOrDefault(
+            Function(ls) ls.ID = _pendingLayerSetupID AndAlso
+                         ls.MachineID = _pendingMachineID)
+
+            If _pendingLayerSetupID <= 0 OrElse
+           selectedLayerSetup Is Nothing Then
+
+                MessageBox.Show("Please select a valid layer setup.",
+                            "Validation",
+                            MessageBoxButtons.OK,
+                            MessageBoxIcon.Warning)
+                Return
+
+            End If
+
+            ' Validate Material Dimensions
+            Dim selectedWidth =
+            GetMaterialWidth(MaterialSheets, selectedMaterialID)
+
+            Dim selectedLength =
+            GetMaterialLength(MaterialSheets, selectedMaterialID)
+
+            If selectedWidth <= 0 OrElse selectedLength <= 0 Then
+
+                MessageBox.Show("Invalid material dimensions.",
+                            "Validation",
+                            MessageBoxButtons.OK,
+                            MessageBoxIcon.Warning)
+                Return
+
+            End If
 
             ' Save optional fields
             CustomerName = txtCustomer.Text
-        OrderPO = txtOrderPO.Text
-        DueDate = dtDueDate.EditValue
-        Dim selectedMaterialID As Integer = MatListTree1.SelectedMaterialID
-        _SelectedMaterialID = selectedMaterialID
-        _selectedMaterial = MatListTree1.SelectedMaterial
+            OrderPO = txtOrderPO.Text
+            DueDate = dtDueDate.EditValue
 
-        RegPutString("Global", "Machine", cboMachine.Text)
-        RegPutString("Global", "MachineID", CStr(SelectedMachineID))
-        RegPutString("Global", "ToolSetup", cboToolSetup.Text)
-        RegPutString("Global", "ToolSetupID", CStr(SelectedToolSetupID))
-        RegPutString("Global", "Material", MatListTree1.SelectedMaterial.Description)
-        RegPutString("Global", "MaterialID", CStr(selectedMaterialID))
-        RegPutString("Global", "LayerSetup", cboLayerSetup.Text)
-        RegPutString("Global", "LayerSetupID", CStr(SelectedLayerSetupID))
+            ' Save accepted selections to Registry
+            RegPutString("Global", "Machine", cboMachine.Text)
+            RegPutString("Global", "MachineID",
+                     CStr(_pendingMachineID))
 
+            RegPutString("Global", "ToolSetup", cboToolSetup.Text)
+            RegPutString("Global", "ToolSetupID",
+                     CStr(_pendingToolSetupID))
 
-            matWidth = GetMaterialWidth(MaterialSheets, _SelectedMaterialID)
-            matLength = GetMaterialLength(MaterialSheets, _SelectedMaterialID)
-            _DoPrepareUI = True
+            RegPutString("Global", "Material",
+                     MatListTree1.SelectedMaterial.Description)
+            RegPutString("Global", "MaterialID",
+                     CStr(selectedMaterialID))
 
-        ' Close dialog
-        Me.DialogResult = DialogResult.OK
+            RegPutString("Global", "LayerSetup", cboLayerSetup.Text)
+            RegPutString("Global", "LayerSetupID",
+                     CStr(_pendingLayerSetupID))
+
+            ' Commit validated selections
+            SelectedMachineID = _pendingMachineID
+
+            SelectedToolSetupID = _pendingToolSetupID
+            _selectedToolSetup = selectedToolSetup
+
+            SelectedLayerSetupID = _pendingLayerSetupID
+            _selectedLayerSetup = selectedLayerSetup
+
+            _SelectedMaterialID = selectedMaterialID
+            _selectedMaterial = MatListTree1.SelectedMaterial
+
+            matWidth = selectedWidth
+            matLength = selectedLength
+
+            ' Accept and close dialog
+            Me.DialogResult = DialogResult.OK
             Me.Close()
 
-
         Catch ex As Exception
-            MessageBox.Show("frmOpenProject cmdOK_Click: " & ex.Message)
+
+            Me.DialogResult = DialogResult.None
+
+            MessageBox.Show("frmOpenProject cmdOK_Click: " &
+                        ex.Message)
+
         End Try
 
     End Sub

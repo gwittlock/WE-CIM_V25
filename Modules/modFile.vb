@@ -55,35 +55,46 @@ Public Module modFile
     ' Optional: layer color resolver
     Public _layerResolver As LayerColorResolver
 
-    Public _DoPrepareUI As Boolean = False
+
     Public _DoDrawUI As Boolean = False
 
     Public PendingCustomerName As String
     Public PendingOrderPO As String
     Public PendingDueDate As Object
 
-    Public Sub PrePareUI(sFilename As String)
+    Public Function PrePareUI(sFilename As String) As Boolean
 
         Dim productionSheet As JobSheet = Nothing
+        Dim candidateJob As Job = Nothing
+        Dim candidateContext As JobContext = Nothing
+        Dim candidateTransform As ViewTransform
+
         Dim machineDef As MachineDefinition = Nothing
 
-        If Not InitializeProductionJob(productionSheet, machineDef) Then
-            Return
+        If Not InitializeProductionJob(
+                productionSheet,
+                machineDef,
+                candidateJob,
+                candidateContext,
+                candidateTransform) Then
+
+            Return False
+
         End If
 
         'IDxfImporter
         '============================================================
         ' Import DXF
         '============================================================
-        _cadEntities = DxfImport.ImportDxf(_selectedDxfPath)
+        Dim candidateCadEntities As List(Of CadEntity) =
+    DxfImport.ImportDxf(sFilename)
 
         '============================================================
         ' Initialize Hot Spot Manager
         '============================================================
 
-        _visibleEntities = _cadEntities.ToList()
-
-        _sceneReady = True
+        Dim candidateVisibleEntities As List(Of CadEntity) =
+             candidateCadEntities.ToList()
 
         ''============================================================
         '' Get CAD Bounds
@@ -93,7 +104,10 @@ Public Module modFile
         '============================================================
         ' Normalize CAD Geometry to Sheet
         '============================================================
-        NormalizeCadToSheet(_cadEntities, matLength, matWidth)
+        NormalizeCadToSheet(
+                candidateCadEntities,
+                productionSheet.Length,
+                productionSheet.Width)
 
 
         '============================================================
@@ -103,37 +117,64 @@ Public Module modFile
 
         Dim importedPart As Part =
     PartGeometryBuilder.CreatePartGeometry(
-        _cadEntities,
+        candidateCadEntities,
         _selectedLayerSetup,
         rejectedClosedProfiles)
 
 
-        ProcessRoundPunchAutoTool(importedPart, machineDef)
+        ProcessRoundPunchAutoTool(
+    importedPart,
+    machineDef,
+    SelectedToolSetupID,
+    _selectedLayerSetup)
 
         '============================================================
         ' Preferred Horizontal / Vertical AutoTool
         '============================================================
 
-        Dim preferredContext As PreferredAutoToolContext = InitializePreferredAutoTools()
+        Dim preferredContext As PreferredAutoToolContext =
+    InitializePreferredAutoTools(SelectedToolSetupID)
 
         If _selectedLayerSetup Is Nothing Then
-            Exit Sub
+            Exit Function
         End If
+
+        '============================================================
+        ' Classify Part Profiles for Preferred AutoTool
+        '============================================================
+        Dim profileClassifications As Dictionary(
+    Of GeoProfile, GeoProfileClassification) =
+    PartGeometryBuilder.ClassifyGeoProfiles(
+        importedPart.GeoProfiles,
+        _selectedLayerSetup.GapTolerance,
+        rejectedClosedProfiles)
         '============================================================
         ' Preferred AutoTool - Horizontal Line Eligibility
         '============================================================
 
-        ProcessHorizontalAutoTool(importedPart, preferredContext)
+        ProcessHorizontalAutoTool(
+    importedPart,
+    preferredContext,
+    profileClassifications,
+    _selectedLayerSetup)
 
-        ProcessVerticalAutoTool(importedPart, preferredContext)
+        ProcessVerticalAutoTool(
+    importedPart,
+    preferredContext,
+    profileClassifications,
+    _selectedLayerSetup)
         '============================================================
         ' Create Part
         '============================================================
         importedPart.ID = 0
 
-        importedPart.Description = Path.GetFileNameWithoutExtension(_selectedDxfPath)
-
         productionSheet.Parts.Add(importedPart)
+
+
+
+        importedPart.Description =
+    Path.GetFileNameWithoutExtension(sFilename)
+
 
         ' Establish the initial active CAD Layer.
         Dim initialLayer As Layer =
@@ -160,6 +201,19 @@ Public Module modFile
 
         End If
 
+        '============================================================
+        ' Activate Production Job
+        '============================================================
+        ActivateProductionJob(
+    candidateJob,
+    candidateContext,
+    productionSheet,
+    candidateTransform)
+
+        _cadEntities = candidateCadEntities
+        _visibleEntities = candidateVisibleEntities
+        _sceneReady = True
+
         frmMain.OnActiveLayerChanged(initialLayer)
 
         '============================================================
@@ -185,12 +239,16 @@ Public Module modFile
         ' MyStopWatch.Sw.Stop()
         ' MessageBox.Show("Elapsed time: " & MyStopWatch.Sw.Elapsed.ToString())
         'frmMain.dockPanelEntityList.Show()
-    End Sub
+
+        Return True
+    End Function
 
 
-    Private Sub ProcessRoundPunchAutoTool(
+    Private Function ProcessRoundPunchAutoTool(
     importedPart As Part,
-    machineDef As MachineDefinition)
+    machineDef As MachineDefinition,
+    toolSetupID As Integer,
+    selectedLayerSetup As AppData.layersetup)
 
 
 
@@ -204,7 +262,9 @@ Public Module modFile
 
             If camLayer Is Nothing Then Continue For
 
-            Dim directive = PartGeometryBuilder.FindDirectiveByCAMLayer(camLayer.Name, _selectedLayerSetup)
+            Dim directive = PartGeometryBuilder.FindDirectiveByCAMLayer(
+    camLayer.Name,
+    selectedLayerSetup)
 
             If directive Is Nothing Then Continue For
 
@@ -242,7 +302,7 @@ Public Module modFile
 
                 Dim assignedMember = AppData.ToolSetupMembers.
                     FirstOrDefault(
-                        Function(m) m.ToolSetupID = CurrentJob.ToolSetupID AndAlso
+                        Function(m) m.ToolSetupID = toolSetupID AndAlso
                                     m.StationID = stationID)
 
                 If assignedMember Is Nothing Then
@@ -277,7 +337,7 @@ Public Module modFile
 
                 memberID = AutoPunchingEngine.FindExactRoundPunch(
         circle,
-        CurrentJob.ToolSetupID,
+      toolSetupID,
         machineDef)
 
             End If
@@ -317,13 +377,18 @@ Public Module modFile
             importedPart.Features.Add(hole)
 
         Next
-    End Sub
+
+        Return True
+    End Function
 
 
 
-
-    Private Sub ProcessHorizontalAutoTool(importedPart As Part, preferredContext As PreferredAutoToolContext)
-
+    Private Sub ProcessHorizontalAutoTool(
+     importedPart As Part,
+     preferredContext As PreferredAutoToolContext,
+     profileClassifications As Dictionary(
+         Of GeoProfile, GeoProfileClassification),
+     selectedLayerSetup As AppData.layersetup)
         Dim horizontalMember As ToolSetupMember = preferredContext.HorizontalMember
 
         Dim horizontalTool As Tool = preferredContext.HorizontalTool
@@ -336,47 +401,36 @@ Public Module modFile
 
         For Each profile As GeoProfile In importedPart.GeoProfiles
 
-            If Not profile.IsClosed Then Continue For
+            If profile Is Nothing OrElse
+       Not profile.IsClosed Then Continue For
 
             closedProfileCount += 1
 
-            Dim isInsideProfile As Boolean = False
+            Dim classification As GeoProfileClassification
 
-            Dim innerPath As ToolShapes.IPath2D =
-    PartGeometryBuilder.ConvertGeoProfileToPath(profile)
+            If Not profileClassifications.TryGetValue(
+        profile, classification) Then
 
-            If innerPath IsNot Nothing AndAlso innerPath.IsClosed Then
-
-                For Each outerProfile As GeoProfile In importedPart.GeoProfiles
-
-                    If outerProfile Is profile OrElse Not outerProfile.IsClosed Then
-                        Continue For
-                    End If
-
-                    Dim outerPath As ToolShapes.IPath2D =
-            PartGeometryBuilder.ConvertGeoProfileToPath(outerProfile)
-
-                    If outerPath Is Nothing OrElse Not outerPath.IsClosed Then
-                        Continue For
-                    End If
-
-                    If ToolShapes.Geometry2D.ClassifyProfileContainment(
-            innerPath, outerPath) =
-            ToolShapes.ProfileContainmentResult.Inside Then
-
-                        isInsideProfile = True
-                        Exit For
-
-                    End If
-
-                Next
+                Continue For
 
             End If
-            Dim reverseProfileDirection As Boolean =
-    PartGeometryBuilder.ShouldReverseProfileDirection(
-        profile,
-        isInsideProfile)
 
+            Dim reverseProfileDirection As Boolean = False
+
+            If Not PartGeometryBuilder.TryResolveProfileDirection(
+        profile,
+        classification,
+        reverseProfileDirection) Then
+
+                Debug.WriteLine(
+            "Horizontal AutoTool skipped profile ID=" &
+            profile.ID &
+            " Classification=" &
+            classification.ToString())
+
+                Continue For
+
+            End If
             For Each segment As GeoProfileSegment In profile.Segments
 
                 Dim line As GeoLine = TryCast(segment.Entity, GeoLine)
@@ -390,9 +444,9 @@ Public Module modFile
                 If camLayer Is Nothing Then Continue For
 
                 Dim directive =
-                    PartGeometryBuilder.FindDirectiveByCAMLayer(
-                        camLayer.Name,
-                        _selectedLayerSetup)
+     PartGeometryBuilder.FindDirectiveByCAMLayer(
+         camLayer.Name,
+         selectedLayerSetup)
 
                 If directive Is Nothing Then Continue For
 
@@ -555,7 +609,12 @@ Public Module modFile
 
     End Sub
 
-    Private Sub ProcessVerticalAutoTool(importedPart As Part, preferredContext As PreferredAutoToolContext)
+    Private Sub ProcessVerticalAutoTool(
+    importedPart As Part,
+    preferredContext As PreferredAutoToolContext,
+    profileClassifications As Dictionary(
+        Of GeoProfile, GeoProfileClassification),
+    selectedLayerSetup As AppData.layersetup)
 
         Dim verticalMember As ToolSetupMember =
     preferredContext.VerticalMember
@@ -572,7 +631,34 @@ Public Module modFile
 
         For Each profile As GeoProfile In importedPart.GeoProfiles
 
-            If Not profile.IsClosed Then Continue For
+            If profile Is Nothing OrElse
+       Not profile.IsClosed Then Continue For
+
+            Dim classification As GeoProfileClassification
+
+            If Not profileClassifications.TryGetValue(
+        profile, classification) Then
+
+                Continue For
+
+            End If
+
+            Dim reverseProfileDirection As Boolean = False
+
+            If Not PartGeometryBuilder.TryResolveProfileDirection(
+        profile,
+        classification,
+        reverseProfileDirection) Then
+
+                Debug.WriteLine(
+            "Vertical AutoTool skipped profile ID=" &
+            profile.ID &
+            " Classification=" &
+            classification.ToString())
+
+                Continue For
+
+            End If
 
             For Each segment As GeoProfileSegment In profile.Segments
 
@@ -583,11 +669,7 @@ Public Module modFile
     TryCast(line.Association, Layer)
 
                 If camLayer Is Nothing Then Continue For
-
-                Dim directive =
-    PartGeometryBuilder.FindDirectiveByCAMLayer(
-        camLayer.Name,
-        _selectedLayerSetup)
+                Dim directive = PartGeometryBuilder.FindDirectiveByCAMLayer(camLayer.Name, selectedLayerSetup)
 
                 If directive Is Nothing Then Continue For
 
@@ -600,6 +682,8 @@ Public Module modFile
 
                 End If
 
+                If line.StartPoint Is Nothing OrElse
+                line.EndPoint Is Nothing Then Continue For
 
                 Dim dx As Double = line.EndPoint.X - line.StartPoint.X
                 Dim dy As Double = line.EndPoint.Y - line.StartPoint.Y
@@ -630,41 +714,6 @@ Public Module modFile
 
                     Dim isInsideProfile As Boolean = False
 
-                    Dim innerPath As ToolShapes.IPath2D =
-    PartGeometryBuilder.ConvertGeoProfileToPath(profile)
-
-                    If innerPath IsNot Nothing AndAlso innerPath.IsClosed Then
-
-                        For Each outerProfile As GeoProfile In importedPart.GeoProfiles
-
-                            If outerProfile Is profile OrElse Not outerProfile.IsClosed Then
-                                Continue For
-                            End If
-
-                            Dim outerPath As ToolShapes.IPath2D =
-            PartGeometryBuilder.ConvertGeoProfileToPath(outerProfile)
-
-                            If outerPath Is Nothing OrElse Not outerPath.IsClosed Then
-                                Continue For
-                            End If
-
-                            If ToolShapes.Geometry2D.ClassifyProfileContainment(
-            innerPath, outerPath) =
-            ToolShapes.ProfileContainmentResult.Inside Then
-
-                                isInsideProfile = True
-                                Exit For
-
-                            End If
-
-                        Next
-
-                    End If
-
-                    Dim reverseProfileDirection As Boolean =
-    PartGeometryBuilder.ShouldReverseProfileDirection(
-        profile,
-        isInsideProfile)
 
                     If segment.Reversed Xor reverseProfileDirection Then
                         directionY = -directionY
@@ -782,13 +831,14 @@ Public Module modFile
 
     End Class
 
-    Private Function InitializePreferredAutoTools() As PreferredAutoToolContext
+    Private Function InitializePreferredAutoTools(
+    toolSetupID As Integer) As PreferredAutoToolContext
 
         Dim context As New PreferredAutoToolContext()
 
         Dim activeToolSetup As ToolSetup =
     AppData.ToolSetups.FirstOrDefault(
-        Function(ts) ts.ID = CurrentJob.ToolSetupID)
+        Function(ts) ts.ID = toolSetupID)
 
         If activeToolSetup Is Nothing Then
             Return context
@@ -1041,7 +1091,7 @@ Public Module modFile
                             CurrentJob = restoredContext
 
                             ' MM3 is already restored. Do not run DXF import.
-                            _DoPrepareUI = False
+
                             _DoDrawUI = True
 
                             ' Register restored MM3 geometry with SelectionManager.
@@ -1144,44 +1194,45 @@ Public Module modFile
                 ' PrePareUI() runs later during the Paint cycle.
                 '-------------------------------------------------
 
-                _selectedDxfPath = dlg.SelectedDxfPath
-
-                Using frm As New frmOpenProject(_selectedDxfPath)
+                Dim pendingDxfPath As String = dlg.SelectedDxfPath
+                Using frm As New frmOpenProject(pendingDxfPath)
 
                     If frm.ShowDialog() <> DialogResult.OK Then
                         Return Nothing
                     End If
 
+                    _selectedDxfPath = pendingDxfPath
+
                     PendingCustomerName = frm.CustomerName
                     PendingOrderPO = frm.OrderPO
                     PendingDueDate = frm.DueDate
 
-                    '-------------------------------------------------
-                    ' Store the Job-level UDP values.
-                    '
-                    ' PrePareUI will create CurrentProductionJob.
-                    ' These values will be transferred once
-                    ' CurrentProductionJob has been created.
-                    '-------------------------------------------------
+                    '============================================================
+                    ' Prepare and Activate Production Job
+                    '============================================================
 
-                    ' For now, preserve the existing selected values.
-                    ' Customer/PO/Due Date will be connected once
-                    ' CurrentProductionJob has been created.
 
-                    '-------------------------------------------------
-                    ' Tell the UI that a new file needs preparation.
-                    ' The Paint event performs PrePareUI().
-                    '-------------------------------------------------
-                    Debug.WriteLine("Tell the UI that a new file needs preparation.")
+                    If Not PrePareUI(pendingDxfPath) Then
+                        Return Nothing
+                    End If
 
-                    _DoPrepareUI = True
-                    _DoDrawUI = False
+                    '============================================================
+                    ' Initialize Graphics and Selection
+                    '============================================================
+                    frmMain.BuildDrawables()
 
+                    '============================================================
+                    ' Initialize Project UI
+                    '============================================================
                     frmMain.InitializeWorkZonesPanel()
-
-                    frmMain.pnlPicmodeler.Invalidate()
                     frmMain.RefreshEntityList()
 
+                    '============================================================
+                    ' Enable Rendering
+                    '============================================================
+                    _DoDrawUI = True
+
+                    frmMain.pnlPicmodeler.Invalidate()
 
                 End Using
 
@@ -2544,23 +2595,25 @@ Public Module modFile
         Return arc.IsClockwise
 
     End Function
-
     Private Function InitializeProductionJob(
     ByRef productionSheet As JobSheet,
-    ByRef machineDef As MachineDefinition) As Boolean
+    ByRef machineDef As MachineDefinition,
+    ByRef candidateJob As Job,
+    ByRef candidateContext As JobContext,
+    ByRef candidateTransform As ViewTransform) As Boolean
 
         '============================================================
         ' Material Dimensions
         '============================================================
-        matWidth = GetMaterialWidth(
-        MaterialSheets,
-        _SelectedMaterialID)
+        Dim candidateWidth As Double = GetMaterialWidth(
+    MaterialSheets,
+    _SelectedMaterialID)
 
-        matLength = GetMaterialLength(
-        MaterialSheets,
-        _SelectedMaterialID)
+        Dim candidateLength As Double = GetMaterialLength(
+    MaterialSheets,
+    _SelectedMaterialID)
 
-        If matLength <= 0 OrElse matWidth <= 0 Then
+        If candidateLength <= 0 OrElse candidateWidth <= 0 Then
 
             MessageBox.Show("Invalid material dimensions.",
                         "Material",
@@ -2595,30 +2648,30 @@ Public Module modFile
         Dim margin As Integer = 20
 
         Dim scaleX As Double =
-        (panelWidth - 2 * margin) / matLength
+        (panelWidth - 2 * margin) / candidateLength
 
         Dim scaleY As Double =
-        (panelHeight - 2 * margin) / matWidth
+        (panelHeight - 2 * margin) / candidateWidth
 
         Dim scale As Double =
         Math.Min(scaleX, scaleY)
 
         Dim offsetX As Double =
-        (panelWidth - matLength * scale) / 2
+        (panelWidth - candidateLength * scale) / 2
 
         Dim offsetY As Double =
-        panelHeight - (matWidth * scale) - margin
+        panelHeight - (candidateWidth * scale) - margin
+        candidateTransform = New ViewTransform With {
+    .Scale = scale,
+    .OffsetX = offsetX,
+    .OffsetY = offsetY
+}
 
-        myTransform = New ViewTransform With {
-        .Scale = scale,
-        .OffsetX = offsetX,
-        .OffsetY = offsetY
-    }
 
         '============================================================
         ' Create Production Job
         '============================================================
-        CurrentProductionJob = New Job With {
+        candidateJob = New Job With {
         .MachineID = SelectedMachineID,
         .ToolSetupID = SelectedToolSetupID,
         .LayerSetupID = SelectedLayerSetupID,
@@ -2628,20 +2681,20 @@ Public Module modFile
         '============================================================
         ' Transfer Pending Job Information
         '============================================================
-        CurrentProductionJob.UDPs("Customer") =
+        candidateJob.UDPs("Customer") =
         PendingCustomerName
 
-        CurrentProductionJob.UDPs("PONumber") =
+        candidateJob.UDPs("PONumber") =
         PendingOrderPO
 
         If PendingDueDate Is Nothing OrElse
        PendingDueDate Is DBNull.Value Then
 
-            CurrentProductionJob.UDPs("DueDate") = Nothing
+            candidateJob.UDPs("DueDate") = Nothing
 
         Else
 
-            CurrentProductionJob.UDPs("DueDate") =
+            candidateJob.UDPs("DueDate") =
             Convert.ToDateTime(PendingDueDate)
 
         End If
@@ -2651,21 +2704,20 @@ Public Module modFile
         '============================================================
         productionSheet = New JobSheet With {
         .MaterialSheetID = _SelectedMaterialID,
-        .Length = matLength,
-        .Width = matWidth
+        .Length = candidateLength,
+        .Width = candidateWidth
     }
-
-        CurrentProductionJob.JobSheets.Add(productionSheet)
+        candidateJob.JobSheets.Add(productionSheet)
 
         '============================================================
-        ' Create Current Job Context
+        ' Create Candidate Job Context
         '============================================================
-        CurrentJob = New JobContext()
+        candidateContext = New JobContext()
 
-        CurrentJob.MachineDefinition = machineDef
-        CurrentJob.ToolSetupID = SelectedToolSetupID
-        CurrentJob.MaterialID = SelectedMaterialID
-        CurrentJob.LayerSetupID = SelectedLayerSetupID
+        candidateContext.MachineDefinition = machineDef
+        candidateContext.ToolSetupID = SelectedToolSetupID
+        candidateContext.MaterialID = SelectedMaterialID
+        candidateContext.LayerSetupID = SelectedLayerSetupID
 
         '============================================================
         ' Set Selected Machine Configuration
@@ -2677,12 +2729,20 @@ Public Module modFile
         '============================================================
         ' Initialize WorkZones
         '============================================================
-        RestoreAndDrawJob()
+        If candidateContext.WorkZones.Count = 0 Then
 
-        productionSheet.WorkZones = CurrentJob.WorkZones
+            candidateContext.WorkZones =
+                WorkZoneFactory.CreateInitialZones(
+                    machineDef,
+                    candidateLength,
+                    candidateWidth)
+
+        End If
+
+        productionSheet.WorkZones = candidateContext.WorkZones
 
         productionSheet.ManufacturingModel.WorkZones =
-        productionSheet.WorkZones
+            productionSheet.WorkZones
 
         Return True
 
@@ -2693,7 +2753,17 @@ Public Module modFile
         Dim productionSheet As JobSheet = Nothing
         Dim machineDef As MachineDefinition = Nothing
 
-        If Not InitializeProductionJob(productionSheet, machineDef) Then
+
+        Dim candidateJob As Job = Nothing
+        Dim candidateContext As JobContext = Nothing
+        Dim candidateTransform As ViewTransform
+
+        If Not InitializeProductionJob(
+    productionSheet,
+    machineDef,
+    candidateJob,
+    candidateContext,
+    candidateTransform) Then
             Return False
         End If
 
@@ -2746,9 +2816,29 @@ Public Module modFile
 
         productionSheet.Parts.Add(newPart)
 
+        ActivateProductionJob(
+            candidateJob,
+            candidateContext,
+            productionSheet,
+            candidateTransform)
+
         Return True
 
     End Function
 
+
+    Private Sub ActivateProductionJob(
+    candidateJob As Job,
+    candidateContext As JobContext,
+    candidateSheet As JobSheet,
+    candidateTransform As ViewTransform)
+
+        CurrentProductionJob = candidateJob
+        CurrentJob = candidateContext
+        matWidth = candidateSheet.Width
+        matLength = candidateSheet.Length
+        myTransform = candidateTransform
+
+    End Sub
 End Module
 

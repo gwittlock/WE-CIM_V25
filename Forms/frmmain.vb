@@ -266,30 +266,33 @@ Public Class frmMain
             dockPanelEntityList.Visible = False
             dockPanelCreateHole.Visible = False
             dockPanelWorkZones.Visible = False
+            '==================================================
+            ' GROUP 1 - FINAL GEOMETRY REGRESSION
+            '==================================================
+
             'ToolShapes.Geometry2D.TestPointContainment()
             'ToolShapes.Geometry2D.TestProfileContainment()
+
             'PartGeometryBuilder.TestProfileSignedArea()
             'PartGeometryBuilder.TestProfileBounds()
-
-            'PartGeometryBuilder.TestGeoProfileClassification()
-
             'PartGeometryBuilder.TestContainmentPath()
-
             'PartGeometryBuilder.TestReliableProfileBounds()
             'PartGeometryBuilder.TestConservativeBoundsPath()
             'PartGeometryBuilder.TestGeoProfileClassification()
-
             'PartGeometryBuilder.TestRejectedClosedProfileCapture()
-
             'PartGeometryBuilder.TestBranchedGeometry()
+            'PartGeometryBuilder.TestProfileDirection()
 
             'ToolShapes.Geometry2D.TestDirectedArcSweep()
-
             'ToolShapes.Geometry2D.TestArcProperties()
-
             'ToolShapes.Geometry2D.TestArcAngularMembership()
+            'ToolShapes.ConvexHullGeometry.TestArcParameterization()
 
-            ToolShapes.ConvexHullGeometry.TestArcParameterization()
+            'PartGeometryBuilder.TestGeoProfilePathConversion()
+
+            '==================================================
+            ' END GROUP 1 REGRESSION
+            '==================================================
 
             EnableDoubleBuffering(pnlPicmodeler)
 
@@ -479,14 +482,6 @@ Public Class frmMain
         ' 1) First-time preparation
         ' --------------------------------------------
 
-        If _selectedDxfPath IsNot Nothing AndAlso _DoPrepareUI Then
-            PrePareUI(_selectedDxfPath)  ' should initialize CurrentJob, _visibleEntities, _cadEntities
-
-            BuildDrawables()
-
-            _DoPrepareUI = False
-            _DoDrawUI = True
-        End If
 
         ' --------------------------------------------
         ' 2) Ensure essential objects exist
@@ -8879,8 +8874,12 @@ Public Class frmMain
     Public Sub InitializeWorkZonesPanel()
 
         If _workZonesForm IsNot Nothing AndAlso
-           Not _workZonesForm.IsDisposed Then
+            Not _workZonesForm.IsDisposed Then
+
+            _workZonesForm.FillWorkZones()
+
             Return
+
         End If
 
         _workZonesForm = New frmWorkZones()
@@ -10196,7 +10195,7 @@ Public Class frmMain
             _selectedDxfPath = String.Empty
 
             ' File New does not require DXF preparation.
-            _DoPrepareUI = False
+
             _DoDrawUI = True
             _sceneReady = True
 
@@ -11744,6 +11743,59 @@ Public Class frmMain
 
     End Sub
 
+    Private Sub bbiTools_ItemClick(sender As Object, e As ItemClickEventArgs) Handles bbiTools.ItemClick
+
+        RemoveHandler frmSelectTool.ToolAssignmentRequested,
+                      AddressOf HandleToolAssignmentRequested
+
+        AddHandler frmSelectTool.ToolAssignmentRequested,
+                   AddressOf HandleToolAssignmentRequested
+
+        ' --- Connect Set Current Tool event ---
+        RemoveHandler frmSelectTool.CurrentToolRequested,
+              AddressOf HandleCurrentToolRequested
+
+        AddHandler frmSelectTool.CurrentToolRequested,
+           AddressOf HandleCurrentToolRequested
+
+
+
+
+        If frmSelectTool.Visible Then
+            frmSelectTool.Activate()
+            Return
+        End If
+
+        frmSelectTool.Show(Me)
+
+
+    End Sub
+
+    Private Sub bbiSetLayer_ItemClick(sender As Object, e As ItemClickEventArgs) Handles bbiSetLayer.ItemClick
+
+        If CurrentProductionJob Is Nothing Then Return
+
+        frmLayers.ProductionJob = CurrentProductionJob
+
+        RemoveHandler frmLayers.ActiveLayerChanged,
+        AddressOf OnActiveLayerChanged
+
+        AddHandler frmLayers.ActiveLayerChanged,
+        AddressOf OnActiveLayerChanged
+
+        RemoveHandler frmLayers.LayerVisibilityChanged,
+        AddressOf OnLayerVisibilityChanged
+
+        AddHandler frmLayers.LayerVisibilityChanged,
+        AddressOf OnLayerVisibilityChanged
+
+        frmLayers.Show(Me)
+
+    End Sub
+
+    Private Sub PrintEntityList_ItemClick(sender As Object, e As ItemClickEventArgs) Handles PrintEntityList.ItemClick
+        dockPanelEntityList.Show()
+    End Sub
 End Class
 
 
