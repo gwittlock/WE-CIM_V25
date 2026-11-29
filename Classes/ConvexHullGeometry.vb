@@ -1426,34 +1426,21 @@ Namespace ToolShapes
             Dim direction As Double =
         If(arc.IsClockwise, -1.0, 1.0)
 
-            Dim originalSweep As Double =
-        Math.Abs(arc.EndAngle - arc.StartAngle)
+            Dim sweep As Double =
+    Geometry2D.GetDirectedArcSweep(
+        arc.StartAngle,
+        arc.EndAngle,
+        arc.IsClockwise)
+
+            If Double.IsNaN(sweep) OrElse
+   sweep <= 0.0 Then
+
+                Return Double.NaN
+
+            End If
 
             Dim isFullCircle As Boolean =
-        originalSweep >= TwoPi - 0.000001
-
-            Dim sweep As Double
-
-            If isFullCircle Then
-
-                sweep = TwoPi
-
-            Else
-
-                sweep =
-            direction * (arc.EndAngle - arc.StartAngle)
-
-                sweep = sweep Mod TwoPi
-
-                If sweep < 0.0 Then
-                    sweep += TwoPi
-                End If
-
-            End If
-
-            If sweep <= 0.0 Then
-                Return Double.NaN
-            End If
+    sweep >= TwoPi
 
             ' Calculate the candidate point's polar angle.
             Dim dx As Double =
@@ -1502,6 +1489,254 @@ Namespace ToolShapes
             Return offset / sweep
 
         End Function
+
+        Public Sub TestArcParameterization()
+
+            Debug.WriteLine("===== ARC PARAMETERIZATION TEST =====")
+
+            Dim passed As Integer = 0
+            Dim failed As Integer = 0
+
+            Const tolerance As Double = 0.000001
+            Const radius As Double = 5.0
+
+            Dim center As New PointF(10.0F, 20.0F)
+
+            Dim check As Action(Of String, Double, Double) =
+        Sub(description, expected, actual)
+
+            Dim success As Boolean
+
+            If Double.IsNaN(expected) Then
+                success = Double.IsNaN(actual)
+            Else
+                success =
+                    Math.Abs(expected - actual) <= tolerance
+            End If
+
+            If success Then
+                passed += 1
+            Else
+                failed += 1
+            End If
+
+            Debug.WriteLine(
+                $"{If(success, "PASS", "FAIL")} | " &
+                $"{description} | " &
+                $"Expected={expected:F8} | " &
+                $"Actual={actual:F8}")
+
+        End Sub
+
+            Dim createArc As Func(Of Double,
+                              Double,
+                              Boolean,
+                              ArcSegment2D) =
+        Function(startDegrees, endDegrees, clockwise)
+
+            Return New ArcSegment2D(
+                center,
+                radius,
+                startDegrees * Math.PI / 180.0,
+                endDegrees * Math.PI / 180.0,
+                clockwise)
+
+        End Function
+
+            Dim checkPoint As Action(Of String,
+                                ArcSegment2D,
+                                Double,
+                                Double) =
+        Sub(description, arc, pointDegrees, expected)
+
+            Dim point As PointF =
+                Geometry2D.PointOnCircle(
+                    arc.Center,
+                    arc.Radius,
+                    pointDegrees * Math.PI / 180.0)
+
+            check(
+                description,
+                expected,
+                ArcUParam(arc, point))
+
+        End Sub
+
+            Dim checkArc As Action(Of String,
+                              Double,
+                              Double,
+                              Boolean,
+                              Double) =
+        Sub(description,
+            startDegrees,
+            endDegrees,
+            clockwise,
+            expectedSweep)
+
+            Dim arc As ArcSegment2D =
+                createArc(
+                    startDegrees,
+                    endDegrees,
+                    clockwise)
+
+            Dim direction As Double =
+                If(clockwise, -1.0, 1.0)
+
+            check(
+                description & " - Start",
+                0.0,
+                ArcUParam(arc, arc.StartPoint))
+
+            checkPoint(
+                description & " - Quarter",
+                arc,
+                startDegrees +
+                    direction * expectedSweep * 0.25,
+                0.25)
+
+            checkPoint(
+                description & " - Midpoint",
+                arc,
+                startDegrees +
+                    direction * expectedSweep * 0.5,
+                0.5)
+
+            checkPoint(
+                description & " - Three quarters",
+                arc,
+                startDegrees +
+                    direction * expectedSweep * 0.75,
+                0.75)
+
+            check(
+                description & " - End",
+                If(expectedSweep = 360.0, 0.0, 1.0),
+                ArcUParam(arc, arc.EndPoint))
+
+        End Sub
+
+            '----------------------------------------
+            ' Partial arcs
+            '----------------------------------------
+            checkArc("CCW quarter circle", 0, 90, False, 90)
+            checkArc("CW quarter circle", 90, 0, True, 90)
+
+            checkArc("CCW major arc", 90, 0, False, 270)
+            checkArc("CW major arc", 0, 90, True, 270)
+
+            checkArc("CCW wraparound", 350, 10, False, 20)
+            checkArc("CW wraparound", 10, 350, True, 20)
+
+            checkArc("CCW negative start", -30, 30, False, 60)
+            checkArc("CW negative end", 30, -30, True, 60)
+
+            checkArc("CCW shifted arc", 370, 400, False, 30)
+            checkArc("CW shifted arc", 400, 370, True, 30)
+
+            '----------------------------------------
+            ' Full circles
+            '----------------------------------------
+            checkArc("CCW full circle", 0, 360, False, 360)
+            checkArc("CW full circle", 360, 0, True, 360)
+
+            checkArc("CCW shifted full circle",
+             45, 405, False, 360)
+
+            checkArc("CW shifted full circle",
+             405, 45, True, 360)
+
+            '----------------------------------------
+            ' Candidates outside partial arcs
+            '----------------------------------------
+            Dim ccwArc As ArcSegment2D =
+        createArc(0, 90, False)
+
+            Dim cwArc As ArcSegment2D =
+        createArc(90, 0, True)
+
+            checkPoint(
+        "CCW outside arc",
+        ccwArc,
+        180,
+        2.0)
+
+            checkPoint(
+        "CW outside arc",
+        cwArc,
+        -90,
+        2.0)
+
+            checkPoint(
+        "CCW before start",
+        ccwArc,
+        270,
+        3.0)
+
+            checkPoint(
+        "CW before start",
+        cwArc,
+        180,
+        3.0)
+
+            '----------------------------------------
+            ' Invalid parameterization
+            '----------------------------------------
+            check(
+        "Missing arc",
+        Double.NaN,
+        ArcUParam(Nothing, center))
+
+            check(
+        "Candidate at circle center",
+        Double.NaN,
+        ArcUParam(ccwArc, center))
+
+            Dim zeroSweep As ArcSegment2D =
+        createArc(90, 90, False)
+
+            check(
+        "CCW zero sweep",
+        Double.NaN,
+        ArcUParam(zeroSweep, zeroSweep.StartPoint))
+
+            Dim zeroSweepCW As ArcSegment2D =
+        createArc(90, 90, True)
+
+            check(
+        "CW zero sweep",
+        Double.NaN,
+        ArcUParam(zeroSweepCW, zeroSweepCW.StartPoint))
+
+            Dim zeroRadius As New ArcSegment2D(
+        center,
+        0.0,
+        0.0,
+        Math.PI / 2.0,
+        False)
+
+            check(
+        "Zero radius",
+        Double.NaN,
+        ArcUParam(zeroRadius, center))
+
+            Dim negativeRadius As New ArcSegment2D(
+        center,
+        -5.0,
+        0.0,
+        Math.PI / 2.0,
+        False)
+
+            check(
+        "Negative radius",
+        Double.NaN,
+        ArcUParam(negativeRadius, center))
+
+            Debug.WriteLine("------------------------------------")
+            Debug.WriteLine($"Passed: {passed}")
+            Debug.WriteLine($"Failed: {failed}")
+            Debug.WriteLine("====================================")
+
+        End Sub
         Private Function LineUParam(
     line As LineSegment2D,
     point As PointF) As Double

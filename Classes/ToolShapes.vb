@@ -138,10 +138,18 @@ Namespace ToolShapes
         End Property
 
         Public ReadOnly Property Length As Double _
-        Implements IPathSegment.Length
+    Implements IPathSegment.Length
 
             Get
-                Return Math.Abs(EndAngle - StartAngle) * Radius
+
+                Dim sweep As Double =
+            Geometry2D.GetDirectedArcSweep(
+                StartAngle,
+                EndAngle,
+                IsClockwise)
+
+                Return sweep * Radius
+
             End Get
 
         End Property
@@ -1860,9 +1868,6 @@ Namespace ToolShapes
 
         End Function
 
-
-
-
         Public Shared Function IsAngleOnArc(
     angle As Double,
     startAngle As Double,
@@ -1871,67 +1876,58 @@ Namespace ToolShapes
 
             Const TwoPi As Double = Math.PI * 2.0
 
-            ' A full 360-degree arc includes every angle.
-            Dim originalSweep As Double =
-    Math.Abs(endAngle - startAngle)
+            Const AngularTolerance As Double = 0.000000000001
 
-            If originalSweep >= TwoPi - 0.000001 Then
+            If Double.IsNaN(angle) OrElse
+       Double.IsInfinity(angle) Then
+
+                Return False
+
+            End If
+
+            Dim sweep As Double =
+        GetDirectedArcSweep(
+            startAngle,
+            endAngle,
+            isClockwise)
+
+            If Double.IsNaN(sweep) Then
+                Return False
+            End If
+
+            ' A full circle includes every finite angle.
+            If sweep >= TwoPi Then
                 Return True
             End If
 
-
-
-
-            ' Normalize all angles to 0 .. 2π.
+            ' Normalize the angles.
             angle = angle Mod TwoPi
-            If angle < 0 Then angle += TwoPi
+            If angle < 0.0 Then angle += TwoPi
 
             startAngle = startAngle Mod TwoPi
-            If startAngle < 0 Then startAngle += TwoPi
+            If startAngle < 0.0 Then startAngle += TwoPi
 
-            endAngle = endAngle Mod TwoPi
-            If endAngle < 0 Then endAngle += TwoPi
+            Dim fromStart As Double
 
             If isClockwise Then
-
-                Dim sweep As Double =
-                    startAngle - endAngle
-
-                If sweep < 0 Then
-                    sweep += TwoPi
-                End If
-
-                Dim fromStart As Double =
-                    startAngle - angle
-
-                If fromStart < 0 Then
-                    fromStart += TwoPi
-                End If
-
-                Return fromStart <= sweep
-
+                fromStart = startAngle - angle
             Else
-
-                Dim sweep As Double =
-                    endAngle - startAngle
-
-                If sweep < 0 Then
-                    sweep += TwoPi
-                End If
-
-                Dim fromStart As Double =
-                    angle - startAngle
-
-                If fromStart < 0 Then
-                    fromStart += TwoPi
-                End If
-
-                Return fromStart <= sweep
-
+                fromStart = angle - startAngle
             End If
 
-        End Function
+            If fromStart < 0.0 Then
+                fromStart += TwoPi
+            End If
 
+            ' Correct numerical rounding at the start angle.
+            If fromStart >= TwoPi - AngularTolerance Then
+                fromStart = 0.0
+            End If
+
+            ' Include the end angle within numerical precision.
+            Return fromStart <= sweep + AngularTolerance
+
+        End Function
         Public Shared Function IsPointInsidePath(
             path As IPath2D,
             testPoint As PointF) As Boolean
@@ -2026,25 +2022,17 @@ Namespace ToolShapes
         If(arc.IsClockwise, -1.0, 1.0)
 
             Dim sweep As Double =
-        direction * (arc.EndAngle - arc.StartAngle)
+    GetDirectedArcSweep(
+        arc.StartAngle,
+        arc.EndAngle,
+        arc.IsClockwise)
 
-            If Math.Abs(arc.EndAngle - arc.StartAngle) >=
-        TwoPi - 0.000001 Then
+            If Double.IsNaN(sweep) OrElse
+   sweep <= 0.0 Then
 
-                sweep = TwoPi
-
-            Else
-
-                sweep = sweep Mod TwoPi
-
-                If sweep < 0.0 Then
-                    sweep += TwoPi
-                End If
+                Return 0
 
             End If
-
-            If sweep = 0.0 Then Return 0
-
             Dim breaks As New List(Of Double) From {
         0.0,
         sweep
@@ -2558,6 +2546,182 @@ Namespace ToolShapes
 
         End Sub
 
+        Public Shared Function GetDirectedArcSweep(
+    startAngle As Double,
+    endAngle As Double,
+    isClockwise As Boolean) As Double
+
+            Const TwoPi As Double = Math.PI * 2.0
+            Const FullCircleTolerance As Double = 0.000001
+
+            If Double.IsNaN(startAngle) OrElse
+       Double.IsNaN(endAngle) OrElse
+       Double.IsInfinity(startAngle) OrElse
+       Double.IsInfinity(endAngle) Then
+
+                Return Double.NaN
+
+            End If
+
+            Dim originalSweep As Double =
+        Math.Abs(endAngle - startAngle)
+
+            If Double.IsInfinity(originalSweep) Then
+                Return Double.NaN
+            End If
+
+            ' Preserve the existing full-circle convention.
+            If originalSweep >= TwoPi - FullCircleTolerance Then
+                Return TwoPi
+            End If
+
+            Dim sweep As Double
+
+            If isClockwise Then
+                sweep = (startAngle - endAngle) Mod TwoPi
+            Else
+                sweep = (endAngle - startAngle) Mod TwoPi
+            End If
+
+            If sweep < 0.0 Then
+                sweep += TwoPi
+            End If
+
+            Return sweep
+
+        End Function
+
+        Public Shared Sub TestDirectedArcSweep()
+
+            Dim passed As Integer = 0
+            Dim failed As Integer = 0
+
+            Const tolerance As Double = 0.000000001
+
+            Dim check As Action(Of String, Boolean) =
+        Sub(description, success)
+
+            If success Then
+                passed += 1
+                Debug.WriteLine("PASS | " & description)
+            Else
+                failed += 1
+                Debug.WriteLine("FAIL | " & description)
+            End If
+
+        End Sub
+
+            Dim checkSweep As Action(
+        Of String, Double, Double, Boolean, Double) =
+        Sub(description, startDeg, endDeg, clockwise, expectedDeg)
+
+            Dim actual As Double =
+                GetDirectedArcSweep(
+                    startDeg * Math.PI / 180.0,
+                    endDeg * Math.PI / 180.0,
+                    clockwise)
+
+            Dim expected As Double =
+                expectedDeg * Math.PI / 180.0
+
+            check(description,
+                  Math.Abs(actual - expected) <= tolerance)
+
+        End Sub
+
+            Debug.WriteLine("")
+            Debug.WriteLine("===== DIRECTED ARC SWEEP TEST =====")
+
+            '-----------------------------------------
+            ' Standard and reversed directions.
+            '-----------------------------------------
+
+            checkSweep("CCW quarter circle", 0, 90, False, 90)
+            checkSweep("CW quarter circle", 90, 0, True, 90)
+
+            checkSweep("CCW major arc", 90, 0, False, 270)
+            checkSweep("CW major arc", 0, 90, True, 270)
+
+            '-----------------------------------------
+            ' Crossing zero degrees.
+            '-----------------------------------------
+
+            checkSweep("CCW wraparound", 350, 10, False, 20)
+            checkSweep("CW wraparound", 10, 350, True, 20)
+
+            checkSweep("CCW major wraparound", 10, 350, False, 340)
+            checkSweep("CW major wraparound", 350, 10, True, 340)
+
+            '-----------------------------------------
+            ' Full circles.
+            '-----------------------------------------
+
+            checkSweep("CCW full circle", 0, 360, False, 360)
+            checkSweep("CW full circle", 360, 0, True, 360)
+
+            checkSweep("CCW shifted full circle", 45, 405, False, 360)
+            checkSweep("CW shifted full circle", 405, 45, True, 360)
+
+            '-----------------------------------------
+            ' Zero sweep.
+            '-----------------------------------------
+
+            checkSweep("CCW zero sweep", 0, 0, False, 0)
+            checkSweep("CW zero sweep", 0, 0, True, 0)
+            checkSweep("Shifted zero sweep", 90, 90, False, 0)
+
+            '-----------------------------------------
+            ' Non-normalized angles.
+            '-----------------------------------------
+
+            checkSweep("CCW negative start", -90, 0, False, 90)
+            checkSweep("CW negative end", 0, -90, True, 90)
+
+            checkSweep("CCW angles above 360", 370, 400, False, 30)
+            checkSweep("CW angles above 360", 400, 370, True, 30)
+
+            '-----------------------------------------
+            ' Existing full-circle convention.
+            '-----------------------------------------
+
+            checkSweep("Multiple revolutions treated as full circle",
+               0, 720, False, 360)
+
+            '-----------------------------------------
+            ' Invalid angular values.
+            '-----------------------------------------
+
+            check("NaN start angle",
+          Double.IsNaN(
+              GetDirectedArcSweep(Double.NaN, 0, False)))
+
+            check("NaN end angle",
+          Double.IsNaN(
+              GetDirectedArcSweep(0, Double.NaN, False)))
+
+            check("Positive infinite start angle",
+          Double.IsNaN(
+              GetDirectedArcSweep(
+                  Double.PositiveInfinity, 0, False)))
+
+            check("Negative infinite end angle",
+          Double.IsNaN(
+              GetDirectedArcSweep(
+                  0, Double.NegativeInfinity, True)))
+
+            check("Angular difference overflow",
+          Double.IsNaN(
+              GetDirectedArcSweep(
+                  -Double.MaxValue,
+                  Double.MaxValue,
+                  False)))
+
+            Debug.WriteLine("------------------------------------")
+            Debug.WriteLine("Passed: " & passed)
+            Debug.WriteLine("Failed: " & failed)
+            Debug.WriteLine("====================================")
+
+        End Sub
 
         Private Shared Function CoincidentArcsIntersect(
     arcA As ArcSegment2D,
@@ -3247,7 +3411,263 @@ Namespace ToolShapes
 
         End Sub
 
+        Public Shared Sub TestArcProperties()
 
+            Debug.WriteLine("===== ARC PROPERTY TEST =====")
+
+            Dim passed As Integer = 0
+            Dim failed As Integer = 0
+
+            Const tolerance As Double = 0.000000001
+            Const radius As Double = 5.0
+
+            Dim check As Action(Of String, Double, Double) =
+                Sub(description, expected, actual)
+
+                    Dim success As Boolean =
+                        Math.Abs(expected - actual) <= tolerance
+
+                    If success Then
+                        passed += 1
+                    Else
+                        failed += 1
+                    End If
+
+                    Debug.WriteLine(
+                        $"{If(success, "PASS", "FAIL")} | " &
+                        $"{description} | " &
+                        $"Expected={expected:F10} | " &
+                        $"Actual={actual:F10}")
+
+                End Sub
+
+            Dim checkArc As Action(Of String,
+                                      Double,
+                                      Double,
+                                      Boolean,
+                                      Double) =
+                Sub(description,
+                    startDegrees,
+                    endDegrees,
+                    clockwise,
+                    expectedSweep)
+
+                    Dim geoArc As New GeoArc With {
+                        .Radius = radius,
+                        .StartAngle = startDegrees,
+                        .EndAngle = endDegrees,
+                        .IsClockwise = clockwise
+                    }
+
+                    Dim pathArc As New ArcSegment2D(
+                        New PointF(0.0F, 0.0F),
+                        radius,
+                        startDegrees * Math.PI / 180.0,
+                        endDegrees * Math.PI / 180.0,
+                        clockwise)
+
+                    Dim expectedLength As Double =
+                        radius * expectedSweep * Math.PI / 180.0
+
+                    check(
+                        description & " - GeoArc sweep",
+                        expectedSweep,
+                        geoArc.SweepAngle)
+
+                    check(
+                        description & " - GeoArc length",
+                        expectedLength,
+                        geoArc.ArcLength)
+
+                    check(
+                        description & " - ArcSegment2D length",
+                        expectedLength,
+                        pathArc.Length)
+
+                    check(
+                        description & " - Length agreement",
+                        geoArc.ArcLength,
+                        pathArc.Length)
+
+                End Sub
+
+            checkArc("CCW quarter circle", 0, 90, False, 90)
+            checkArc("CW quarter circle", 90, 0, True, 90)
+
+            checkArc("CCW major arc", 90, 0, False, 270)
+            checkArc("CW major arc", 0, 90, True, 270)
+
+            checkArc("CCW wraparound", 350, 10, False, 20)
+            checkArc("CW wraparound", 10, 350, True, 20)
+
+            checkArc("CCW full circle", 0, 360, False, 360)
+            checkArc("CW full circle", 360, 0, True, 360)
+
+            checkArc("CCW shifted full circle", 45, 405, False, 360)
+            checkArc("CW shifted full circle", 405, 45, True, 360)
+
+            checkArc("CCW zero sweep", 0, 0, False, 0)
+            checkArc("CW zero sweep", 0, 0, True, 0)
+
+            checkArc("Shifted zero sweep", 90, 90, False, 0)
+
+            checkArc("CCW negative start", -30, 30, False, 60)
+            checkArc("CW negative end", 30, -30, True, 60)
+
+            checkArc("CCW above 360", 370, 400, False, 30)
+            checkArc("CW above 360", 400, 370, True, 30)
+
+            checkArc("Multiple revolutions", 0, 720, False, 360)
+
+            Debug.WriteLine("------------------------------------")
+            Debug.WriteLine($"Passed: {passed}")
+            Debug.WriteLine($"Failed: {failed}")
+            Debug.WriteLine("====================================")
+
+        End Sub
+
+        Public Shared Sub TestArcAngularMembership()
+
+            Debug.WriteLine("===== ARC ANGULAR MEMBERSHIP TEST =====")
+
+            Dim passed As Integer = 0
+            Dim failed As Integer = 0
+
+            Dim check As Action(Of String,
+                                   Double,
+                                   Double,
+                                   Double,
+                                   Boolean,
+                                   Boolean) =
+                Sub(description,
+                    angle,
+                    startAngle,
+                    endAngle,
+                    clockwise,
+                    expected)
+
+                    Dim actual As Boolean =
+                        IsAngleOnArc(
+                            angle * Math.PI / 180.0,
+                            startAngle * Math.PI / 180.0,
+                            endAngle * Math.PI / 180.0,
+                            clockwise)
+
+                    Dim success As Boolean = actual = expected
+
+                    If success Then
+                        passed += 1
+                    Else
+                        failed += 1
+                    End If
+
+                    Debug.WriteLine(
+                        $"{If(success, "PASS", "FAIL")} | " &
+                        $"{description} | " &
+                        $"Expected={expected} | Actual={actual}")
+
+                End Sub
+
+            '----------------------------------------
+            ' CCW quarter circle
+            '----------------------------------------
+            check("CCW start", 0, 0, 90, False, True)
+            check("CCW end", 90, 0, 90, False, True)
+            check("CCW interior", 45, 0, 90, False, True)
+            check("CCW exterior", 180, 0, 90, False, False)
+            check("CCW before start", -0.001, 0, 90, False, False)
+            check("CCW beyond end", 90.001, 0, 90, False, False)
+
+            '----------------------------------------
+            ' CW quarter circle
+            '----------------------------------------
+            check("CW start", 90, 90, 0, True, True)
+            check("CW end", 0, 90, 0, True, True)
+            check("CW interior", 45, 90, 0, True, True)
+            check("CW exterior", 180, 90, 0, True, False)
+            check("CW before start", 90.001, 90, 0, True, False)
+            check("CW beyond end", -0.001, 90, 0, True, False)
+
+            '----------------------------------------
+            ' Wraparound arcs
+            '----------------------------------------
+            check("CCW wrap start", 350, 350, 10, False, True)
+            check("CCW wrap end", 10, 350, 10, False, True)
+            check("CCW wrap interior", 0, 350, 10, False, True)
+            check("CCW wrap exterior", 180, 350, 10, False, False)
+
+            check("CW wrap start", 10, 10, 350, True, True)
+            check("CW wrap end", 350, 10, 350, True, True)
+            check("CW wrap interior", 0, 10, 350, True, True)
+            check("CW wrap exterior", 180, 10, 350, True, False)
+
+            '----------------------------------------
+            ' Major arcs
+            '----------------------------------------
+            check("CCW major interior", 180, 90, 0, False, True)
+            check("CCW major exterior", 45, 90, 0, False, False)
+
+            check("CW major interior", 180, 0, 90, True, True)
+            check("CW major exterior", 45, 0, 90, True, False)
+
+            '----------------------------------------
+            ' Shifted and equivalent angles
+            '----------------------------------------
+            check("Negative start", -30, -30, 30, False, True)
+            check("Negative start arc end", 30, -30, 30, False, True)
+
+            check("Negative end", -30, 30, -30, True, True)
+
+            check("Shifted CCW start", 370, 370, 400, False, True)
+            check("Shifted CCW end", 400, 370, 400, False, True)
+
+            check("Shifted CW start", 400, 400, 370, True, True)
+            check("Shifted CW end", 370, 400, 370, True, True)
+
+            check("Equivalent CCW start", 10, 370, 400, False, True)
+            check("Equivalent CCW end", 40, 370, 400, False, True)
+
+            check("Equivalent CW start", 40, 400, 370, True, True)
+            check("Equivalent CW end", 10, 400, 370, True, True)
+
+            check("Equivalent negative angle", -350, 10, 40, False, True)
+            check("Equivalent positive angle", 400, 10, 40, False, True)
+
+            '----------------------------------------
+            ' Full circles
+            '----------------------------------------
+            check("CCW full circle", 180, 0, 360, False, True)
+            check("CW full circle", 180, 360, 0, True, True)
+            check("Shifted full circle", 15, 45, 405, False, True)
+            check("Negative full circle angle", -720, 0, 360, False, True)
+
+            '----------------------------------------
+            ' Zero sweep
+            '----------------------------------------
+            check("Zero sweep matching angle", 90, 90, 90, False, True)
+            check("Zero sweep different angle", 91, 90, 90, False, False)
+            check("Zero sweep equivalent angle", 450, 90, 90, False, True)
+            check("CW zero sweep matching angle", 90, 90, 90, True, True)
+            check("CW zero sweep different angle", 89, 90, 90, True, False)
+
+            '----------------------------------------
+            ' Invalid angles
+            '----------------------------------------
+            check("NaN candidate", Double.NaN, 0, 90, False, False)
+            check("Infinite candidate", Double.PositiveInfinity, 0, 90, False, False)
+            check("NaN start", 45, Double.NaN, 90, False, False)
+            check("NaN end", 45, 0, Double.NaN, False, False)
+            check("Infinite start", 45, Double.PositiveInfinity, 90, False, False)
+            check("Infinite end", 45, 0, Double.NegativeInfinity, False, False)
+            check("Full circle NaN candidate", Double.NaN, 0, 360, False, False)
+            check("Full circle infinite candidate", Double.PositiveInfinity, 0, 360, False, False)
+
+            Debug.WriteLine("------------------------------------")
+            Debug.WriteLine($"Passed: {passed}")
+            Debug.WriteLine($"Failed: {failed}")
+            Debug.WriteLine("====================================")
+
+        End Sub
 
     End Class
 

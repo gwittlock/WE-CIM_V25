@@ -7,10 +7,11 @@ Public Enum GeoProfileClassification
     Ambiguous = 3
 End Enum
 Public Module PartGeometryBuilder
-
     Public Function CreatePartGeometry(
     cadEntities As List(Of CadEntity),
-   layerSetup As AppData.layersetup) As Part
+    layerSetup As AppData.layersetup,
+    ByRef rejectedClosedProfiles As List(Of GeoProfile)
+    ) As Part
 
         Dim geometry As New List(Of GeoEntity)()
 
@@ -94,9 +95,10 @@ Public Module PartGeometryBuilder
         layerSetup.CleanTolerance)
 
         Dim geoProfiles As List(Of GeoProfile) =
-        BuildGeoProfiles(
-            geometry,
-            layerSetup.GapTolerance)
+    BuildGeoProfiles(
+        geometry,
+        layerSetup.GapTolerance,
+        rejectedClosedProfiles)
 
         'Debug.WriteLine(
         '"Native GeoProfile Count: " & geoProfiles.Count)
@@ -113,11 +115,17 @@ Public Module PartGeometryBuilder
 
     Private Function BuildGeoProfiles(
     geometry As List(Of GeoEntity),
-    gapTolerance As Double) As List(Of GeoProfile)
+    gapTolerance As Double,
+    ByRef rejectedClosedProfiles As List(Of GeoProfile)
+    ) As List(Of GeoProfile)
 
         Dim profiles As New List(Of GeoProfile)()
 
         Dim rejectedProfiles As New HashSet(Of GeoProfile)
+
+        Dim branchedEntities As New List(Of GeoEntity)
+
+        rejectedClosedProfiles = New List(Of GeoProfile)()
 
         If geometry Is Nothing OrElse geometry.Count = 0 Then
             Return profiles
@@ -150,7 +158,9 @@ Public Module PartGeometryBuilder
             End If
 
             If IsInBranchedGroup(
-        entity, geometry, gapTolerance) Then
+    entity, geometry, gapTolerance) Then
+
+                branchedEntities.Add(entity)
 
                 Continue For
 
@@ -166,6 +176,40 @@ Public Module PartGeometryBuilder
             profiles.Add(profile)
 
         Next
+
+        '-----------------------------------------
+        ' Retain potential closed boundaries
+        ' excluded by branched group detection.
+        '
+        ' These are classification evidence only.
+        ' They are not production profiles.
+        '-----------------------------------------
+
+        Dim branchedGroups As List(Of List(Of GeoEntity)) =
+    BuildBranchedEntityGroups(
+        branchedEntities,
+        gapTolerance)
+
+        For Each group As List(Of GeoEntity) In branchedGroups
+
+            If Not BranchedGroupContainsLoop(
+        group, gapTolerance) Then
+
+                Continue For
+
+            End If
+
+            Dim rejectedBoundary As New GeoProfile With {
+        .IsClosed = False
+    }
+
+            rejectedBoundary.Entities.AddRange(group)
+
+            rejectedClosedProfiles.Add(rejectedBoundary)
+
+        Next
+
+
 
 
         '-----------------------------------------
@@ -275,8 +319,11 @@ Public Module PartGeometryBuilder
         Next
 
         For Each profile As GeoProfile In profiles
+
+            Dim wasClosed As Boolean = profile.IsClosed
+
             Dim ordered As Boolean =
-    OrderGeoProfileSegments(profile, gapTolerance)
+        OrderGeoProfileSegments(profile, gapTolerance)
             Dim valid As Boolean = False
 
             If ordered Then
@@ -286,8 +333,15 @@ Public Module PartGeometryBuilder
             profile.IsClosed = profile.IsClosed AndAlso ordered AndAlso valid
 
             If Not ordered OrElse Not valid Then
+
+                If wasClosed Then
+                    rejectedClosedProfiles.Add(profile)
+                End If
+
                 rejectedProfiles.Add(profile)
+
                 Continue For
+
             End If
 
             ' Reject closed profiles containing overlapping lines.
@@ -313,6 +367,8 @@ Public Module PartGeometryBuilder
                         profile,
                         geometry,
                         0.000001) Then
+
+                    rejectedClosedProfiles.Add(profile)
 
                     profile.IsClosed = False
                     rejectedProfiles.Add(profile)
@@ -1191,7 +1247,6 @@ Public Module PartGeometryBuilder
 
         End If
 
-        Const TwoPi As Double = Math.PI * 2.0
 
         Dim area As Double = 0.0
 
@@ -1290,24 +1345,13 @@ Public Module PartGeometryBuilder
                 Dim direction As Double =
                 If(clockwise, -1.0, 1.0)
 
-                Dim sweep As Double
+                Dim sweep As Double = ToolShapes.Geometry2D.GetDirectedArcSweep(
+                startAngle,
+                endAngle,
+                clockwise)
 
-                If Math.Abs(endAngle - startAngle) >=
-               TwoPi - 0.000001 Then
-
-                    sweep = TwoPi
-
-                Else
-
-                    sweep =
-                    direction * (endAngle - startAngle)
-
-                    sweep = sweep Mod TwoPi
-
-                    If sweep < 0.0 Then
-                        sweep += TwoPi
-                    End If
-
+                If Double.IsNaN(sweep) Then
+                    Return 0.0
                 End If
 
                 Dim signedSweep As Double =
@@ -1324,6 +1368,7 @@ Public Module PartGeometryBuilder
         Return area
 
     End Function
+
     Private Function GetGeoProfileBounds(
     profile As GeoProfile) As RectangleF
 
@@ -1492,6 +1537,235 @@ Public Module PartGeometryBuilder
         Return True
 
     End Function
+
+
+
+    Private Function CreateConservativeBoundsPath(
+    bounds As (
+        MinX As Double,
+        MinY As Double,
+        MaxX As Double,
+        MaxY As Double)) As ToolShapes.IPath2D
+
+        ' Establish the coordinate magnitude.
+
+        Dim magnitude As Double =
+        Math.Max(
+            Math.Max(Math.Abs(bounds.MinX),
+                     Math.Abs(bounds.MaxX)),
+            Math.Max(Math.Abs(bounds.MinY),
+                     Math.Abs(bounds.MaxY)))
+
+        If Double.IsNaN(magnitude) OrElse
+       Double.IsInfinity(magnitude) Then Return Nothing
+
+        If bounds.MinX > bounds.MaxX OrElse
+       bounds.MinY > bounds.MaxY Then Return Nothing
+
+        ' Allow for Single precision rounding and
+        ' ensure nonzero rectangular dimensions.
+
+        Dim padding As Double =
+        Math.Max(0.000002, magnitude * 0.0000002)
+
+        Dim minX As Double = bounds.MinX - padding
+        Dim minY As Double = bounds.MinY - padding
+        Dim maxX As Double = bounds.MaxX + padding
+        Dim maxY As Double = bounds.MaxY + padding
+
+        ' Verify that the expanded coordinates
+        ' can be represented as Single values.
+
+        If minX < -CDbl(Single.MaxValue) OrElse
+       minY < -CDbl(Single.MaxValue) OrElse
+       maxX > CDbl(Single.MaxValue) OrElse
+       maxY > CDbl(Single.MaxValue) Then Return Nothing
+
+        Dim leftX As Single = CSng(minX)
+        Dim bottomY As Single = CSng(minY)
+        Dim rightX As Single = CSng(maxX)
+        Dim topY As Single = CSng(maxY)
+
+        ' Verify that conversion did not shrink
+        ' the envelope inside the original bounds.
+
+        If CDbl(leftX) >= bounds.MinX OrElse
+       CDbl(bottomY) >= bounds.MinY OrElse
+       CDbl(rightX) <= bounds.MaxX OrElse
+       CDbl(topY) <= bounds.MaxY Then Return Nothing
+
+        If leftX >= rightX OrElse
+       bottomY >= topY Then Return Nothing
+
+        ' Construct a temporary CCW rectangular path.
+
+        Dim p1 As New PointF(leftX, bottomY)
+        Dim p2 As New PointF(rightX, bottomY)
+        Dim p3 As New PointF(rightX, topY)
+        Dim p4 As New PointF(leftX, topY)
+
+        Dim path As New ToolShapes.Path2D()
+
+        path.Add(New ToolShapes.LineSegment2D(p1, p2))
+        path.Add(New ToolShapes.LineSegment2D(p2, p3))
+        path.Add(New ToolShapes.LineSegment2D(p3, p4))
+        path.Add(New ToolShapes.LineSegment2D(p4, p1))
+
+        If Not path.IsClosed Then Return Nothing
+
+        Return path
+
+    End Function
+    Public Sub TestConservativeBoundsPath()
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Debug.WriteLine("===== CONSERVATIVE BOUNDS PATH TEST =====")
+
+        Dim check As Action(Of String, Boolean) =
+        Sub(description, condition)
+
+            If condition Then
+
+                passed += 1
+                Debug.WriteLine("PASS | " & description)
+
+            Else
+
+                failed += 1
+                Debug.WriteLine("FAIL | " & description)
+
+            End If
+
+        End Sub
+
+        Dim checkEnvelope As Action(
+        Of String,
+        (MinX As Double,
+         MinY As Double,
+         MaxX As Double,
+         MaxY As Double)) =
+        Sub(description, bounds)
+
+            Dim path As ToolShapes.IPath2D =
+                CreateConservativeBoundsPath(bounds)
+
+            check(description & " - accepted",
+                  path IsNot Nothing)
+
+            If path Is Nothing Then Return
+
+            check(description & " - closed",
+                  path.IsClosed)
+
+            Dim segments = path.Segments.ToList()
+
+            check(description & " - four segments",
+                  segments.Count = 4)
+
+            Dim minX As Double =
+                segments.Min(
+                    Function(s) CDbl(s.StartPoint.X))
+
+            Dim minY As Double =
+                segments.Min(
+                    Function(s) CDbl(s.StartPoint.Y))
+
+            Dim maxX As Double =
+                segments.Max(
+                    Function(s) CDbl(s.StartPoint.X))
+
+            Dim maxY As Double =
+                segments.Max(
+                    Function(s) CDbl(s.StartPoint.Y))
+
+            check(description & " - conservative envelope",
+                  minX < bounds.MinX AndAlso
+                  minY < bounds.MinY AndAlso
+                  maxX > bounds.MaxX AndAlso
+                  maxY > bounds.MaxY)
+
+        End Sub
+
+        ' --------------------------------------------------
+        ' Normal bounds
+        ' --------------------------------------------------
+
+        checkEnvelope("Integer coordinates",
+                  (0.0, 0.0, 10.0, 20.0))
+
+        checkEnvelope("Decimal coordinates",
+                  (0.1, 0.1, 10.3, 20.7))
+
+        checkEnvelope("Negative coordinates",
+                  (-20.7, -10.3, -5.1, -0.1))
+
+        checkEnvelope("Mixed coordinates",
+                  (-10.3, -5.1, 20.7, 15.2))
+
+        ' --------------------------------------------------
+        ' Degenerate bounds
+        ' --------------------------------------------------
+
+        checkEnvelope("Zero-width bounds",
+                  (5.0, 0.0, 5.0, 10.0))
+
+        checkEnvelope("Zero-height bounds",
+                  (0.0, 5.0, 10.0, 5.0))
+
+        checkEnvelope("Single-point bounds",
+                  (5.0, 5.0, 5.0, 5.0))
+
+        ' --------------------------------------------------
+        ' Coordinate magnitude
+        ' --------------------------------------------------
+
+        checkEnvelope("Large positive coordinates",
+                  (1000000.1, 1000000.2,
+                   1000010.3, 1000020.7))
+
+        checkEnvelope("Large negative coordinates",
+                  (-1000020.7, -1000010.3,
+                   -1000000.2, -1000000.1))
+
+        checkEnvelope("Very small coordinates",
+                  (0.000000001, 0.000000002,
+                   0.000000003, 0.000000004))
+
+        ' --------------------------------------------------
+        ' Invalid bounds
+        ' --------------------------------------------------
+
+        check("Reversed X bounds rejected",
+          CreateConservativeBoundsPath(
+              (10.0, 0.0, 5.0, 20.0)) Is Nothing)
+
+        check("Reversed Y bounds rejected",
+          CreateConservativeBoundsPath(
+              (0.0, 20.0, 10.0, 5.0)) Is Nothing)
+
+        check("NaN coordinate rejected",
+          CreateConservativeBoundsPath(
+              (Double.NaN, 0.0, 10.0, 20.0)) Is Nothing)
+
+        check("Infinite coordinate rejected",
+          CreateConservativeBoundsPath(
+              (0.0, 0.0, Double.PositiveInfinity,
+               20.0)) Is Nothing)
+
+        check("Single precision overflow rejected",
+          CreateConservativeBoundsPath(
+              (0.0, 0.0, Double.MaxValue,
+               20.0)) Is Nothing)
+
+        Debug.WriteLine("------------------------------------")
+        Debug.WriteLine("Passed: " & passed)
+        Debug.WriteLine("Failed: " & failed)
+        Debug.WriteLine("====================================")
+
+    End Sub
+
 
     Private Function PointsWithinGap(
     point1 As GeoPoint,
@@ -1895,6 +2169,16 @@ Public Module PartGeometryBuilder
             Return Nothing
         End If
 
+        If profile.Segments Is Nothing OrElse
+   profile.Segments.Count = 0 Then
+
+            Return Nothing
+
+        End If
+
+
+
+
         If requireClosed AndAlso Not profile.IsClosed Then
             Return Nothing
         End If
@@ -1923,18 +2207,61 @@ Public Module PartGeometryBuilder
                 Dim endPt As GeoPoint =
                     If(segment.Reversed, line.StartPoint, line.EndPoint)
 
+                If Not IsValidPathCoordinate(startPt.X) OrElse
+                       Not IsValidPathCoordinate(startPt.Y) OrElse
+                       Not IsValidPathCoordinate(endPt.X) OrElse
+                       Not IsValidPathCoordinate(endPt.Y) Then
+
+                    Return Nothing
+
+                End If
+
+
+                Dim convertedStart As New PointF(
+                    CSng(startPt.X),
+                    CSng(startPt.Y))
+
+                Dim convertedEnd As New PointF(
+                    CSng(endPt.X),
+                    CSng(endPt.Y))
+
+                ' Reject precision collapse during coordinate conversion.
+                If convertedStart.X = convertedEnd.X AndAlso
+                    convertedStart.Y = convertedEnd.Y Then
+
+                    If startPt.X <> endPt.X OrElse
+                        startPt.Y <> endPt.Y Then
+
+                        Return Nothing
+
+                    End If
+
+                End If
+
                 path.Add(
-                    New ToolShapes.LineSegment2D(
-                        New PointF(CSng(startPt.X), CSng(startPt.Y)),
-                        New PointF(CSng(endPt.X), CSng(endPt.Y))))
+                        New ToolShapes.LineSegment2D(
+                            convertedStart,
+                            convertedEnd))
 
             ElseIf TypeOf segment.Entity Is GeoArc Then
 
                 Dim arc As GeoArc =
                     DirectCast(segment.Entity, GeoArc)
 
-                If arc.Center Is Nothing OrElse arc.Radius <= 0 Then
+                If arc.Center Is Nothing OrElse
+                       Double.IsNaN(arc.Radius) OrElse
+                       Double.IsInfinity(arc.Radius) OrElse
+                       arc.Radius <= 0.0 Then
+
                     Return Nothing
+
+                End If
+
+                If Not IsValidPathCoordinate(arc.Center.X) OrElse
+                    Not IsValidPathCoordinate(arc.Center.Y) Then
+
+                    Return Nothing
+
                 End If
 
                 Dim startAngle As Double =
@@ -1942,6 +2269,15 @@ Public Module PartGeometryBuilder
 
                 Dim endAngle As Double =
                     arc.EndAngle * Math.PI / 180.0
+
+                If Double.IsNaN(startAngle) OrElse
+                       Double.IsInfinity(startAngle) OrElse
+                       Double.IsNaN(endAngle) OrElse
+                       Double.IsInfinity(endAngle) Then
+
+                    Return Nothing
+
+                End If
 
                 Dim clockwise As Boolean = arc.IsClockwise
 
@@ -1955,11 +2291,21 @@ Public Module PartGeometryBuilder
 
                 End If
 
+                Dim center As New PointF(
+                        CSng(arc.Center.X),
+                        CSng(arc.Center.Y))
+
+                If Not IsValidCircularPathRange(center, arc.Radius) Then
+                    Return Nothing
+                End If
+
+                If Not HasCircularPathPrecision(center, arc.Radius) Then
+                    Return Nothing
+                End If
+
                 path.Add(
                     New ToolShapes.ArcSegment2D(
-                        New PointF(
-                            CSng(arc.Center.X),
-                            CSng(arc.Center.Y)),
+                        center,
                         arc.Radius,
                         startAngle,
                         endAngle,
@@ -1968,27 +2314,49 @@ Public Module PartGeometryBuilder
             ElseIf TypeOf segment.Entity Is GeoCircle Then
 
                 Dim circle As GeoCircle =
-        DirectCast(segment.Entity, GeoCircle)
+                         DirectCast(segment.Entity, GeoCircle)
 
-                If circle.Center Is Nothing OrElse circle.Radius <= 0 Then
+                If circle.Center Is Nothing OrElse
+                       Double.IsNaN(circle.Radius) OrElse
+                       Double.IsInfinity(circle.Radius) OrElse
+                       circle.Radius <= 0.0 Then
+
                     Return Nothing
+
                 End If
 
+                If Not IsValidPathCoordinate(circle.Center.X) OrElse
+                    Not IsValidPathCoordinate(circle.Center.Y) Then
+
+                    Return Nothing
+
+                End If
                 Dim startAngle As Double =
         If(segment.Reversed, Math.PI * 2.0, 0.0)
 
                 Dim endAngle As Double =
         If(segment.Reversed, 0.0, Math.PI * 2.0)
 
+                Dim center As New PointF(
+    CSng(circle.Center.X),
+    CSng(circle.Center.Y))
+
+                If Not IsValidCircularPathRange(center, circle.Radius) Then
+                    Return Nothing
+                End If
+
+                If Not HasCircularPathPrecision(center, circle.Radius) Then
+                    Return Nothing
+                End If
+
+
                 path.Add(
-        New ToolShapes.ArcSegment2D(
-            New PointF(
-                CSng(circle.Center.X),
-                CSng(circle.Center.Y)),
-            circle.Radius,
-            startAngle,
-            endAngle,
-            segment.Reversed))
+    New ToolShapes.ArcSegment2D(
+        center,
+        circle.Radius,
+        startAngle,
+        endAngle,
+        segment.Reversed))
 
             Else
 
@@ -4476,6 +4844,432 @@ Public Module PartGeometryBuilder
       results, ambiguousGrandchild,
       GeoProfileClassification.Ambiguous)
 
+        ' --------------------------------------------------
+        ' Local invalid rectangle construction helper
+        ' --------------------------------------------------
+
+        Dim makeInvalidRectangle As Func(
+    Of Double, Double, Double, Double, GeoProfile) =
+    Function(x, y, width, height)
+
+        Dim profile As GeoProfile =
+            makeRectangle(x, y, width, height)
+
+        ' Preserve the original boundary geometry,
+        ' but invalidate the ordered containment path.
+
+        profile.Segments.Clear()
+
+        Return profile
+
+    End Function
+
+        ' --------------------------------------------------
+        ' Test 29: Invalid boundary with unknown bounds
+        ' --------------------------------------------------
+
+        Dim unknownBoundary As GeoProfile =
+    makeCircle(100, 100, 0.0)
+
+        results = ClassifyGeoProfiles(
+    {outer, inner, separate, unknownBoundary})
+
+        check("Unknown boundary remains invalid",
+      results, unknownBoundary,
+      GeoProfileClassification.Invalid)
+
+        check("Unknown bounds affect outside profile",
+      results, outer,
+      GeoProfileClassification.Ambiguous)
+
+        check("Unknown bounds affect inside profile",
+      results, inner,
+      GeoProfileClassification.Ambiguous)
+
+        check("Unknown bounds affect separate profile",
+      results, separate,
+      GeoProfileClassification.Ambiguous)
+
+        ' --------------------------------------------------
+        ' Test 30: Invalid boundary with separate bounds
+        ' --------------------------------------------------
+
+        Dim invalidSeparate As GeoProfile =
+    makeInvalidRectangle(100, 100, 10, 10)
+
+        results = ClassifyGeoProfiles(
+    {outer, inner, separate, invalidSeparate})
+
+        check("Separate invalid boundary remains invalid",
+      results, invalidSeparate,
+      GeoProfileClassification.Invalid)
+
+        check("Separate invalid bounds - outside unaffected",
+      results, outer,
+      GeoProfileClassification.Outside)
+
+        check("Separate invalid bounds - inside unaffected",
+      results, inner,
+      GeoProfileClassification.Inside)
+
+        check("Separate invalid bounds - other profile unaffected",
+      results, separate,
+      GeoProfileClassification.Outside)
+
+        ' --------------------------------------------------
+        ' Test 31: Invalid boundary inside valid profile
+        ' --------------------------------------------------
+
+        Dim invalidContained As GeoProfile =
+    makeInvalidRectangle(5, 5, 10, 10)
+
+        results = ClassifyGeoProfiles(
+    {outer, invalidContained, separate})
+
+        check("Contained invalid boundary remains invalid",
+      results, invalidContained,
+      GeoProfileClassification.Invalid)
+
+        check("Containing outside boundary unaffected",
+      results, outer,
+      GeoProfileClassification.Outside)
+
+        check("Separate outside boundary unaffected",
+      results, separate,
+      GeoProfileClassification.Outside)
+
+        ' --------------------------------------------------
+        ' Test 32: Valid profile inside invalid bounds
+        ' --------------------------------------------------
+
+        Dim insideInvalid As GeoProfile =
+    makeRectangle(7, 7, 4, 4)
+
+        results = ClassifyGeoProfiles(
+    {outer, invalidContained, insideInvalid, separate})
+
+        check("Enclosing valid boundary remains outside",
+      results, outer,
+      GeoProfileClassification.Outside)
+
+        check("Valid profile inside invalid bounds",
+      results, insideInvalid,
+      GeoProfileClassification.Ambiguous)
+
+        check("Enclosing invalid boundary remains invalid",
+      results, invalidContained,
+      GeoProfileClassification.Invalid)
+
+        check("Unrelated profile remains outside",
+      results, separate,
+      GeoProfileClassification.Outside)
+
+        ' --------------------------------------------------
+        ' Test 33: Invalid bounds crossing valid boundary
+        ' --------------------------------------------------
+
+        Dim invalidCrossing As GeoProfile =
+    makeInvalidRectangle(15, 15, 10, 10)
+
+        results = ClassifyGeoProfiles(
+    {outer, invalidCrossing, separate})
+
+        check("Crossing invalid boundary remains invalid",
+      results, invalidCrossing,
+      GeoProfileClassification.Invalid)
+
+        check("Invalid bounds crossing outside boundary",
+      results, outer,
+      GeoProfileClassification.Ambiguous)
+
+        check("Separate profile unaffected by crossing",
+      results, separate,
+      GeoProfileClassification.Outside)
+
+        ' --------------------------------------------------
+        ' Test 34: Invalid bounds touching valid boundary
+        ' --------------------------------------------------
+
+        Dim invalidTouching As GeoProfile =
+    makeInvalidRectangle(20, 5, 5, 5)
+
+        results = ClassifyGeoProfiles(
+    {outer, invalidTouching, separate})
+
+        check("Touching invalid boundary remains invalid",
+      results, invalidTouching,
+      GeoProfileClassification.Invalid)
+
+        check("Invalid bounds touching outside boundary",
+      results, outer,
+      GeoProfileClassification.Ambiguous)
+
+        check("Separate profile unaffected by touching",
+      results, separate,
+      GeoProfileClassification.Outside)
+
+        ' --------------------------------------------------
+        ' Test 35: Invalid boundary ambiguity propagation
+        ' --------------------------------------------------
+
+        results = ClassifyGeoProfiles(
+    {ambiguousOuter,
+     invalidCrossing,
+     ambiguousChild,
+     ambiguousGrandchild,
+     unaffectedOuter,
+     unaffectedInner})
+
+        check("Invalid crossing affects parent",
+      results, ambiguousOuter,
+      GeoProfileClassification.Ambiguous)
+
+        check("Invalid crossing remains invalid",
+      results, invalidCrossing,
+      GeoProfileClassification.Invalid)
+
+        check("Invalid boundary ambiguity propagated to child",
+      results, ambiguousChild,
+      GeoProfileClassification.Ambiguous)
+
+        check("Invalid boundary ambiguity propagated to grandchild",
+      results, ambiguousGrandchild,
+      GeoProfileClassification.Ambiguous)
+
+        check("Unrelated outside profile unaffected",
+      results, unaffectedOuter,
+      GeoProfileClassification.Outside)
+
+        check("Unrelated inside profile unaffected",
+      results, unaffectedInner,
+      GeoProfileClassification.Inside)
+
+        ' --------------------------------------------------
+        ' Test 36: Multiple invalid boundaries
+        ' --------------------------------------------------
+
+        Dim invalidSecond As GeoProfile =
+    makeInvalidRectangle(45, 45, 10, 10)
+
+        Dim unaffectedThird As GeoProfile =
+    makeRectangle(70, 70, 10, 10)
+
+        results = ClassifyGeoProfiles(
+    {outer,
+     invalidCrossing,
+     unaffectedOuter,
+     invalidSecond,
+     unaffectedThird})
+
+        check("First invalid boundary remains invalid",
+      results, invalidCrossing,
+      GeoProfileClassification.Invalid)
+
+        check("Second invalid boundary remains invalid",
+      results, invalidSecond,
+      GeoProfileClassification.Invalid)
+
+        check("First invalid boundary influence",
+      results, outer,
+      GeoProfileClassification.Ambiguous)
+
+        check("Second invalid boundary influence",
+      results, unaffectedOuter,
+      GeoProfileClassification.Ambiguous)
+
+        check("Profile outside both invalid influences",
+      results, unaffectedThird,
+      GeoProfileClassification.Outside)
+
+        ' --------------------------------------------------
+        ' Test 37: Reverse input order
+        ' --------------------------------------------------
+
+        results = ClassifyGeoProfiles(
+    {unaffectedThird,
+     invalidSecond,
+     unaffectedOuter,
+     invalidCrossing,
+     outer})
+
+        check("Reverse order - first invalid boundary",
+      results, invalidCrossing,
+      GeoProfileClassification.Invalid)
+
+        check("Reverse order - second invalid boundary",
+      results, invalidSecond,
+      GeoProfileClassification.Invalid)
+
+        check("Reverse order - first affected profile",
+      results, outer,
+      GeoProfileClassification.Ambiguous)
+
+        check("Reverse order - second affected profile",
+      results, unaffectedOuter,
+      GeoProfileClassification.Ambiguous)
+
+        check("Reverse order - unaffected profile",
+      results, unaffectedThird,
+      GeoProfileClassification.Outside)
+
+        ' --------------------------------------------------
+        ' Test 38: Explicitly rejected closed boundary
+        ' with IsClosed = False
+        ' --------------------------------------------------
+
+        Dim explicitlyRejected As GeoProfile =
+    makeRectangle(15, 15, 10, 10)
+
+        explicitlyRejected.IsClosed = False
+
+        results = ClassifyGeoProfiles(
+    {outer, separate},
+    rejectedClosedProfiles:={explicitlyRejected})
+
+        check("Explicitly rejected boundary remains invalid",
+      results, explicitlyRejected,
+      GeoProfileClassification.Invalid)
+
+        check("Explicit rejection affects outside boundary",
+      results, outer,
+      GeoProfileClassification.Ambiguous)
+
+        check("Explicit rejection leaves separate profile unaffected",
+      results, separate,
+      GeoProfileClassification.Outside)
+
+        ' --------------------------------------------------
+        ' Test 39: Rejected boundary with valid ordered path
+        ' --------------------------------------------------
+
+        Dim rejectedValidPath As GeoProfile =
+    makeRectangle(5, 5, 10, 10)
+
+        results = ClassifyGeoProfiles(
+    {outer, insideInvalid, separate},
+    rejectedClosedProfiles:={rejectedValidPath})
+
+        check("Rejected valid path remains invalid",
+      results, rejectedValidPath,
+      GeoProfileClassification.Invalid)
+
+        check("Rejected valid path affects enclosed profile",
+      results, insideInvalid,
+      GeoProfileClassification.Ambiguous)
+
+        check("Rejected valid path leaves containing profile unaffected",
+      results, outer,
+      GeoProfileClassification.Outside)
+
+        check("Rejected valid path leaves separate profile unaffected",
+      results, separate,
+      GeoProfileClassification.Outside)
+
+        ' --------------------------------------------------
+        ' Test 40: Rejection takes precedence when supplied
+        ' in both collections
+        ' --------------------------------------------------
+
+        results = ClassifyGeoProfiles(
+    {outer, rejectedValidPath, insideInvalid, separate},
+    rejectedClosedProfiles:={rejectedValidPath})
+
+        check("Explicit rejection overrides valid classification",
+      results, rejectedValidPath,
+      GeoProfileClassification.Invalid)
+
+        check("Dual collection - enclosed profile ambiguous",
+      results, insideInvalid,
+      GeoProfileClassification.Ambiguous)
+
+        check("Dual collection - containing profile unaffected",
+      results, outer,
+      GeoProfileClassification.Outside)
+
+        check("Dual collection - separate profile unaffected",
+      results, separate,
+      GeoProfileClassification.Outside)
+
+        ' --------------------------------------------------
+        ' Test 41: Explicit rejection with unknown bounds
+        ' --------------------------------------------------
+
+        Dim rejectedUnknown As GeoProfile =
+    makeCircle(100, 100, 0.0)
+
+        rejectedUnknown.IsClosed = False
+
+        results = ClassifyGeoProfiles(
+    {outer, inner, separate},
+    rejectedClosedProfiles:={rejectedUnknown})
+
+        check("Explicitly rejected unknown boundary remains invalid",
+      results, rejectedUnknown,
+      GeoProfileClassification.Invalid)
+
+        check("Explicit unknown bounds affect outside profile",
+      results, outer,
+      GeoProfileClassification.Ambiguous)
+
+        check("Explicit unknown bounds affect inside profile",
+      results, inner,
+      GeoProfileClassification.Ambiguous)
+
+        check("Explicit unknown bounds affect separate profile",
+      results, separate,
+      GeoProfileClassification.Ambiguous)
+
+        ' --------------------------------------------------
+        ' Test 42: Duplicate rejected boundary references
+        ' --------------------------------------------------
+
+        results = ClassifyGeoProfiles(
+    {outer, separate},
+    rejectedClosedProfiles:={
+        explicitlyRejected,
+        explicitlyRejected,
+        explicitlyRejected})
+
+        check("Duplicate rejected boundary remains invalid",
+      results, explicitlyRejected,
+      GeoProfileClassification.Invalid)
+
+        check("Duplicate rejection affects outside profile",
+      results, outer,
+      GeoProfileClassification.Ambiguous)
+
+        check("Duplicate rejection leaves separate profile unaffected",
+      results, separate,
+      GeoProfileClassification.Outside)
+
+        ' --------------------------------------------------
+        ' Test 43: Nothing and empty rejected boundaries
+        ' --------------------------------------------------
+
+        Dim rejectedEmpty As New GeoProfile With {
+    .IsClosed = False
+}
+
+        results = ClassifyGeoProfiles(
+    {outer, inner, separate},
+    rejectedClosedProfiles:={Nothing, rejectedEmpty})
+
+        check("Empty rejected boundary remains invalid",
+      results, rejectedEmpty,
+      GeoProfileClassification.Invalid)
+
+        check("Empty rejection leaves outside profile unaffected",
+      results, outer,
+      GeoProfileClassification.Outside)
+
+        check("Empty rejection leaves inside profile unaffected",
+      results, inner,
+      GeoProfileClassification.Inside)
+
+        check("Empty rejection leaves separate profile unaffected",
+      results, separate,
+      GeoProfileClassification.Outside)
+
         Debug.WriteLine("------------------------------------")
         Debug.WriteLine($"Passed: {passed}")
         Debug.WriteLine($"Failed: {failed}")
@@ -4484,20 +5278,22 @@ Public Module PartGeometryBuilder
     End Sub
     Public Function ClassifyGeoProfiles(
     profiles As IEnumerable(Of GeoProfile),
-    Optional gapTolerance As Double = 0.000001
+    Optional gapTolerance As Double = 0.000001,
+    Optional rejectedClosedProfiles As IEnumerable(Of GeoProfile) = Nothing
     ) As Dictionary(Of GeoProfile, GeoProfileClassification)
 
         Dim results As New Dictionary(
-            Of GeoProfile, GeoProfileClassification)
+        Of GeoProfile, GeoProfileClassification)
 
         Dim paths As New Dictionary(
-            Of GeoProfile, ToolShapes.IPath2D)
+        Of GeoProfile, ToolShapes.IPath2D)
 
         Dim depths As New Dictionary(Of GeoProfile, Integer)
 
         Dim containers As New Dictionary(
-    Of GeoProfile, List(Of GeoProfile))
+        Of GeoProfile, List(Of GeoProfile))
 
+        Dim invalidClosedProfiles As New List(Of GeoProfile)
 
         If profiles Is Nothing Then Return results
 
@@ -4513,13 +5309,29 @@ Public Module PartGeometryBuilder
 
             results.Add(profile, GeoProfileClassification.Invalid)
 
+            ' Exclude open profiles.
+
             If Not profile.IsClosed Then Continue For
 
-            Dim path As ToolShapes.IPath2D =
-                ConvertGeoProfileToPath(profile)
+            ' Exclude empty profiles.
 
-            If path Is Nothing OrElse
-               Not path.IsClosed Then Continue For
+            If profile.Entities Is Nothing OrElse
+           profile.Entities.Count = 0 Then Continue For
+
+            ' Create the analytical containment path.
+
+            Dim path As ToolShapes.IPath2D =
+            CreateContainmentPath(profile, gapTolerance)
+
+            ' Retain invalid closed boundaries for later analysis.
+
+            If path Is Nothing OrElse Not path.IsClosed Then
+
+                invalidClosedProfiles.Add(profile)
+
+                Continue For
+
+            End If
 
             paths.Add(profile, path)
             depths.Add(profile, 0)
@@ -4532,9 +5344,136 @@ Public Module PartGeometryBuilder
         ' --------------------------------------------------
         ' Evaluate each unique pair
         ' --------------------------------------------------
+        ' Include explicitly rejected closed boundaries.
+        ' These are analytical evidence only and must
+        ' never qualify as valid containment paths.
 
+        If rejectedClosedProfiles IsNot Nothing Then
+
+            For Each rejectedProfile As GeoProfile In rejectedClosedProfiles
+
+                If rejectedProfile Is Nothing Then Continue For
+
+                results(rejectedProfile) =
+            GeoProfileClassification.Invalid
+
+                paths.Remove(rejectedProfile)
+                depths.Remove(rejectedProfile)
+                containers.Remove(rejectedProfile)
+
+                If rejectedProfile.Entities Is Nothing OrElse
+            rejectedProfile.Entities.Count = 0 Then Continue For
+
+                If Not invalidClosedProfiles.Contains(rejectedProfile) Then
+
+                    invalidClosedProfiles.Add(rejectedProfile)
+
+                End If
+
+            Next
+
+        End If
         Dim validProfiles As List(Of GeoProfile) =
-            paths.Keys.ToList()
+        paths.Keys.ToList()
+
+        ' --------------------------------------------------
+        ' Evaluate invalid closed boundaries
+        ' --------------------------------------------------
+
+        For Each invalidProfile As GeoProfile In invalidClosedProfiles
+
+            Dim invalidBounds As (
+        MinX As Double,
+        MinY As Double,
+        MaxX As Double,
+        MaxY As Double)
+
+            If Not TryGetReliableProfileBounds(
+        invalidProfile, invalidBounds) Then
+
+                ' Unknown geographical influence.
+
+                For Each validProfile As GeoProfile In validProfiles
+
+                    results(validProfile) =
+                GeoProfileClassification.Ambiguous
+
+                Next
+
+                Return results
+
+            End If
+
+            ' Construct a conservative analytical envelope.
+
+            Dim boundsPath As ToolShapes.IPath2D =
+        CreateConservativeBoundsPath(invalidBounds)
+
+            If boundsPath Is Nothing Then
+
+                ' The bounds cannot be represented reliably
+                ' by the analytical geometry system.
+
+                For Each validProfile As GeoProfile In validProfiles
+
+                    results(validProfile) =
+                GeoProfileClassification.Ambiguous
+
+                Next
+
+                Return results
+
+            End If
+
+            For Each validProfile As GeoProfile In validProfiles
+
+                If results(validProfile) =
+            GeoProfileClassification.Ambiguous Then Continue For
+
+                Dim relationship As ToolShapes.ProfileContainmentResult =
+            ToolShapes.Geometry2D.ClassifyProfileContainment(
+                boundsPath,
+                paths(validProfile))
+
+                Select Case relationship
+
+                    Case ToolShapes.ProfileContainmentResult.Inside
+
+                        ' The entire invalid envelope is inside
+                        ' the valid boundary.
+                        ' The containing profile is unaffected.
+
+                        Continue For
+
+                    Case ToolShapes.ProfileContainmentResult.Outside
+
+                        ' Determine whether the valid profile
+                        ' lies inside the invalid envelope.
+
+                        Dim reverseRelationship As ToolShapes.ProfileContainmentResult =
+                    ToolShapes.Geometry2D.ClassifyProfileContainment(
+                        paths(validProfile),
+                        boundsPath)
+
+                        If reverseRelationship <>
+                    ToolShapes.ProfileContainmentResult.Outside Then
+
+                            results(validProfile) =
+                        GeoProfileClassification.Ambiguous
+
+                        End If
+
+                    Case ToolShapes.ProfileContainmentResult.Intersecting,
+                 ToolShapes.ProfileContainmentResult.Invalid
+
+                        results(validProfile) =
+                    GeoProfileClassification.Ambiguous
+
+                End Select
+
+            Next
+
+        Next
 
         For i As Integer = 0 To validProfiles.Count - 2
 
@@ -4545,9 +5484,9 @@ Public Module PartGeometryBuilder
                 Dim profileB As GeoProfile = validProfiles(j)
 
                 Dim relationship As ToolShapes.ProfileContainmentResult =
-                    ToolShapes.Geometry2D.ClassifyProfileContainment(
-                        paths(profileA),
-                        paths(profileB))
+                ToolShapes.Geometry2D.ClassifyProfileContainment(
+                    paths(profileA),
+                    paths(profileB))
 
                 Select Case relationship
 
@@ -4559,18 +5498,18 @@ Public Module PartGeometryBuilder
                     Case ToolShapes.ProfileContainmentResult.Intersecting
 
                         results(profileA) =
-                            GeoProfileClassification.Ambiguous
+                        GeoProfileClassification.Ambiguous
 
                         results(profileB) =
-                            GeoProfileClassification.Ambiguous
+                        GeoProfileClassification.Ambiguous
 
                     Case ToolShapes.ProfileContainmentResult.Invalid
 
                         results(profileA) =
-                            GeoProfileClassification.Ambiguous
+                        GeoProfileClassification.Ambiguous
 
                         results(profileB) =
-                            GeoProfileClassification.Ambiguous
+                        GeoProfileClassification.Ambiguous
 
                     Case ToolShapes.ProfileContainmentResult.Outside
 
@@ -4578,9 +5517,9 @@ Public Module PartGeometryBuilder
                         ' Determine whether B is inside A.
 
                         Dim reverseRelationship As ToolShapes.ProfileContainmentResult =
-    ToolShapes.Geometry2D.ClassifyProfileContainment(
-        paths(profileB),
-        paths(profileA))
+                        ToolShapes.Geometry2D.ClassifyProfileContainment(
+                            paths(profileB),
+                            paths(profileA))
 
                         Select Case reverseRelationship
 
@@ -4590,13 +5529,13 @@ Public Module PartGeometryBuilder
                                 containers(profileB).Add(profileA)
 
                             Case ToolShapes.ProfileContainmentResult.Intersecting,
-                                 ToolShapes.ProfileContainmentResult.Invalid
+                             ToolShapes.ProfileContainmentResult.Invalid
 
                                 results(profileA) =
-                                    GeoProfileClassification.Ambiguous
+                                GeoProfileClassification.Ambiguous
 
                                 results(profileB) =
-                                    GeoProfileClassification.Ambiguous
+                                GeoProfileClassification.Ambiguous
 
                         End Select
 
@@ -4605,7 +5544,6 @@ Public Module PartGeometryBuilder
             Next
 
         Next
-
 
         ' --------------------------------------------------
         ' Propagate ambiguity through containment relationships
@@ -4620,15 +5558,15 @@ Public Module PartGeometryBuilder
             For Each profile As GeoProfile In validProfiles
 
                 If results(profile) =
-            GeoProfileClassification.Ambiguous Then Continue For
+                GeoProfileClassification.Ambiguous Then Continue For
 
                 For Each containingProfile As GeoProfile In containers(profile)
 
                     If results(containingProfile) =
-                GeoProfileClassification.Ambiguous Then
+                    GeoProfileClassification.Ambiguous Then
 
                         results(profile) =
-                    GeoProfileClassification.Ambiguous
+                        GeoProfileClassification.Ambiguous
 
                         ambiguityChanged = True
 
@@ -4649,17 +5587,17 @@ Public Module PartGeometryBuilder
         For Each profile As GeoProfile In validProfiles
 
             If results(profile) =
-                GeoProfileClassification.Ambiguous Then Continue For
+            GeoProfileClassification.Ambiguous Then Continue For
 
             If depths(profile) Mod 2 = 0 Then
 
                 results(profile) =
-                    GeoProfileClassification.Outside
+                GeoProfileClassification.Outside
 
             Else
 
                 results(profile) =
-                    GeoProfileClassification.Inside
+                GeoProfileClassification.Inside
 
             End If
 
@@ -5457,8 +6395,19 @@ Public Module PartGeometryBuilder
 
         profile.Entities.Add(decimalLine)
 
+
+
         Dim decimalBoundsAccepted As Boolean =
     TryGetReliableProfileBounds(profile, bounds)
+
+        check("Decimal coordinate bounds accepted",
+      decimalBoundsAccepted)
+
+        check("Decimal coordinate precision preserved",
+      bounds.MinX = decimalLine.StartPoint.X AndAlso
+      bounds.MinY = decimalLine.StartPoint.Y AndAlso
+      bounds.MaxX = decimalLine.EndPoint.X AndAlso
+      bounds.MaxY = decimalLine.EndPoint.Y)
 
         Debug.WriteLine(
     "INFO | Decimal bounds accepted: " &
@@ -5484,5 +6433,995 @@ Public Module PartGeometryBuilder
         Debug.WriteLine("====================================")
 
     End Sub
+
+    Public Sub TestRejectedClosedProfileCapture()
+
+        Debug.WriteLine(
+            "===== REJECTED CLOSED PROFILE CAPTURE TEST =====")
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Dim check As Action(Of String, Boolean) =
+            Sub(description, condition)
+
+                If condition Then
+                    passed += 1
+                    Debug.WriteLine("PASS | " & description)
+                Else
+                    failed += 1
+                    Debug.WriteLine("FAIL | " & description)
+                End If
+
+            End Sub
+
+        Dim testLayer As New Layer With {
+            .ID = 1,
+            .Name = "TEST",
+            .Visible = True
+        }
+
+        Dim geometry As New List(Of GeoEntity)
+
+        Dim makeLine As Func(Of Double, Double,
+                               Double, Double, GeoLine) =
+            Function(x1, y1, x2, y2)
+
+                Return New GeoLine With {
+                    .StartPoint = New GeoPoint With {
+                        .X = x1,
+                        .Y = y1
+                    },
+                    .EndPoint = New GeoPoint With {
+                        .X = x2,
+                        .Y = y2
+                    },
+                    .Association = testLayer
+                }
+
+            End Function
+
+        Dim makeRectangle As Func(Of Double, Double,
+                                    List(Of GeoEntity)) =
+            Function(x, y)
+
+                Return New List(Of GeoEntity) From {
+                    makeLine(x, y, x + 10, y),
+                    makeLine(x + 10, y, x + 10, y + 10),
+                    makeLine(x + 10, y + 10, x, y + 10),
+                    makeLine(x, y + 10, x, y)
+                }
+
+            End Function
+
+        Dim validRectangle = makeRectangle(0, 0)
+        Dim overlappingRectangle = makeRectangle(30, 0)
+        Dim crossingRectangle = makeRectangle(0, 30)
+        Dim independentRectangle = makeRectangle(30, 30)
+
+        geometry.AddRange(validRectangle)
+        geometry.AddRange(overlappingRectangle)
+        geometry.AddRange(crossingRectangle)
+        geometry.AddRange(independentRectangle)
+
+        ' Partial overlap along the upper edge.
+        geometry.Add(makeLine(32, 10, 38, 10))
+
+        ' Cross the upper edge without sharing endpoints.
+        geometry.Add(makeLine(5, 38, 5, 42))
+
+        Dim originalGeometry As List(Of GeoEntity) =
+            geometry.ToList()
+
+        Dim rejected As List(Of GeoProfile) = Nothing
+
+        Dim accepted As List(Of GeoProfile) =
+            BuildGeoProfiles(
+                geometry,
+                0.000001,
+                rejected)
+
+        check("Two accepted profiles",
+              accepted.Count = 2)
+
+        check("Two rejected closed profiles",
+              rejected IsNot Nothing AndAlso
+              rejected.Count = 2)
+
+        Dim containsBoundary As Func(
+            Of IEnumerable(Of GeoProfile),
+            List(Of GeoEntity), Boolean) =
+            Function(profiles, boundary)
+
+                If profiles Is Nothing Then Return False
+
+                Return profiles.Any(
+                    Function(p)
+                        Return p.Entities.Count = boundary.Count AndAlso
+                            boundary.All(
+                                Function(entity)
+                                    Return p.Entities.Contains(entity)
+                                End Function)
+                    End Function)
+
+            End Function
+
+        check("Valid rectangle accepted",
+              containsBoundary(accepted, validRectangle))
+
+        check("Independent rectangle accepted",
+              containsBoundary(accepted, independentRectangle))
+
+        check("Overlapping rectangle captured as rejected",
+              containsBoundary(rejected, overlappingRectangle))
+
+        check("Crossing rectangle captured as rejected",
+              containsBoundary(rejected, crossingRectangle))
+
+        check("Overlapping rectangle not accepted",
+              Not containsBoundary(accepted, overlappingRectangle))
+
+        check("Crossing rectangle not accepted",
+              Not containsBoundary(accepted, crossingRectangle))
+
+        check("Accepted profiles remain closed",
+              accepted.All(Function(p) p.IsClosed))
+
+        check("Rejected profiles marked not closed",
+              rejected IsNot Nothing AndAlso
+              rejected.All(Function(p) Not p.IsClosed))
+
+        check("Original geometry count preserved",
+              geometry.Count = originalGeometry.Count)
+
+        check("Original geometry references and order preserved",
+              geometry.SequenceEqual(originalGeometry))
+
+        ' Verify classification using the actual accepted
+        ' and rejected collections from BuildGeoProfiles.
+
+        Dim classifications =
+    ClassifyGeoProfiles(
+        accepted,
+        gapTolerance:=0.000001,
+        rejectedClosedProfiles:=rejected)
+
+        check("Classification includes all four boundaries",
+      classifications.Count = 4)
+
+        check("Accepted boundaries classified as outside",
+      accepted.All(
+          Function(p)
+              Return classifications.ContainsKey(p) AndAlso
+                  classifications(p) =
+                      GeoProfileClassification.Outside
+          End Function))
+
+        check("Rejected boundaries classified as invalid",
+      rejected.All(
+          Function(p)
+              Return classifications.ContainsKey(p) AndAlso
+                  classifications(p) =
+                      GeoProfileClassification.Invalid
+          End Function))
+
+        check("Classification preserves accepted collection",
+      accepted.Count = 2)
+
+        check("Classification preserves rejected collection",
+      rejected.Count = 2)
+
+        check("Classification preserves original PartGeo",
+      geometry.SequenceEqual(originalGeometry))
+
+        Debug.WriteLine("------------------------------------")
+        Debug.WriteLine("Passed: " & passed)
+        Debug.WriteLine("Failed: " & failed)
+        Debug.WriteLine("====================================")
+
+    End Sub
+
+    Private Function BuildBranchedEntityGroups(
+    branchedEntities As List(Of GeoEntity),
+    gapTolerance As Double
+    ) As List(Of List(Of GeoEntity))
+
+        Dim groups As New List(Of List(Of GeoEntity))
+
+        If branchedEntities Is Nothing OrElse
+           branchedEntities.Count = 0 Then
+
+            Return groups
+
+        End If
+
+        Dim visited As New HashSet(Of GeoEntity)
+
+        For Each seed As GeoEntity In branchedEntities
+
+            If seed Is Nothing Then Continue For
+            If visited.Contains(seed) Then Continue For
+
+            Dim group As New List(Of GeoEntity)
+            Dim pending As New Queue(Of GeoEntity)
+
+            pending.Enqueue(seed)
+            visited.Add(seed)
+
+            While pending.Count > 0
+
+                Dim current As GeoEntity = pending.Dequeue()
+
+                group.Add(current)
+
+                Dim currentStart As GeoPoint = Nothing
+                Dim currentEnd As GeoPoint = Nothing
+
+                If Not GetGeoEntityEndpoints(
+                    current, currentStart, currentEnd) Then
+
+                    Continue While
+
+                End If
+
+                For Each candidate As GeoEntity In branchedEntities
+
+                    If candidate Is Nothing Then Continue For
+                    If visited.Contains(candidate) Then Continue For
+
+                    Dim candidateStart As GeoPoint = Nothing
+                    Dim candidateEnd As GeoPoint = Nothing
+
+                    If Not GetGeoEntityEndpoints(
+                        candidate,
+                        candidateStart,
+                        candidateEnd) Then
+
+                        Continue For
+
+                    End If
+
+                    If PointsWithinGap(
+                        currentStart, candidateStart, gapTolerance) OrElse
+                       PointsWithinGap(
+                        currentStart, candidateEnd, gapTolerance) OrElse
+                       PointsWithinGap(
+                        currentEnd, candidateStart, gapTolerance) OrElse
+                       PointsWithinGap(
+                        currentEnd, candidateEnd, gapTolerance) Then
+
+                        visited.Add(candidate)
+                        pending.Enqueue(candidate)
+
+                    End If
+
+                Next
+
+            End While
+
+            groups.Add(group)
+
+        Next
+
+        Return groups
+
+    End Function
+    Private Function BranchedGroupContainsLoop(
+    group As List(Of GeoEntity),
+    gapTolerance As Double
+    ) As Boolean
+
+        If group Is Nothing OrElse group.Count = 0 Then
+            Return False
+        End If
+
+        Dim endpoints As New List(Of GeoPoint)
+        Dim parents As New List(Of Integer)
+
+        ' Collect both endpoints of every entity.
+        For Each entity As GeoEntity In group
+
+            Dim startPoint As GeoPoint = Nothing
+            Dim endPoint As GeoPoint = Nothing
+
+            If Not GetGeoEntityEndpoints(
+            entity, startPoint, endPoint) Then
+
+                Return True
+
+            End If
+
+            If startPoint Is Nothing OrElse
+           endPoint Is Nothing Then Return True
+
+            If Double.IsNaN(startPoint.X) OrElse
+           Double.IsNaN(startPoint.Y) OrElse
+           Double.IsNaN(endPoint.X) OrElse
+           Double.IsNaN(endPoint.Y) OrElse
+           Double.IsInfinity(startPoint.X) OrElse
+           Double.IsInfinity(startPoint.Y) OrElse
+           Double.IsInfinity(endPoint.X) OrElse
+           Double.IsInfinity(endPoint.Y) Then
+
+                Return True
+
+            End If
+
+            parents.Add(endpoints.Count)
+            endpoints.Add(startPoint)
+
+            parents.Add(endpoints.Count)
+            endpoints.Add(endPoint)
+
+        Next
+
+        Dim findRoot As Func(Of Integer, Integer) =
+        Function(index)
+
+            While parents(index) <> index
+
+                parents(index) =
+                    parents(parents(index))
+
+                index = parents(index)
+
+            End While
+
+            Return index
+
+        End Function
+
+        ' Phase 1 - Establish endpoint connectivity.
+        For i As Integer = 0 To endpoints.Count - 2
+
+            For j As Integer = i + 1 To endpoints.Count - 1
+
+                If Not PointsWithinGap(
+                endpoints(i),
+                endpoints(j),
+                gapTolerance) Then Continue For
+
+                Dim rootA As Integer = findRoot(i)
+                Dim rootB As Integer = findRoot(j)
+
+                If rootA <> rootB Then
+
+                    parents(rootB) = rootA
+
+                End If
+
+            Next
+
+        Next
+
+        ' Phase 2 - Add geometry edges and detect cycles.
+        For i As Integer = 0 To endpoints.Count - 1 Step 2
+
+            Dim startRoot As Integer = findRoot(i)
+            Dim endRoot As Integer = findRoot(i + 1)
+
+            If startRoot = endRoot Then
+
+                Return True
+
+            End If
+
+            parents(endRoot) = startRoot
+
+        Next
+
+        Return False
+
+    End Function
+
+    Public Sub TestBranchedGeometry()
+
+        Debug.WriteLine(
+            "===== BRANCHED GEOMETRY TEST =====")
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Dim check As Action(Of String, Boolean) =
+            Sub(description, condition)
+
+                If condition Then
+                    passed += 1
+                    Debug.WriteLine("PASS | " & description)
+                Else
+                    failed += 1
+                    Debug.WriteLine("FAIL | " & description)
+                End If
+
+            End Sub
+
+        Dim makeLine As Func(Of Double, Double,
+                               Double, Double, GeoLine) =
+            Function(x1, y1, x2, y2)
+
+                Return New GeoLine With {
+                    .StartPoint = New GeoPoint With {
+                        .X = x1,
+                        .Y = y1
+                    },
+                    .EndPoint = New GeoPoint With {
+                        .X = x2,
+                        .Y = y2
+                    }
+                }
+
+            End Function
+
+        Const tolerance As Double = 0.000001
+
+        '---------------------------------------------
+        ' Test 1 - Open branched group.
+        '---------------------------------------------
+
+        Dim openGroup As New List(Of GeoEntity) From {
+            makeLine(0, 0, 5, 0),
+            makeLine(5, 0, 10, 0),
+            makeLine(5, 0, 5, 5)
+        }
+
+        check("Open branched group has no loop",
+              Not BranchedGroupContainsLoop(
+                  openGroup, tolerance))
+
+        '---------------------------------------------
+        ' Test 2 - Closed rectangle with branch.
+        '---------------------------------------------
+
+        Dim closedGroup As New List(Of GeoEntity) From {
+            makeLine(30, 0, 40, 0),
+            makeLine(40, 0, 40, 10),
+            makeLine(40, 10, 30, 10),
+            makeLine(30, 10, 30, 0),
+            makeLine(40, 10, 45, 15)
+        }
+
+        check("Rectangle with branch contains loop",
+              BranchedGroupContainsLoop(
+                  closedGroup, tolerance))
+
+        '---------------------------------------------
+        ' Test 3 - Independent connected groups.
+        '---------------------------------------------
+
+        Dim combined As New List(Of GeoEntity)
+
+        combined.AddRange(openGroup)
+        combined.AddRange(closedGroup)
+
+        Dim groups =
+            BuildBranchedEntityGroups(
+                combined, tolerance)
+
+        check("Two independent connected groups",
+              groups.Count = 2)
+
+        check("All original entities retained",
+              groups.Sum(Function(g) g.Count) =
+                  combined.Count)
+
+        check("Open group contains three entities",
+              groups.Any(Function(g) g.Count = 3))
+
+        check("Closed group contains five entities",
+              groups.Any(Function(g) g.Count = 5))
+
+        check("Exactly one group contains a loop",
+      groups.Where(
+          Function(g)
+              Return BranchedGroupContainsLoop(
+                  g, tolerance)
+          End Function).Count() = 1)
+
+        '---------------------------------------------
+        ' Test 4 - Reverse entity order.
+        '---------------------------------------------
+
+        Dim reversed As List(Of GeoEntity) =
+            combined.ToList()
+
+        reversed.Reverse()
+
+        Dim reversedGroups =
+            BuildBranchedEntityGroups(
+                reversed, tolerance)
+
+        check("Reverse order - two connected groups",
+              reversedGroups.Count = 2)
+
+        check("Reverse order - exactly one loop group",
+      reversedGroups.Where(
+          Function(g)
+              Return BranchedGroupContainsLoop(
+                  g, tolerance)
+          End Function).Count() = 1)
+
+        '---------------------------------------------
+        ' Test 5 - Empty and Nothing collections.
+        '---------------------------------------------
+
+        check("Empty group has no loop",
+              Not BranchedGroupContainsLoop(
+                  New List(Of GeoEntity), tolerance))
+
+        check("Nothing group has no loop",
+              Not BranchedGroupContainsLoop(
+                  Nothing, tolerance))
+
+        check("Empty collection produces no groups",
+              BuildBranchedEntityGroups(
+                  New List(Of GeoEntity),
+                  tolerance).Count = 0)
+
+        check("Nothing collection produces no groups",
+              BuildBranchedEntityGroups(
+                  Nothing, tolerance).Count = 0)
+
+        '---------------------------------------------
+        ' Test 6 - Loop containing a small gap.
+        '---------------------------------------------
+
+        Dim gapGroup As New List(Of GeoEntity) From {
+    makeLine(0, 0, 10, 0),
+    makeLine(10, 0, 10, 10),
+    makeLine(10, 10, 0, 10),
+    makeLine(0, 10, 0, 0.003),
+    makeLine(10, 10, 15, 15)
+}
+
+        check("Gap exceeds tolerance - no loop",
+      Not BranchedGroupContainsLoop(
+          gapGroup, 0.001))
+
+        check("Gap within tolerance - potential loop",
+      BranchedGroupContainsLoop(
+          gapGroup, 0.005))
+
+        Dim reversedGapGroup As List(Of GeoEntity) =
+    gapGroup.ToList()
+
+        reversedGapGroup.Reverse()
+
+        check("Reverse gap group - no loop",
+      Not BranchedGroupContainsLoop(
+          reversedGapGroup, 0.001))
+
+        check("Reverse gap group - potential loop",
+      BranchedGroupContainsLoop(
+          reversedGapGroup, 0.005))
+
+        '---------------------------------------------
+        ' Test 7 - Transitive endpoint connectivity.
+        '
+        ' A = 0.000
+        ' B = 0.004
+        ' C = 0.008
+        '
+        ' A matches B.
+        ' B matches C.
+        ' A does not directly match C.
+        '---------------------------------------------
+
+        Dim transitiveGroup As New List(Of GeoEntity) From {
+    makeLine(0, 0, 10, 0),
+    makeLine(10, 0, 10, 10),
+    makeLine(10, 10, 0, 10),
+    makeLine(0, 10, 0.008, 0),
+    makeLine(0.004, 0, -5, -5)
+}
+
+        check("Transitive connectivity - strict tolerance",
+      Not BranchedGroupContainsLoop(
+          transitiveGroup, 0.001))
+
+        check("Transitive connectivity - potential loop",
+      BranchedGroupContainsLoop(
+          transitiveGroup, 0.005))
+
+        Dim reversedTransitiveGroup As List(Of GeoEntity) =
+    transitiveGroup.ToList()
+
+        reversedTransitiveGroup.Reverse()
+
+        check("Reverse transitive connectivity - strict tolerance",
+      Not BranchedGroupContainsLoop(
+          reversedTransitiveGroup, 0.001))
+
+        check("Reverse transitive connectivity - potential loop",
+      BranchedGroupContainsLoop(
+          reversedTransitiveGroup, 0.005))
+
+        '---------------------------------------------
+        ' Test 8 - Connected group separation
+        ' using gap tolerance.
+        '---------------------------------------------
+
+        Dim separatedEntities As New List(Of GeoEntity) From {
+    makeLine(0, 0, 10, 0),
+    makeLine(10.003, 0, 20, 0)
+}
+
+        check("Gap exceeds tolerance - two groups",
+      BuildBranchedEntityGroups(
+          separatedEntities, 0.001).Count = 2)
+
+        check("Gap within tolerance - one group",
+      BuildBranchedEntityGroups(
+          separatedEntities, 0.005).Count = 1)
+
+        '---------------------------------------------
+        ' Test 9 - Mixed line and arc geometry.
+        '---------------------------------------------
+
+        Dim testArc As New GeoArc With {
+    .Center = New GeoPoint With {
+        .X = 0,
+        .Y = 0
+    },
+    .Radius = 5,
+    .StartAngle = 0,
+    .EndAngle = 180,
+    .IsClockwise = False,
+    .StartPoint = New GeoPoint With {
+        .X = 5,
+        .Y = 0
+    },
+    .EndPoint = New GeoPoint With {
+        .X = -5,
+        .Y = 0
+    }
+}
+
+        Dim openMixedGroup As New List(Of GeoEntity) From {
+    testArc,
+    makeLine(5, 0, 10, 0),
+    makeLine(5, 0, 5, -5)
+}
+
+        check("Open mixed line/arc group has no loop",
+      Not BranchedGroupContainsLoop(
+          openMixedGroup, tolerance))
+
+        Dim closedMixedGroup As New List(Of GeoEntity) From {
+    testArc,
+    makeLine(-5, 0, 5, 0),
+    makeLine(5, 0, 10, 0)
+}
+
+        check("Closed mixed line/arc group contains loop",
+      BranchedGroupContainsLoop(
+          closedMixedGroup, tolerance))
+
+        Dim reversedMixedGroup As List(Of GeoEntity) =
+    closedMixedGroup.ToList()
+
+        reversedMixedGroup.Reverse()
+
+        check("Reverse mixed line/arc group contains loop",
+      BranchedGroupContainsLoop(
+          reversedMixedGroup, tolerance))
+
+        Dim mixedGroups =
+    BuildBranchedEntityGroups(
+        closedMixedGroup, tolerance)
+
+        check("Mixed geometry forms one connected group",
+      mixedGroups.Count = 1)
+
+        check("Mixed group retains all three entities",
+      mixedGroups.Count = 1 AndAlso
+      mixedGroups(0).Count = 3)
+
+        '---------------------------------------------
+        ' Test 10 - Malformed geometry.
+        '---------------------------------------------
+
+        Dim missingEndpoint As GeoLine =
+    makeLine(0, 0, 10, 0)
+
+        missingEndpoint.EndPoint = Nothing
+
+        check("Missing endpoint handled conservatively",
+      BranchedGroupContainsLoop(
+          New List(Of GeoEntity) From {
+              missingEndpoint
+          }, tolerance))
+
+        Dim nanEndpoint As GeoLine =
+    makeLine(0, 0, Double.NaN, 0)
+
+        check("NaN coordinate handled conservatively",
+      BranchedGroupContainsLoop(
+          New List(Of GeoEntity) From {
+              nanEndpoint
+          }, tolerance))
+
+        Dim infiniteEndpoint As GeoLine =
+    makeLine(0, 0, Double.PositiveInfinity, 0)
+
+        check("Infinite coordinate handled conservatively",
+      BranchedGroupContainsLoop(
+          New List(Of GeoEntity) From {
+              infiniteEndpoint
+          }, tolerance))
+
+        check("Nothing entity handled conservatively",
+      BranchedGroupContainsLoop(
+          New List(Of GeoEntity) From {
+              Nothing
+          }, tolerance))
+
+        Dim missingArcEndpoint As New GeoArc With {
+    .StartPoint = New GeoPoint With {
+        .X = 5,
+        .Y = 0
+    },
+    .EndPoint = Nothing
+}
+
+        check("Missing arc endpoint handled conservatively",
+      BranchedGroupContainsLoop(
+          New List(Of GeoEntity) From {
+              missingArcEndpoint
+          }, tolerance))
+
+
+        '---------------------------------------------
+        ' Test 11 - Actual profile builder integration.
+        '---------------------------------------------
+
+        Dim integrationGeometry As New List(Of GeoEntity)
+
+        integrationGeometry.AddRange(openGroup)
+        integrationGeometry.AddRange(closedGroup)
+
+        Dim validBoundary As New List(Of GeoEntity) From {
+    makeLine(60, 0, 80, 0),
+    makeLine(80, 0, 80, 20),
+    makeLine(80, 20, 60, 20),
+    makeLine(60, 20, 60, 0)
+}
+
+        integrationGeometry.AddRange(validBoundary)
+
+        Dim integrationLayer As New Layer With {
+    .ID = 1,
+    .Name = "BRANCH_TEST",
+    .Visible = True
+}
+
+        For Each entity As GeoEntity In integrationGeometry
+            entity.Association = integrationLayer
+        Next
+
+        Dim originalIntegrationGeometry As List(Of GeoEntity) =
+    integrationGeometry.ToList()
+
+        Dim rejectedBoundaries As List(Of GeoProfile) = Nothing
+
+        Dim acceptedProfiles As List(Of GeoProfile) =
+    BuildGeoProfiles(
+        integrationGeometry,
+        tolerance,
+        rejectedBoundaries)
+
+        check("Integration - one accepted profile",
+      acceptedProfiles.Count = 1)
+
+        check("Integration - one rejected boundary",
+      rejectedBoundaries IsNot Nothing AndAlso
+      rejectedBoundaries.Count = 1)
+
+        check("Integration - valid rectangle accepted",
+      acceptedProfiles.Count = 1 AndAlso
+      acceptedProfiles(0).IsClosed AndAlso
+      acceptedProfiles(0).Entities.Count = 4 AndAlso
+      validBoundary.All(
+          Function(entity)
+              Return acceptedProfiles(0).Entities.Contains(entity)
+          End Function))
+
+        check("Integration - closed branched group captured",
+      rejectedBoundaries.Count = 1 AndAlso
+      rejectedBoundaries(0).Entities.Count = 5 AndAlso
+      closedGroup.All(
+          Function(entity)
+              Return rejectedBoundaries(0).Entities.Contains(entity)
+          End Function))
+
+        check("Integration - open branched group excluded",
+      Not rejectedBoundaries.Any(
+          Function(p)
+              Return openGroup.Any(
+                  Function(entity)
+                      Return p.Entities.Contains(entity)
+                  End Function)
+          End Function))
+
+        check("Integration - rejected boundary not closed",
+      rejectedBoundaries.All(
+          Function(p) Not p.IsClosed))
+
+        check("Integration - rejected boundary has no ordered segments",
+      rejectedBoundaries.All(
+          Function(p) p.Segments.Count = 0))
+
+        check("Integration - original geometry preserved",
+      integrationGeometry.SequenceEqual(
+          originalIntegrationGeometry))
+
+        '---------------------------------------------
+        ' Test 12 - Classification integration.
+        '---------------------------------------------
+
+        Dim integrationResults =
+    ClassifyGeoProfiles(
+        acceptedProfiles,
+        gapTolerance:=tolerance,
+        rejectedClosedProfiles:=rejectedBoundaries)
+
+        check("Integration - two classified boundaries",
+      integrationResults.Count = 2)
+
+        check("Integration - independent rectangle remains outside",
+      acceptedProfiles.Count = 1 AndAlso
+      integrationResults.ContainsKey(acceptedProfiles(0)) AndAlso
+      integrationResults(acceptedProfiles(0)) =
+          GeoProfileClassification.Outside)
+
+        check("Integration - branched boundary remains invalid",
+      rejectedBoundaries.Count = 1 AndAlso
+      integrationResults.ContainsKey(rejectedBoundaries(0)) AndAlso
+      integrationResults(rejectedBoundaries(0)) =
+          GeoProfileClassification.Invalid)
+
+        '---------------------------------------------
+        ' Test 13 - Rejected branch classification
+        ' influence.
+        '---------------------------------------------
+
+        Dim makeTestRectangle As Func(
+    Of Double, Double, Double, Double, GeoProfile) =
+    Function(x, y, width, height)
+
+        Dim rectangleGeometry As New List(Of GeoEntity) From {
+            makeLine(x, y, x + width, y),
+            makeLine(x + width, y, x + width, y + height),
+            makeLine(x + width, y + height, x, y + height),
+            makeLine(x, y + height, x, y)
+        }
+
+        For Each entity As GeoEntity In rectangleGeometry
+            entity.Association = integrationLayer
+        Next
+
+        Dim localRejected As List(Of GeoProfile) = Nothing
+
+        Dim localProfiles As List(Of GeoProfile) =
+            BuildGeoProfiles(
+                rectangleGeometry,
+                tolerance,
+                localRejected)
+
+        If localProfiles.Count <> 1 Then Return Nothing
+
+        Return localProfiles(0)
+
+    End Function
+
+        Dim checkBranchInfluence As Action(
+    Of String, GeoProfile, GeoProfileClassification) =
+    Sub(description, profile, expected)
+
+        If profile Is Nothing Then
+            check(description, False)
+            Return
+        End If
+
+        Dim results =
+            ClassifyGeoProfiles(
+                New List(Of GeoProfile) From {profile},
+                gapTolerance:=tolerance,
+                rejectedClosedProfiles:=rejectedBoundaries)
+
+        check(description,
+              results.ContainsKey(profile) AndAlso
+              results(profile) = expected)
+
+    End Sub
+
+        checkBranchInfluence(
+    "Branch influence - enclosed profile ambiguous",
+    makeTestRectangle(32, 2, 4, 4),
+    GeoProfileClassification.Ambiguous)
+
+        checkBranchInfluence(
+    "Branch influence - conservative bounds ambiguous",
+    makeTestRectangle(41, 2, 2, 2),
+    GeoProfileClassification.Ambiguous)
+
+        checkBranchInfluence(
+    "Branch influence - containing profile unaffected",
+    makeTestRectangle(25, -5, 25, 25),
+    GeoProfileClassification.Outside)
+
+        checkBranchInfluence(
+    "Branch influence - independent profile unaffected",
+    makeTestRectangle(60, 0, 20, 20),
+    GeoProfileClassification.Outside)
+
+
+
+
+
+
+
+        Debug.WriteLine("------------------------------------")
+        Debug.WriteLine("Passed: " & passed)
+        Debug.WriteLine("Failed: " & failed)
+        Debug.WriteLine("====================================")
+
+    End Sub
+
+    Private Function IsValidPathCoordinate(value As Double) As Boolean
+
+        If Double.IsNaN(value) OrElse
+           Double.IsInfinity(value) Then
+
+            Return False
+
+        End If
+
+        Return value >= -CDbl(Single.MaxValue) AndAlso
+               value <= CDbl(Single.MaxValue)
+
+    End Function
+
+
+    Private Function IsValidCircularPathRange(
+    center As PointF,
+    radius As Double) As Boolean
+
+        If Double.IsNaN(radius) OrElse
+           Double.IsInfinity(radius) OrElse
+           radius <= 0.0 Then
+
+            Return False
+
+        End If
+
+        Dim centerX As Double = CDbl(center.X)
+        Dim centerY As Double = CDbl(center.Y)
+
+        Return IsValidPathCoordinate(centerX - radius) AndAlso
+               IsValidPathCoordinate(centerX + radius) AndAlso
+               IsValidPathCoordinate(centerY - radius) AndAlso
+               IsValidPathCoordinate(centerY + radius)
+
+    End Function
+
+    Private Function HasCircularPathPrecision(
+    center As PointF,
+    radius As Double) As Boolean
+
+        Dim centerX As Double = CDbl(center.X)
+        Dim centerY As Double = CDbl(center.Y)
+
+        Dim minX As Single = CSng(centerX - radius)
+        Dim maxX As Single = CSng(centerX + radius)
+
+        Dim minY As Single = CSng(centerY - radius)
+        Dim maxY As Single = CSng(centerY + radius)
+
+        Return minX < center.X AndAlso
+               maxX > center.X AndAlso
+               minY < center.Y AndAlso
+               maxY > center.Y
+
+    End Function
 
 End Module

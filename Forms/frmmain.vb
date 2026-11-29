@@ -275,7 +275,21 @@ Public Class frmMain
 
             'PartGeometryBuilder.TestContainmentPath()
 
-            PartGeometryBuilder.TestReliableProfileBounds()
+            'PartGeometryBuilder.TestReliableProfileBounds()
+            'PartGeometryBuilder.TestConservativeBoundsPath()
+            'PartGeometryBuilder.TestGeoProfileClassification()
+
+            'PartGeometryBuilder.TestRejectedClosedProfileCapture()
+
+            'PartGeometryBuilder.TestBranchedGeometry()
+
+            'ToolShapes.Geometry2D.TestDirectedArcSweep()
+
+            'ToolShapes.Geometry2D.TestArcProperties()
+
+            'ToolShapes.Geometry2D.TestArcAngularMembership()
+
+            ToolShapes.ConvexHullGeometry.TestArcParameterization()
 
             EnableDoubleBuffering(pnlPicmodeler)
 

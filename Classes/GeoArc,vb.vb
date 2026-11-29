@@ -20,21 +20,20 @@ Public Class GeoArc
 
     <System.ComponentModel.ReadOnlyAttribute(True)>
     Public ReadOnly Property SweepAngle As Double
+
         Get
-            Dim sweep As Double
 
-            If IsClockwise Then
-                sweep = (StartAngle - EndAngle) Mod 360.0
-            Else
-                sweep = (EndAngle - StartAngle) Mod 360.0
-            End If
+            Dim sweep As Double =
+                ToolShapes.Geometry2D.GetDirectedArcSweep(
+                    StartAngle * Math.PI / 180.0,
+                    EndAngle * Math.PI / 180.0,
+                    IsClockwise)
 
-            If sweep < 0 Then
-                sweep += 360.0
-            End If
+            Return sweep * 180.0 / Math.PI
 
-            Return sweep
         End Get
+
+
     End Property
 
     <System.ComponentModel.ReadOnlyAttribute(True)>

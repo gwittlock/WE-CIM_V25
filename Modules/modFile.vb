@@ -99,7 +99,13 @@ Public Module modFile
         '============================================================
         ' TEST - Native Part Geometry Conversion
         '============================================================
-        Dim importedPart As Part = PartGeometryBuilder.CreatePartGeometry(_cadEntities, _selectedLayerSetup)
+        Dim rejectedClosedProfiles As List(Of GeoProfile) = Nothing
+
+        Dim importedPart As Part =
+    PartGeometryBuilder.CreatePartGeometry(
+        _cadEntities,
+        _selectedLayerSetup,
+        rejectedClosedProfiles)
 
 
         ProcessRoundPunchAutoTool(importedPart, machineDef)
