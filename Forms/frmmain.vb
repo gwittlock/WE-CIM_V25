@@ -10154,15 +10154,15 @@ Public Class frmMain
 
     End Function
 
-
-    Private Sub iNew_ItemClick(sender As Object, e As ItemClickEventArgs) Handles iNew.ItemClick
+    Private Sub iNew_ItemClick(
+    sender As Object,
+    e As ItemClickEventArgs) Handles iNew.ItemClick
 
         Using frm As New frmNewProject()
 
             If frm.ShowDialog() <> DialogResult.OK Then
                 Return
             End If
-
 
             ' Preserve Job-level information.
             PendingCustomerName = frm.CustomerName
@@ -10176,11 +10176,11 @@ Public Class frmMain
 
             ' Establish the initial active layer.
             Dim initialLayer As Layer =
-    CurrentProductionJob.JobSheets(0).Parts(0).Layers.
-    First(Function(layer) String.Equals(
-        layer.Name,
-        "Layer_1",
-        StringComparison.OrdinalIgnoreCase))
+            CurrentProductionJob.JobSheets(0).Parts(0).Layers.
+            First(Function(layer) String.Equals(
+                layer.Name,
+                "Layer_1",
+                StringComparison.OrdinalIgnoreCase))
 
             OnActiveLayerChanged(initialLayer)
 
@@ -10194,8 +10194,7 @@ Public Class frmMain
             ' Clear the previous DXF filename.
             _selectedDxfPath = String.Empty
 
-            ' File New does not require DXF preparation.
-
+            ' Enable rendering.
             _DoDrawUI = True
             _sceneReady = True
 
@@ -11795,6 +11794,13 @@ Public Class frmMain
 
     Private Sub PrintEntityList_ItemClick(sender As Object, e As ItemClickEventArgs) Handles PrintEntityList.ItemClick
         dockPanelEntityList.Show()
+    End Sub
+
+    Public Sub ResetProductionSelection()
+
+        _selectionManager.Clear()
+        _selectionManager.ClearHover()
+
     End Sub
 End Class
 

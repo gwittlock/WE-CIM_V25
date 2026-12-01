@@ -62,144 +62,246 @@ Public Module modFile
     Public PendingOrderPO As String
     Public PendingDueDate As Object
 
-    Public Function PrePareUI(sFilename As String) As Boolean
 
-        Dim productionSheet As JobSheet = Nothing
-        Dim candidateJob As Job = Nothing
-        Dim candidateContext As JobContext = Nothing
-        Dim candidateTransform As ViewTransform
 
-        Dim machineDef As MachineDefinition = Nothing
+    Public Function PrePareUI(
+    sFilename As String,
+    candidateLayerSetup As AppData.layersetup,
+    candidateToolSetupID As Integer,
+    candidateMachineID As Integer,
+    candidateLayerSetupID As Integer,
+    candidateMaterialID As Integer,
+    candidateMaterialTypeID As Integer,
+    candidateCustomerName As String,
+    candidateOrderPO As String,
+    candidateDueDate As Object,
+ByRef initialLayer As Layer) As Boolean
 
-        If Not InitializeProductionJob(
-                productionSheet,
-                machineDef,
-                candidateJob,
-                candidateContext,
-                candidateTransform) Then
+        '============================================================
+        ' Validate Layer Setup
+        '============================================================
+        If candidateLayerSetup Is Nothing Then
+
+            MessageBox.Show(
+            "Unable to load the selected layer setup.",
+            "Layer Setup",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
 
             Return False
 
         End If
 
-        'IDxfImporter
-        '============================================================
-        ' Import DXF
-        '============================================================
-        Dim candidateCadEntities As List(Of CadEntity) =
-    DxfImport.ImportDxf(sFilename)
+        Dim productionSheet As JobSheet = Nothing
+        Dim candidateJob As Job = Nothing
+        Dim candidateContext As JobContext = Nothing
+        Dim candidateTransform As ViewTransform
+        Dim machineDef As MachineDefinition = Nothing
+
+        Dim candidateCadEntities As List(Of CadEntity) = Nothing
+        Dim candidateVisibleEntities As List(Of CadEntity) = Nothing
+        Dim importedPart As Part = Nothing
 
         '============================================================
-        ' Initialize Hot Spot Manager
+        ' Construct Candidate Production Job
         '============================================================
+        Try
 
-        Dim candidateVisibleEntities As List(Of CadEntity) =
-             candidateCadEntities.ToList()
+            If Not InitializeProductionJob(
+            productionSheet,
+            machineDef,
+            candidateJob,
+            candidateContext,
+            candidateTransform,
+            candidateMachineID,
+            candidateToolSetupID,
+            candidateLayerSetupID,
+            candidateMaterialID,
+            candidateMaterialTypeID,
+            candidateCustomerName,
+            candidateOrderPO,
+            candidateDueDate) Then
 
-        ''============================================================
-        '' Get CAD Bounds
-        ''============================================================
-        'Dim bounds = HelperFunctions.GetCadBounds(_cadEntities)
+                Return False
+
+            End If
+
+            '============================================================
+            ' Import DXF
+            '============================================================
+            candidateCadEntities = DxfImport.ImportDxf(sFilename)
+
+            '============================================================
+            ' Validate Imported Geometry
+            '============================================================
+            If candidateCadEntities Is Nothing OrElse
+    candidateCadEntities.Count = 0 Then
+
+                Throw New InvalidDataException(
+        "The selected DXF file contains no supported geometry.")
+
+            End If
+
+            candidateVisibleEntities = candidateCadEntities.ToList()
+
+            ''============================================================
+            '' Normalize CAD Geometry to Sheet
+            ''============================================================
+            'NormalizeCadToSheet(
+            'candidateCadEntities,
+            'productionSheet.Length,
+            'productionSheet.Width)
+            '============================================================
+            ' Native Part Geometry Conversion
+            '============================================================
+            Dim rejectedClosedProfiles As List(Of GeoProfile) = Nothing
+
+            importedPart = PartGeometryBuilder.CreatePartGeometry(
+    candidateCadEntities,
+    candidateLayerSetup,
+    rejectedClosedProfiles)
+
+            '============================================================
+            ' Validate Converted Part
+            '============================================================
+            If importedPart Is Nothing OrElse
+    importedPart.Geometry Is Nothing Then
+
+                Throw New InvalidDataException(
+        "Unable to create Part Geometry from the selected DXF.")
+
+            End If
+
+            '============================================================
+            ' Confirm Empty Part
+            '============================================================
+            If importedPart.Geometry.Count = 0 Then
+
+                Dim result As DialogResult = MessageBox.Show(
+        "No Part Geometry remains after applying the selected " &
+        "Layer Setup and geometry processing." &
+        Environment.NewLine & Environment.NewLine &
+        "Do you want to continue with an empty Part?",
+        "DXF Import",
+        MessageBoxButtons.YesNo,
+        MessageBoxIcon.Warning,
+        MessageBoxDefaultButton.Button2)
+
+                If result <> DialogResult.Yes Then
+
+                    Return False
+
+                End If
+
+            End If
+            '============================================================
+            ' Round Punch AutoTool
+            '============================================================
+            ProcessRoundPunchAutoTool(
+            importedPart,
+            machineDef,
+            candidateToolSetupID,
+            candidateLayerSetup)
+
+            '============================================================
+            ' Initialize Preferred AutoTool
+            '============================================================
+            Dim preferredContext As PreferredAutoToolContext =
+            InitializePreferredAutoTools(candidateToolSetupID)
+
+            '============================================================
+            ' Classify Part Profiles
+            '============================================================
+            Dim profileClassifications As Dictionary(
+            Of GeoProfile, GeoProfileClassification) =
+            PartGeometryBuilder.ClassifyGeoProfiles(
+                importedPart.GeoProfiles,
+                candidateLayerSetup.GapTolerance,
+                rejectedClosedProfiles)
+
+            '============================================================
+            ' Preferred Horizontal AutoTool
+            '============================================================
+            ProcessHorizontalAutoTool(
+            importedPart,
+            preferredContext,
+            profileClassifications,
+            candidateLayerSetup)
+
+            '============================================================
+            ' Preferred Vertical AutoTool
+            '============================================================
+            ProcessVerticalAutoTool(
+            importedPart,
+            preferredContext,
+            profileClassifications,
+            candidateLayerSetup)
+
+            '============================================================
+            ' Create Part
+            '============================================================
+            importedPart.ID = 0
+
+            importedPart.Description =
+            Path.GetFileNameWithoutExtension(sFilename)
+
+            productionSheet.Parts.Add(importedPart)
+
+            '============================================================
+            ' Establish Initial Active CAD Layer
+            '============================================================
+            initialLayer = importedPart.Layers.FirstOrDefault(
+            Function(layer) String.Equals(
+                layer.Name,
+                "Layer_1",
+                StringComparison.OrdinalIgnoreCase))
+
+            If initialLayer Is Nothing Then
+
+                initialLayer = importedPart.Layers.FirstOrDefault()
+
+            End If
+
+            If initialLayer Is Nothing Then
+
+                initialLayer = New Layer With {
+                .ID = 1,
+                .Name = "Layer_1",
+                .Color = System.Drawing.Color.White,
+                .Visible = True
+            }
+
+                importedPart.Layers.Add(initialLayer)
+
+            End If
+
+            '============================================================
+            ' Populate Candidate Manufacturing Model
+            '============================================================
+            productionSheet.ManufacturingModel.ManufacturingGeometry.AddRange(
+            importedPart.Features)
+
+        Catch ex As Exception
+
+            Debug.WriteLine(
+            "DXF PREPARATION FAILED: " & ex.ToString())
+
+            MessageBox.Show(
+            "Unable to prepare the DXF production job." &
+            Environment.NewLine & Environment.NewLine &
+            ex.Message,
+            "DXF Import",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Error)
+
+            Return False
+
+        End Try
 
         '============================================================
-        ' Normalize CAD Geometry to Sheet
+        ' Disable Rendering Before Production Job Activation
         '============================================================
-        NormalizeCadToSheet(
-                candidateCadEntities,
-                productionSheet.Length,
-                productionSheet.Width)
-
-
-        '============================================================
-        ' TEST - Native Part Geometry Conversion
-        '============================================================
-        Dim rejectedClosedProfiles As List(Of GeoProfile) = Nothing
-
-        Dim importedPart As Part =
-    PartGeometryBuilder.CreatePartGeometry(
-        candidateCadEntities,
-        _selectedLayerSetup,
-        rejectedClosedProfiles)
-
-
-        ProcessRoundPunchAutoTool(
-    importedPart,
-    machineDef,
-    SelectedToolSetupID,
-    _selectedLayerSetup)
-
-        '============================================================
-        ' Preferred Horizontal / Vertical AutoTool
-        '============================================================
-
-        Dim preferredContext As PreferredAutoToolContext =
-    InitializePreferredAutoTools(SelectedToolSetupID)
-
-        If _selectedLayerSetup Is Nothing Then
-            Exit Function
-        End If
-
-        '============================================================
-        ' Classify Part Profiles for Preferred AutoTool
-        '============================================================
-        Dim profileClassifications As Dictionary(
-    Of GeoProfile, GeoProfileClassification) =
-    PartGeometryBuilder.ClassifyGeoProfiles(
-        importedPart.GeoProfiles,
-        _selectedLayerSetup.GapTolerance,
-        rejectedClosedProfiles)
-        '============================================================
-        ' Preferred AutoTool - Horizontal Line Eligibility
-        '============================================================
-
-        ProcessHorizontalAutoTool(
-    importedPart,
-    preferredContext,
-    profileClassifications,
-    _selectedLayerSetup)
-
-        ProcessVerticalAutoTool(
-    importedPart,
-    preferredContext,
-    profileClassifications,
-    _selectedLayerSetup)
-        '============================================================
-        ' Create Part
-        '============================================================
-        importedPart.ID = 0
-
-        productionSheet.Parts.Add(importedPart)
-
-
-
-        importedPart.Description =
-    Path.GetFileNameWithoutExtension(sFilename)
-
-
-        ' Establish the initial active CAD Layer.
-        Dim initialLayer As Layer =
-    importedPart.Layers.FirstOrDefault(
-        Function(layer) String.Equals(
-            layer.Name,
-            "Layer_1",
-            StringComparison.OrdinalIgnoreCase))
-
-        If initialLayer Is Nothing Then
-            initialLayer = importedPart.Layers.FirstOrDefault()
-        End If
-
-        If initialLayer Is Nothing Then
-
-            initialLayer = New Layer With {
-        .ID = 1,
-        .Name = "Layer_1",
-        .Color = System.Drawing.Color.White,
-        .Visible = True
-    }
-
-            importedPart.Layers.Add(initialLayer)
-
-        End If
+        _DoDrawUI = False
 
         '============================================================
         ' Activate Production Job
@@ -214,35 +316,9 @@ Public Module modFile
         _visibleEntities = candidateVisibleEntities
         _sceneReady = True
 
-        frmMain.OnActiveLayerChanged(initialLayer)
-
-        '============================================================
-        ' Register Part and Manufacturing Geometry in MM3
-        '============================================================
-        ' productionSheet.ManufacturingModel.PartGeometry.AddRange(importedPart.Geometry)
-
-        productionSheet.ManufacturingModel.ManufacturingGeometry.AddRange(importedPart.Features)
-
-        Debug.WriteLine("FEATURE COUNT BEFORE REGISTRATION = " &
-                importedPart.Features.Count)
-
-        For Each feature As MachiningFeature In importedPart.Features
-
-            frmMain.RegisterManufacturingFeature(feature)
-
-        Next
-
-
-        frmMain.InitializeEntityList()
-        frmMain.RefreshEntityList()
-
-        ' MyStopWatch.Sw.Stop()
-        ' MessageBox.Show("Elapsed time: " & MyStopWatch.Sw.Elapsed.ToString())
-        'frmMain.dockPanelEntityList.Show()
-
         Return True
-    End Function
 
+    End Function
 
     Private Function ProcessRoundPunchAutoTool(
     importedPart As Part,
@@ -945,13 +1021,15 @@ Public Module modFile
         Return context
 
     End Function
+
+
     Public Function FileOpen()
 
         frmMain.Cursor = Cursors.WaitCursor
 
         Try
 
-            Debug.WriteLine("Right before  New DXFFileSelectionDialog()")
+            Debug.WriteLine("Right before New DXFFileSelectionDialog()")
 
             Using dlg As New DXFFileSelectionDialog()
 
@@ -959,51 +1037,70 @@ Public Module modFile
                     Return Nothing
                 End If
 
-
                 Select Case dlg.SelectedFileType
 
                     Case "MM3"
 
                         Try
+
                             Dim nativeFile As MM3NativeFile =
-            MM3NativeFileService.ReadNativeFile(dlg.SelectedFilePath)
+                            MM3NativeFileService.ReadNativeFile(
+                                dlg.SelectedFilePath)
 
                             Dim restoredJob As Job =
-            MM3NativeFileService.RestoreJobInformation(nativeFile)
+                            MM3NativeFileService.RestoreJobInformation(
+                                nativeFile)
 
                             Dim restoredContext As JobContext =
-            MM3NativeFileService.RestoreManufacturingEnvironment(nativeFile)
+                            MM3NativeFileService.RestoreManufacturingEnvironment(
+                                nativeFile)
 
                             Dim restoredActiveLayer As Layer = Nothing
 
-                            Dim restoredSheet As JobSheet = MM3NativeFileService.RestoreJobSheet(nativeFile, restoredActiveLayer)
+                            Dim restoredSheet As JobSheet =
+                            MM3NativeFileService.RestoreJobSheet(
+                                nativeFile,
+                                restoredActiveLayer)
 
                             restoredJob.JobSheets.Add(restoredSheet)
 
-                            ' Establish an active Layer for older MM3 files.
+                            '============================================================
+                            ' Establish Active Layer for Older MM3 Files
+                            '============================================================
                             If restoredActiveLayer Is Nothing Then
 
                                 If restoredSheet.Parts.Count <> 1 Then
+
                                     Throw New InvalidDataException(
-            "The restored JobSheet must contain exactly one Part.")
+                                    "The restored JobSheet must contain exactly one Part.")
+
                                 End If
 
-                                Dim restoredPart As Part = restoredSheet.Parts(0)
+                                Dim restoredPart As Part =
+                                restoredSheet.Parts(0)
 
                                 restoredActiveLayer =
-        restoredPart.Layers.FirstOrDefault(
-            Function(layer) String.Equals(
-                layer.Name,
-                "Layer_1",
-                StringComparison.OrdinalIgnoreCase))
+                                restoredPart.Layers.FirstOrDefault(
+                                    Function(layer) String.Equals(
+                                        layer.Name,
+                                        "Layer_1",
+                                        StringComparison.OrdinalIgnoreCase))
 
                                 If restoredActiveLayer Is Nothing Then
-                                    restoredActiveLayer = restoredPart.Layers.FirstOrDefault()
+
+                                    restoredActiveLayer =
+                                    restoredPart.Layers.FirstOrDefault()
+
                                 End If
 
                                 If restoredActiveLayer Is Nothing Then
 
-                                    restoredActiveLayer = New Layer With {.ID = 1, .Name = "Layer_1", .Color = System.Drawing.Color.White, .Visible = True}
+                                    restoredActiveLayer = New Layer With {
+                                    .ID = 1,
+                                    .Name = "Layer_1",
+                                    .Color = System.Drawing.Color.White,
+                                    .Visible = True
+                                }
 
                                     restoredPart.Layers.Add(restoredActiveLayer)
 
@@ -1011,155 +1108,133 @@ Public Module modFile
 
                             End If
 
-                            restoredContext.WorkZones = restoredSheet.WorkZones
+                            restoredContext.WorkZones =
+                            restoredSheet.WorkZones
 
-                            Dim mm = restoredSheet.ManufacturingModel
+                            Dim mm As MM3 =
+                            restoredSheet.ManufacturingModel
 
+                            '============================================================
+                            ' Report Restored Collections
+                            '============================================================
                             Debug.WriteLine("===== MM3 RESTORED COLLECTIONS =====")
-                            Debug.WriteLine("Parts: " & restoredSheet.Parts.Count)
+
+                            Debug.WriteLine(
+                            "Parts: " & restoredSheet.Parts.Count)
+
                             Dim partGeometryCount As Integer = 0
 
                             For Each part As Part In restoredSheet.Parts
 
-                                If part Is Nothing OrElse part.Geometry Is Nothing Then Continue For
+                                If part Is Nothing OrElse
+                                part.Geometry Is Nothing Then Continue For
 
                                 partGeometryCount += part.Geometry.Count
 
                             Next
 
-                            Debug.WriteLine("PartGeometry: " & partGeometryCount.ToString())
+                            Debug.WriteLine(
+                            "PartGeometry: " &
+                            partGeometryCount.ToString())
 
-                            Debug.WriteLine("ManufacturingGeometry: " &
-    If(mm.ManufacturingGeometry Is Nothing,
-       "Nothing",
-       mm.ManufacturingGeometry.Count.ToString()))
+                            Debug.WriteLine(
+                            "ManufacturingGeometry: " &
+                            If(mm.ManufacturingGeometry Is Nothing,
+                               "Nothing",
+                               mm.ManufacturingGeometry.Count.ToString()))
 
-                            Debug.WriteLine("WorkZones: " & restoredSheet.WorkZones.Count)
+                            Debug.WriteLine(
+                            "WorkZones: " &
+                            restoredSheet.WorkZones.Count)
 
-                            Debug.WriteLine("WorkZoneAssignments: " &
-    restoredSheet.ManufacturingModel.WorkZoneAssignments.Count)
+                            Debug.WriteLine(
+                            "WorkZoneAssignments: " &
+                            restoredSheet.ManufacturingModel.
+                                WorkZoneAssignments.Count)
 
-                            ' Preserve the original MM3 filename.
-                            restoredSheet.MM3FilePath = dlg.SelectedFilePath
+                            '============================================================
+                            ' Preserve Original MM3 Filename
+                            '============================================================
+                            restoredSheet.MM3FilePath =
+                            dlg.SelectedFilePath
 
-                            ' Restore the saved sheet dimensions.
+                            '============================================================
+                            ' Restore Saved Sheet Dimensions
+                            '============================================================
                             matWidth = CDbl(restoredSheet.Width)
                             matLength = CDbl(restoredSheet.Length)
 
-                            '---------------------------------------------
-                            ' Initialize the MM3 drawing view.
-                            '---------------------------------------------
+                            '============================================================
+                            ' Initialize MM3 Drawing View
+                            '============================================================
+                            Dim panelWidth As Integer =
+                            frmMain.pnlPicmodeler.ClientSize.Width
 
-                            Dim panelWidth As Integer = frmMain.pnlPicmodeler.ClientSize.Width
-                            Dim panelHeight As Integer = frmMain.pnlPicmodeler.ClientSize.Height
+                            Dim panelHeight As Integer =
+                            frmMain.pnlPicmodeler.ClientSize.Height
 
-                            If matLength <= 0 OrElse matWidth <= 0 OrElse
-           panelWidth <= 40 OrElse panelHeight <= 40 Then
+                            If matLength <= 0 OrElse
+                            matWidth <= 0 OrElse
+                            panelWidth <= 40 OrElse
+                            panelHeight <= 40 Then
 
                                 Throw New InvalidDataException(
-                "Invalid MM3 sheet dimensions or drawing panel size.")
+                                "Invalid MM3 sheet dimensions or drawing panel size.")
+
                             End If
 
                             Dim margin As Integer = 20
 
                             Dim scaleX As Double =
-            (panelWidth - 2 * margin) / matLength
+                            (panelWidth - 2 * margin) / matLength
 
                             Dim scaleY As Double =
-            (panelHeight - 2 * margin) / matWidth
+                            (panelHeight - 2 * margin) / matWidth
 
                             Dim scale As Double =
-            Math.Min(scaleX, scaleY)
+                            Math.Min(scaleX, scaleY)
 
                             Dim offsetX As Double =
-            (panelWidth - matLength * scale) / 2
+                            (panelWidth - matLength * scale) / 2
 
                             Dim offsetY As Double =
-            panelHeight - (matWidth * scale) - margin
+                            panelHeight - (matWidth * scale) - margin
 
                             myTransform = New ViewTransform With {
-            .Scale = scale,
-            .OffsetX = offsetX,
-            .OffsetY = offsetY
-        }
+                            .Scale = scale,
+                            .OffsetX = offsetX,
+                            .OffsetY = offsetY
+                        }
 
-                            '---------------------------------------------
-                            ' Activate the restored MM3 job.
-                            '---------------------------------------------
-
+                            '============================================================
+                            ' Activate Restored MM3 Job
+                            '============================================================
                             CurrentProductionJob = restoredJob
                             CurrentJob = restoredContext
 
-                            ' MM3 is already restored. Do not run DXF import.
+                            ' MM3 is already restored.
+                            ' Do not run DXF import.
 
                             _DoDrawUI = True
 
-                            ' Register restored MM3 geometry with SelectionManager.
+                            '============================================================
+                            ' Register Restored MM3 Geometry
+                            '============================================================
                             frmMain.BuildDrawables()
 
                             frmMain.pnlPicmodeler.Invalidate()
 
                             frmMain.RefreshEntityList()
 
-                            ' TEMPORARY: Active production job preview isolation test.
-
-                            Dim jobBefore As Job = CurrentProductionJob
-                            Dim contextBefore As JobContext = CurrentJob
-                            Dim sheetBefore As JobSheet = CurrentProductionJob.JobSheets(0)
-                            Dim transformBefore As ViewTransform = myTransform
-
-                            Dim lengthBefore As Double = matLength
-                            Dim widthBefore As Double = matWidth
-
-
-                            '                        MM3NativeFileService.TestPreviewIsolation("C:\Program Files (x86)\WE-CIM\25.0\CAD\DXFDemo\defdemo3A.mm3")
-
-                            '                        Debug.WriteLine("----- ACTIVE COLLECTION ISOLATION -----")
-
-                            '                        Debug.WriteLine($"Part Geometry Unchanged: {geometryBefore.SequenceEqual(sheetBefore.Parts(0).Geometry)}")
-
-                            '                        Debug.WriteLine($"Manufacturing Geometry Unchanged: {featuresBefore.SequenceEqual(sheetBefore.ManufacturingModel.ManufacturingGeometry)}")
-
-                            '                        Debug.WriteLine($"GeoProfiles Unchanged: {profilesBefore.SequenceEqual(sheetBefore.Parts(0).GeoProfiles)}")
-
-                            '                        Debug.WriteLine("---------------------------------------")
-
-                            '                        Debug.WriteLine("----- ACTIVE JOB ISOLATION -----")
-
-                            '                        Debug.WriteLine($"Production Job Unchanged: {Object.ReferenceEquals(jobBefore, CurrentProductionJob)}")
-
-                            '                        Debug.WriteLine($"Job Context Unchanged: {Object.ReferenceEquals(contextBefore, CurrentJob)}")
-
-                            '                        Debug.WriteLine($"JobSheet Unchanged: {Object.ReferenceEquals(sheetBefore, CurrentProductionJob.JobSheets(0))}")
-
-                            '                        Dim transformUnchanged As Boolean =
-                            'transformBefore.Scale = myTransform.Scale AndAlso
-                            'transformBefore.OffsetX = myTransform.OffsetX AndAlso
-                            'transformBefore.OffsetY = myTransform.OffsetY
-
-                            '                        Debug.WriteLine($"View Transform Unchanged: {transformUnchanged}")
-
-                            '                        Debug.WriteLine($"Sheet Length Unchanged: {lengthBefore = matLength}")
-
-                            '                        Debug.WriteLine($"Sheet Width Unchanged: {widthBefore = matWidth}")
-
-                            '                        Debug.WriteLine("--------------------------------")
-
-                            '                        MessageBox.Show(
-                            '        "MM3 restoration completed successfully.",
-                            '        "Open Model",
-                            '        MessageBoxButtons.OK,
-                            '        MessageBoxIcon.Information)
-
                         Catch ex As Exception
 
                             MessageBox.Show(
-            "MM3 restoration failed:" &
-            Environment.NewLine &
-            ex.ToString(),
-            "Open Model",
-            MessageBoxButtons.OK,
-            MessageBoxIcon.Error)
+                            "MM3 restoration failed:" &
+                            Environment.NewLine &
+                            ex.ToString(),
+                            "Open Model",
+                            MessageBoxButtons.OK,
+                            MessageBoxIcon.Error)
 
                         End Try
 
@@ -1168,72 +1243,199 @@ Public Module modFile
                     Case "NST", "CTG"
 
                         MessageBox.Show(
-            "Opening " & dlg.SelectedFileType &
-            " files is not connected yet." &
-            Environment.NewLine &
-            dlg.SelectedFilePath,
-            "Open Model",
-            MessageBoxButtons.OK,
-            MessageBoxIcon.Information)
+                        "Opening " & dlg.SelectedFileType &
+                        " files is not connected yet." &
+                        Environment.NewLine &
+                        dlg.SelectedFilePath,
+                        "Open Model",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information)
 
                         Return Nothing
 
                     Case "DXF"
-                        ' Continue through the existing DXF workflow.
+
+                        ' Continue through the DXF workflow.
 
                     Case Else
+
                         MessageBox.Show("Unsupported file type.")
+
                         Return Nothing
 
                 End Select
 
+                '============================================================
+                ' DXF Import
+                '============================================================
+                Dim pendingDxfPath As String =
+                dlg.SelectedDxfPath
 
-
-                '-------------------------------------------------
-                ' Preserve Job-level UDP values.
-                ' PrePareUI() runs later during the Paint cycle.
-                '-------------------------------------------------
-
-                Dim pendingDxfPath As String = dlg.SelectedDxfPath
                 Using frm As New frmOpenProject(pendingDxfPath)
 
                     If frm.ShowDialog() <> DialogResult.OK Then
                         Return Nothing
                     End If
 
-                    _selectedDxfPath = pendingDxfPath
+                    '============================================================
+                    ' Retrieve Accepted Configuration
+                    '============================================================
+                    Dim candidateMachineID As Integer = frm.AcceptedMachineID
 
-                    PendingCustomerName = frm.CustomerName
-                    PendingOrderPO = frm.OrderPO
-                    PendingDueDate = frm.DueDate
+                    Dim candidateToolSetupID As Integer = frm.AcceptedToolSetupID
+
+                    Dim candidateLayerSetupID As Integer = frm.AcceptedLayerSetupID
+
+                    Dim candidateMaterialID As Integer = frm.AcceptedMaterialID
+
+                    Dim candidateMaterialTypeID As Integer = frm.AcceptedMaterialTypeID
+
+                    Dim candidateToolSetup As ToolSetup = frm.AcceptedToolSetup
+                    Dim candidateLayerSetup As AppData.layersetup = frm.AcceptedLayerSetup
+
+                    Dim candidateMaterial As MaterialSheet = frm.AcceptedMaterial
+
+                    '============================================================
+                    ' Retrieve Accepted Job Information
+                    '============================================================
+                    Dim candidateCustomerName As String = frm.CustomerName
+
+                    Dim candidateOrderPO As String = frm.OrderPO
+
+                    Dim candidateDueDate As Object = frm.DueDate
+
+                    Dim initialLayer As Layer = Nothing
 
                     '============================================================
                     ' Prepare and Activate Production Job
                     '============================================================
+                    If Not PrePareUI(
+                            pendingDxfPath,
+                            candidateLayerSetup,
+                            candidateToolSetupID,
+                            candidateMachineID,
+                            candidateLayerSetupID,
+                            candidateMaterialID,
+                            candidateMaterialTypeID,
+                            candidateCustomerName,
+                            candidateOrderPO,
+                            candidateDueDate,
+                            initialLayer) Then
 
-
-                    If Not PrePareUI(pendingDxfPath) Then
                         Return Nothing
+
                     End If
 
                     '============================================================
-                    ' Initialize Graphics and Selection
+                    ' Commit Accepted Configuration
                     '============================================================
-                    frmMain.BuildDrawables()
+                    SelectedMachineID = candidateMachineID
+
+                    SelectedToolSetupID = candidateToolSetupID
+                    _selectedToolSetup = candidateToolSetup
+
+                    SelectedLayerSetupID = candidateLayerSetupID
+                    _selectedLayerSetup = candidateLayerSetup
+
+                    _SelectedMaterialID = candidateMaterialID
+                    _selectedMaterial = candidateMaterial
 
                     '============================================================
-                    ' Initialize Project UI
+                    ' Commit Accepted Job Information
                     '============================================================
-                    frmMain.InitializeWorkZonesPanel()
-                    frmMain.RefreshEntityList()
+                    PendingCustomerName = candidateCustomerName
+                    PendingOrderPO = candidateOrderPO
+                    PendingDueDate = candidateDueDate
+
+                    _selectedDxfPath = pendingDxfPath
+
 
                     '============================================================
-                    ' Enable Rendering
+                    ' Initialize Activated Production Job UI
                     '============================================================
-                    _DoDrawUI = True
+                    Try
 
-                    frmMain.pnlPicmodeler.Invalidate()
+                        '--------------------------------------------------------
+                        ' Establish Active CAD Layer
+                        '--------------------------------------------------------
+                        frmMain.OnActiveLayerChanged(initialLayer)
 
+                        '--------------------------------------------------------
+                        ' Initialize Entity List
+                        '--------------------------------------------------------
+                        frmMain.InitializeEntityList()
+
+                        '--------------------------------------------------------
+                        ' Reset Previous Production Selection
+                        '--------------------------------------------------------
+                        frmMain.ResetProductionSelection()
+
+                        '--------------------------------------------------------
+                        ' Initialize Graphics and Selection
+                        '--------------------------------------------------------
+                        frmMain.BuildDrawables()
+
+                        '--------------------------------------------------------
+                        ' Initialize Project UI
+                        '--------------------------------------------------------
+                        frmMain.InitializeWorkZonesPanel()
+                        frmMain.RefreshEntityList()
+
+                        '--------------------------------------------------------
+                        ' Enable Rendering
+                        '--------------------------------------------------------
+                        _DoDrawUI = True
+
+                        frmMain.pnlPicmodeler.Invalidate()
+
+                    Catch ex As Exception
+
+                        _DoDrawUI = False
+
+                        Debug.WriteLine(
+                            "PRODUCTION UI INITIALIZATION FAILED: " &
+                            ex.ToString())
+
+                        frmMain.pnlPicmodeler.Invalidate()
+
+                        MessageBox.Show(
+                                "The new production job has been activated, but " &
+                                "the user interface could not be initialized." &
+                                Environment.NewLine & Environment.NewLine &
+                                "Rendering has been disabled." &
+                                Environment.NewLine &
+                                "Configuration defaults have not been saved." &
+                                Environment.NewLine & Environment.NewLine &
+                                ex.Message,
+                                "Production Job Initialization",
+                                MessageBoxButtons.OK,
+                                MessageBoxIcon.Error)
+
+                        Return Nothing
+
+                    End Try                    '============================================================
+                    ' Persist Accepted Configuration Defaults
+                    '============================================================
+                    Try
+
+                        frm.SaveAcceptedSelections()
+
+                    Catch ex As Exception
+
+                        Debug.WriteLine(
+                            "CONFIGURATION DEFAULTS SAVE FAILED: " &
+                            ex.ToString())
+
+                        MessageBox.Show(
+                            "The production job was prepared successfully, but " &
+                            "the configuration defaults could not be saved." &
+                            Environment.NewLine & Environment.NewLine &
+                            ex.Message,
+                            "Configuration Defaults",
+                            MessageBoxButtons.OK,
+                            MessageBoxIcon.Warning)
+
+                    End Try
                 End Using
 
             End Using
@@ -1241,11 +1443,6 @@ Public Module modFile
         Finally
 
             frmMain.Cursor = Cursors.Default
-
-
-            'Debug.WriteLine("DXF Dialog Load Time: " &
-            '                loadTimer.ElapsedMilliseconds & " ms")
-
 
         End Try
 
@@ -2600,18 +2797,26 @@ Public Module modFile
     ByRef machineDef As MachineDefinition,
     ByRef candidateJob As Job,
     ByRef candidateContext As JobContext,
-    ByRef candidateTransform As ViewTransform) As Boolean
+    ByRef candidateTransform As ViewTransform,
+    candidateMachineID As Integer,
+    candidateToolSetupID As Integer,
+    candidateLayerSetupID As Integer,
+    candidateMaterialID As Integer,
+    candidateMaterialTypeID As Integer,
+    candidateCustomerName As String,
+    candidateOrderPO As String,
+    candidateDueDate As Object) As Boolean
 
         '============================================================
         ' Material Dimensions
         '============================================================
         Dim candidateWidth As Double = GetMaterialWidth(
-    MaterialSheets,
-    _SelectedMaterialID)
+                MaterialSheets,
+                candidateMaterialID)
 
         Dim candidateLength As Double = GetMaterialLength(
-    MaterialSheets,
-    _SelectedMaterialID)
+                MaterialSheets,
+                candidateMaterialID)
 
         If candidateLength <= 0 OrElse candidateWidth <= 0 Then
 
@@ -2628,7 +2833,7 @@ Public Module modFile
         ' Load Machine Definition
         '============================================================
         machineDef = MachineLoader.LoadMachineDefinition(
-        SelectedMachineID)
+    candidateMachineID)
 
         If machineDef Is Nothing Then
 
@@ -2672,30 +2877,26 @@ Public Module modFile
         ' Create Production Job
         '============================================================
         candidateJob = New Job With {
-        .MachineID = SelectedMachineID,
-        .ToolSetupID = SelectedToolSetupID,
-        .LayerSetupID = SelectedLayerSetupID,
-        .MaterialTypeID = _selectedMaterial.TypeID
+       .MachineID = candidateMachineID,
+      .ToolSetupID = candidateToolSetupID,
+        .LayerSetupID = candidateLayerSetupID,
+     .MaterialTypeID = candidateMaterialTypeID
     }
-
         '============================================================
-        ' Transfer Pending Job Information
+        ' Transfer Candidate Job Information
         '============================================================
-        candidateJob.UDPs("Customer") =
-        PendingCustomerName
+        candidateJob.UDPs("Customer") = candidateCustomerName
+        candidateJob.UDPs("PONumber") = candidateOrderPO
 
-        candidateJob.UDPs("PONumber") =
-        PendingOrderPO
-
-        If PendingDueDate Is Nothing OrElse
-       PendingDueDate Is DBNull.Value Then
+        If candidateDueDate Is Nothing OrElse
+   candidateDueDate Is DBNull.Value Then
 
             candidateJob.UDPs("DueDate") = Nothing
 
         Else
 
             candidateJob.UDPs("DueDate") =
-            Convert.ToDateTime(PendingDueDate)
+        Convert.ToDateTime(candidateDueDate)
 
         End If
 
@@ -2703,10 +2904,10 @@ Public Module modFile
         ' Create Production Sheet
         '============================================================
         productionSheet = New JobSheet With {
-        .MaterialSheetID = _SelectedMaterialID,
-        .Length = candidateLength,
-        .Width = candidateWidth
-    }
+    .MaterialSheetID = candidateMaterialID,
+    .Length = candidateLength,
+    .Width = candidateWidth
+}
         candidateJob.JobSheets.Add(productionSheet)
 
         '============================================================
@@ -2715,16 +2916,16 @@ Public Module modFile
         candidateContext = New JobContext()
 
         candidateContext.MachineDefinition = machineDef
-        candidateContext.ToolSetupID = SelectedToolSetupID
-        candidateContext.MaterialID = SelectedMaterialID
-        candidateContext.LayerSetupID = SelectedLayerSetupID
+        candidateContext.ToolSetupID = candidateToolSetupID
+        candidateContext.MaterialID = candidateMaterialID
+        candidateContext.LayerSetupID = candidateLayerSetupID
 
         '============================================================
         ' Set Selected Machine Configuration
         '============================================================
-        machineDef.SelectedToolSetupID = SelectedToolSetupID
-        machineDef.SelectedLayerSetupID = SelectedLayerSetupID
-        machineDef.SelectedMaterialID = SelectedMaterialID
+        machineDef.SelectedToolSetupID = candidateToolSetupID
+        machineDef.SelectedLayerSetupID = candidateLayerSetupID
+        machineDef.SelectedMaterialID = candidateMaterialID
 
         '============================================================
         ' Initialize WorkZones
@@ -2744,6 +2945,10 @@ Public Module modFile
         productionSheet.ManufacturingModel.WorkZones =
             productionSheet.WorkZones
 
+
+
+
+
         Return True
 
     End Function
@@ -2757,16 +2962,24 @@ Public Module modFile
         Dim candidateJob As Job = Nothing
         Dim candidateContext As JobContext = Nothing
         Dim candidateTransform As ViewTransform
-
         If Not InitializeProductionJob(
-    productionSheet,
-    machineDef,
-    candidateJob,
-    candidateContext,
-    candidateTransform) Then
-            Return False
-        End If
+                productionSheet,
+                machineDef,
+                candidateJob,
+                candidateContext,
+                candidateTransform,
+                SelectedMachineID,
+                SelectedToolSetupID,
+                SelectedLayerSetupID,
+                _SelectedMaterialID,
+                _selectedMaterial.TypeID,
+                PendingCustomerName,
+                PendingOrderPO,
+                PendingDueDate) Then
 
+            Return False
+
+        End If
         '============================================================
         ' Create Empty Part
         '============================================================

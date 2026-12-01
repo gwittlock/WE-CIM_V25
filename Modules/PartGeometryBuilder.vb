@@ -7,6 +7,7 @@ Public Enum GeoProfileClassification
     Ambiguous = 3
 End Enum
 Public Module PartGeometryBuilder
+
     Public Function CreatePartGeometry(
     cadEntities As List(Of CadEntity),
     layerSetup As AppData.layersetup,
@@ -112,362 +113,172 @@ Public Module PartGeometryBuilder
         Return part
 
     End Function
-
     Private Function BuildGeoProfiles(
     geometry As List(Of GeoEntity),
     gapTolerance As Double,
     ByRef rejectedClosedProfiles As List(Of GeoProfile)
     ) As List(Of GeoProfile)
 
-        Dim profiles As New List(Of GeoProfile)()
+        Dim profiles As New List(Of GeoProfile)
 
-        Dim rejectedProfiles As New HashSet(Of GeoProfile)
+        rejectedClosedProfiles = New List(Of GeoProfile)
 
-        Dim branchedEntities As New List(Of GeoEntity)
+        If geometry Is Nothing OrElse
+       geometry.Count = 0 Then
 
-        rejectedClosedProfiles = New List(Of GeoProfile)()
-
-        If geometry Is Nothing OrElse geometry.Count = 0 Then
             Return profiles
+
         End If
 
-        For Each entity As GeoEntity In geometry
-
-            If Not TypeOf entity Is GeoLine Then Continue For
-
-            '    Debug.WriteLine(
-            '"Line " & entity.ID &
-            '" | In Branched Group: " &
-            'IsInBranchedGroup(
-            '    entity, geometry, gapTolerance))
-
-        Next
         '-----------------------------------------
-        ' Step 1 - Create an initial profile
-        ' for each native line.
+        ' Step 1 - Collect geometry endpoints.
         '-----------------------------------------
 
-        For Each entity As GeoEntity In geometry
-
-            ' Only lines and arcs participate in profiles.
-            If Not TypeOf entity Is GeoLine AndAlso
-       Not TypeOf entity Is GeoArc Then
-
-                Continue For
-
-            End If
-
-            If IsInBranchedGroup(
-    entity, geometry, gapTolerance) Then
-
-                branchedEntities.Add(entity)
-
-                Continue For
-
-            End If
-
-            Dim profile As New GeoProfile With {
-            .ID = profiles.Count + 1,
-            .IsClosed = False
-        }
-            'Debug.WriteLine("profile " & profile.ID)
-
-            profile.Entities.Add(entity)
-            profiles.Add(profile)
-
-        Next
+        Dim endpoints = CollectProfileEndpoints(geometry)
 
         '-----------------------------------------
-        ' Retain potential closed boundaries
-        ' excluded by branched group detection.
+        ' Step 2 - Establish endpoint connectivity.
+        '
+        ' Existing connections take precedence.
+        ' Only mutually unique gap connections
+        ' are accepted.
+        '-----------------------------------------
+
+        Dim existingConnections As List(Of (
+        EndpointA As Integer,
+        EndpointB As Integer)) = Nothing
+
+        Dim connectivity =
+        BuildEndpointConnectivity(
+            endpoints,
+            gapTolerance,
+            existingConnections)
+
+        Dim entityLookup =
+        BuildEntityEndpointLookup(endpoints)
+
+        '-----------------------------------------
+        ' Step 3 - Identify branched geometry.
+        '-----------------------------------------
+
+        Dim branchedEntities =
+        GetBranchedGroupEntities(
+            endpoints,
+            existingConnections,
+            connectivity)
+
+        '-----------------------------------------
+        ' Step 4 - Preserve rejected boundaries.
         '
         ' These are classification evidence only.
         ' They are not production profiles.
         '-----------------------------------------
 
-        Dim branchedGroups As List(Of List(Of GeoEntity)) =
-    BuildBranchedEntityGroups(
-        branchedEntities,
-        gapTolerance)
+        Dim completeConnections =
+        BuildCompleteEndpointConnections(
+            existingConnections,
+            connectivity)
 
-        For Each group As List(Of GeoEntity) In branchedGroups
-
-            If Not BranchedGroupContainsLoop(
-        group, gapTolerance) Then
-
-                Continue For
-
-            End If
-
-            Dim rejectedBoundary As New GeoProfile With {
-        .IsClosed = False
-    }
-
-            rejectedBoundary.Entities.AddRange(group)
-
-            rejectedClosedProfiles.Add(rejectedBoundary)
-
-        Next
-
-
-
+        rejectedClosedProfiles.AddRange(
+        CollectRejectedBranchedProfiles(
+            endpoints,
+            completeConnections,
+            entityLookup,
+            branchedEntities))
 
         '-----------------------------------------
-        ' Step 2 - Merge compatible profiles.
+        ' Step 5 - Construct connected profiles.
         '
-        ' Continue until no further merges occur.
+        ' Profiles are traced directly through
+        ' approved endpoint connections.
         '-----------------------------------------
 
-        Dim merged As Boolean
-
-        Do
-
-            merged = False
-
-            Dim i As Integer = 0
-
-            While i < profiles.Count
-
-                Dim j As Integer = i + 1
-
-                While j < profiles.Count
-
-                    If profiles(i).Entities.Count = 7 AndAlso
-                     profiles(j).Entities.Count = 1 Then
-
-                        ' Debug.WriteLine(
-                        '"FINAL MERGE CHECK: " &
-                        '"Profile " & profiles(i).ID &
-                        '" + Profile " & profiles(j).ID &
-                        '" | SameAssociation=" &
-                        'SameGeoAssociation(
-                        '    profiles(i).Entities(0),
-                        '    profiles(j).Entities(0)).ToString())
-
-                    End If
-
-                    Dim ends1 As List(Of GeoPoint) =
-    GetProfileEndpoints(profiles(i), gapTolerance)
-
-                    Dim ends2 As List(Of GeoPoint) =
-    GetProfileEndpoints(profiles(j), gapTolerance)
-
-                    '                Debug.WriteLine(
-                    '"GapTolerance=" &
-                    'gapTolerance.ToString("G17"))
-
-                    For Each p1 As GeoPoint In ends1
-                        For Each p2 As GeoPoint In ends2
-
-                            Dim dx As Double = p1.X - p2.X
-                            Dim dy As Double = p1.Y - p2.Y
-                            Dim distance As Double = Math.Sqrt(dx * dx + dy * dy)
-
-                            '                Debug.WriteLine(
-                            '"ENDPOINT DISTANCE=" &
-                            'distance.ToString("G17") &
-                            '" | WithinGap=" &
-                            'PointsWithinGap(p1, p2, gapTolerance).ToString())
-
-                        Next
-                    Next
-                    If TryMergeGeoProfiles(
-                profiles(i),
-                profiles(j),
-                gapTolerance) Then
-
-                        profiles(i).Entities.AddRange(
-                    profiles(j).Entities)
-
-                        profiles.RemoveAt(j)
-
-                        merged = True
-
-                        Continue While
-
-                    End If
-
-                    j += 1
-
-                End While
-
-                i += 1
-
-            End While
-
-        Loop While merged
-
+        Dim connectedProfiles As List(Of GeoProfile) =
+        BuildConnectedProfiles(
+            endpoints,
+            connectivity,
+            entityLookup,
+            branchedEntities)
 
         '-----------------------------------------
-        ' Step 3 - Identify closed profiles.
-        '
-        ' An open line chain has two free
-        ' endpoints.
-        '
-        ' A closed line chain has none.
+        ' Step 6 - Validate connected profiles.
         '-----------------------------------------
 
-        For Each profile As GeoProfile In profiles
+        Dim nextProfileID As Integer = 1
 
-            Dim endpoints As List(Of GeoPoint) =
-            GetProfileEndpoints(profile, gapTolerance)
+        For Each profile As GeoProfile In connectedProfiles
 
-            profile.IsClosed =
-    (profile.Entities.Count >= 2 AndAlso
-     endpoints.Count = 0)
-
-        Next
-
-        For Each profile As GeoProfile In profiles
+            profile.ID = nextProfileID
+            nextProfileID += 1
 
             Dim wasClosed As Boolean = profile.IsClosed
 
-            Dim ordered As Boolean =
-        OrderGeoProfileSegments(profile, gapTolerance)
-            Dim valid As Boolean = False
+            If Not ValidateApprovedProfileConnections(
+            profile,
+            connectivity,
+            entityLookup) Then
 
-            If ordered Then
-                valid = ValidateGeoProfileSegments(profile, gapTolerance)
-            End If
-
-            profile.IsClosed = profile.IsClosed AndAlso ordered AndAlso valid
-
-            If Not ordered OrElse Not valid Then
+                profile.IsClosed = False
 
                 If wasClosed Then
-                    rejectedClosedProfiles.Add(profile)
-                End If
 
-                rejectedProfiles.Add(profile)
+                    rejectedClosedProfiles.Add(profile)
+
+                End If
 
                 Continue For
 
             End If
 
-            ' Reject closed profiles containing overlapping lines.
-
-            '---------------------------------------------
+            '-------------------------------------
             ' Validate closed profile geometry.
-            '---------------------------------------------
+            '-------------------------------------
+
             If profile.IsClosed Then
 
                 If HasOverlappingProfileLines(
-                        profile,
-                        geometry,
-                        0.000001) OrElse
-                       HasCrossingProfileLines(
-                        profile,
-                        geometry,
-                        0.000001) OrElse
-                       HasCrossingProfileLineArcs(
-                        profile,
-                        geometry,
-                        0.000001) OrElse
-                       HasCrossingProfileArcs(
-                        profile,
-                        geometry,
-                        0.000001) Then
+                profile,
+                geometry,
+                0.000001R) OrElse
+               HasCrossingProfileLines(
+                profile,
+                geometry,
+                0.000001R) OrElse
+               HasCrossingProfileLineArcs(
+                profile,
+                geometry,
+                0.000001R) OrElse
+               HasCrossingProfileArcs(
+                profile,
+                geometry,
+                0.000001R) Then
+
+                    profile.IsClosed = False
 
                     rejectedClosedProfiles.Add(profile)
 
-                    profile.IsClosed = False
-                    rejectedProfiles.Add(profile)
+                    Continue For
 
                 End If
 
+                profile.SignedArea =
+                CalculateGeoProfileSignedArea(profile)
+
             End If
 
-
-            '    Debug.WriteLine(
-            '"GeoProfile " & profile.ID &
-            '" | Ordered: " & ordered &
-            '" | Connected: " & valid &
-            '" | Entities: " & profile.Entities.Count &
-            '" | Segments: " & profile.Segments.Count)
-
-            If ordered AndAlso valid AndAlso profile.IsClosed Then
-
-                Dim signedArea As Double =
-            CalculateGeoProfileSignedArea(profile)
-
-                profile.SignedArea = signedArea
-
-                Dim direction As String = "Degenerate"
-
-                If signedArea > 0 Then
-                    direction = "CCW"
-                ElseIf signedArea < 0 Then
-                    direction = "CW"
-                End If
-
-                '    Debug.WriteLine(
-                '"GeoProfile " & profile.ID &
-                '" | Signed Area: " & signedArea &
-                '" | Direction: " & direction)
-
-
-                Dim bounds As RectangleF =
-    GetGeoProfileBounds(profile)
-
-                ''Debug.WriteLine(
-                ''    "GeoProfile " & profile.ID &
-                ''    " | Bounds X: " & bounds.X &
-                ''    " | Y: " & bounds.Y &
-                ''    " | Width: " & bounds.Width &
-                ''    " | Height: " & bounds.Height)
+            ' Single lines and arcs remain
+            ' independent geometry.
+            If profile.Entities.Count < 2 Then
+                Continue For
             End If
+
+            profiles.Add(profile)
 
         Next
 
         '-----------------------------------------
-        ' Step 4 - Diagnostic output.
+        ' Step 7 - Build standalone circle profiles.
         '-----------------------------------------
-
-        For Each profile As GeoProfile In profiles
-
-            Dim endpoints As List(Of GeoPoint) =
-            GetProfileEndpoints(profile, gapTolerance)
-
-            'Debug.WriteLine(
-            '"GeoProfile " & profile.ID &
-            '" | Lines: " & profile.Entities.Count &
-            '" | Free Endpoints: " & endpoints.Count &
-            '" | IsClosed: " & profile.IsClosed)
-
-            '        Debug.WriteLine(
-            '"PROFILE " & profile.ID &
-            '" | Entities=" & profile.Entities.Count &
-            '" | Free Endpoints=" & endpoints.Count &
-            '" | IsClosed=" & profile.IsClosed)
-
-            For Each entity As GeoEntity In profile.Entities
-
-                Dim p1 As GeoPoint = Nothing
-                Dim p2 As GeoPoint = Nothing
-
-                If GetGeoEntityEndpoints(entity, p1, p2) Then
-
-                    'Debug.WriteLine(
-                    '    "  Entity=" & entity.ID &
-                    '    " | Type=" & entity.GetType().Name &
-                    '    " | Start=(" & p1.X.ToString("F6") &
-                    '    ", " & p1.Y.ToString("F6") & ")" &
-                    '    " | End=(" & p2.X.ToString("F6") &
-                    '    ", " & p2.Y.ToString("F6") & ")")
-
-                End If
-
-            Next
-        Next
-
-
-        '-----------------------------------------
-        ' Step 5 - Build closed circle profiles
-        '-----------------------------------------
-        Dim nextProfileID As Integer =
-    If(profiles.Count > 0,
-       profiles.Max(Function(p) p.ID) + 1,
-       1)
 
         For Each entity As GeoEntity In geometry
 
@@ -475,73 +286,75 @@ Public Module PartGeometryBuilder
                 Continue For
             End If
 
-            Dim circle As GeoCircle = DirectCast(entity, GeoCircle)
+            Dim circle As GeoCircle =
+            DirectCast(entity, GeoCircle)
 
             Dim profile As New GeoProfile With {
-    .ID = nextProfileID,
-    .IsClosed = True
-}
+            .ID = nextProfileID,
+            .IsClosed = True
+        }
 
             nextProfileID += 1
 
-
-            ' Preserve the original circle entity.
             profile.Entities.Add(circle)
 
-            ' A circle is inherently closed and requires
-            ' no endpoint ordering.
             profile.Segments.Add(
-    New GeoProfileSegment With {
-        .Entity = circle,
-        .Reversed = False
-    })
+            New GeoProfileSegment With {
+                .Entity = circle,
+                .Reversed = False
+            })
 
-            profile.SignedArea = CalculateGeoProfileSignedArea(profile)
-
-            'profiles.Add(profile)
+            profile.SignedArea =
+            CalculateGeoProfileSignedArea(profile)
 
             profiles.Add(profile)
 
-            '    Debug.WriteLine(
-            '"GeoCircle Profile " & profile.ID &
-            '" | Closed: " & profile.IsClosed &
-            '" | Entities: " & profile.Entities.Count &
-            '" | Segments: " & profile.Segments.Count)
-
         Next
 
-        ' Remove invalid profile groupings.
-        ' Original GeoEntity objects remain in Part.Geometry.
-        profiles.RemoveAll(
-    Function(p) rejectedProfiles.Contains(p))
+        '-----------------------------------------
+        ' Step 8 - Diagnostic output.
+        '-----------------------------------------
 
-        '    ' Retain only profiles containing multiple entities.
-        '    ' Single lines and arcs remain independent geometry.
-        '    profiles.RemoveAll(
-        'Function(p) p.Entities.Count < 2)
-        profiles.RemoveAll(
-    Function(p) p.Entities.Count < 2 AndAlso
-                Not (p.Entities.Count = 1 AndAlso
-                     TypeOf p.Entities(0) Is GeoCircle))
+        Debug.WriteLine(
+        "PROFILE BUILD SUMMARY")
 
-        For Each p As GeoProfile In profiles
+        Debug.WriteLine(
+        "    Geometry=" & geometry.Count)
 
-            Debug.WriteLine(
-        "PROFILE " & p.ID &
-        " | Entities=" & p.Entities.Count &
-        " | Segments=" & p.Segments.Count &
-        " | Closed=" & p.IsClosed)
+        Debug.WriteLine(
+        "    Endpoints=" & endpoints.Count)
 
-            For Each entity As GeoEntity In p.Entities
-                Debug.WriteLine("    " & entity.GetType().Name)
-            Next
+        Debug.WriteLine(
+        "    Existing Connections=" &
+        existingConnections.Count)
 
-        Next
+        Debug.WriteLine(
+        "    Approved Connections=" &
+        (connectivity.Count \ 2))
 
+        Debug.WriteLine(
+        "    Branched Entities=" &
+        branchedEntities.Count)
+
+        Debug.WriteLine(
+        "    Rejected Boundaries=" &
+        rejectedClosedProfiles.Count)
+
+        Debug.WriteLine(
+    "    Closed Profiles=" &
+    profiles.Where(Function(p) p.IsClosed).Count())
+
+        Debug.WriteLine(
+    "    Open Profiles=" &
+    profiles.Where(Function(p) Not p.IsClosed).Count())
+
+        Debug.WriteLine(
+        "    Total Profiles=" & profiles.Count)
 
         Return profiles
 
     End Function
+
 
     Private Function LinesShareEndpoint(
     line1 As GeoLine,
@@ -2011,8 +1824,6 @@ Public Module PartGeometryBuilder
         Return False
 
     End Function
-
-
     Private Sub ApplyGeoFilterTolerance(
     geometry As List(Of GeoEntity),
     filterTolerance As Double)
@@ -2023,28 +1834,35 @@ Public Module PartGeometryBuilder
 
         For i As Integer = geometry.Count - 1 To 0 Step -1
 
-            If Not TypeOf geometry(i) Is GeoLine Then
-                Continue For
-            End If
+            Dim length As Double
 
-            Dim line As GeoLine =
+            If TypeOf geometry(i) Is GeoLine Then
+
+                Dim line As GeoLine =
                 DirectCast(geometry(i), GeoLine)
 
-            Dim dx As Double =
+                Dim dx As Double =
                 line.EndPoint.X - line.StartPoint.X
 
-            Dim dy As Double =
+                Dim dy As Double =
                 line.EndPoint.Y - line.StartPoint.Y
 
-            Dim length As Double =
-                Math.Sqrt(dx * dx + dy * dy)
+                length = Math.Sqrt(dx * dx + dy * dy)
 
-            If length = 0 OrElse
-    (filterTolerance > 0 AndAlso length < filterTolerance) Then
+            ElseIf TypeOf geometry(i) Is GeoArc Then
 
-                'Debug.WriteLine(
-                '    "FILTER REMOVED LINE: Length = " &
-                '    length.ToString("F6"))
+                Dim arc As GeoArc =
+                DirectCast(geometry(i), GeoArc)
+
+                length = arc.ArcLength
+
+            Else
+
+                Continue For
+
+            End If
+
+            If length < filterTolerance Then
 
                 geometry.RemoveAt(i)
 
@@ -2123,122 +1941,1404 @@ Public Module PartGeometryBuilder
 
     End Function
 
+    Private Function GetCleanArcArcIntersections(
+    arcA As GeoArc,
+    arcB As GeoArc) As List(Of (X As Double, Y As Double))
 
-    Private Sub ApplyGeoCleanTolerance(
+        Dim result As New List(Of (X As Double, Y As Double))
+
+        If arcA Is Nothing OrElse arcB Is Nothing Then
+            Return result
+        End If
+
+        If arcA.Center Is Nothing OrElse
+       arcB.Center Is Nothing Then
+
+            Return result
+
+        End If
+
+        Dim rA As Double = arcA.Radius
+        Dim rB As Double = arcB.Radius
+
+        If rA <= 0.0 OrElse rB <= 0.0 OrElse
+       Double.IsNaN(rA) OrElse Double.IsNaN(rB) OrElse
+       Double.IsInfinity(rA) OrElse Double.IsInfinity(rB) Then
+
+            Return result
+
+        End If
+
+        Dim dx As Double =
+        arcB.Center.X - arcA.Center.X
+
+        Dim dy As Double =
+        arcB.Center.Y - arcA.Center.Y
+
+        Dim distance As Double =
+        Math.Sqrt(dx * dx + dy * dy)
+
+        Const minimumCenterDistance As Double = 0.000000000001
+
+        If Double.IsNaN(distance) OrElse
+       Double.IsInfinity(distance) Then
+
+            Return result
+
+        End If
+
+        ' Concentric circles have no discrete intersections.
+        '
+        ' Coincident supporting circles have infinitely many
+        ' intersections and therefore no unique geometric
+        ' target for a Clean Tolerance correction.
+        '
+        ' Also reject numerically near-coincident centers.
+        If distance <= minimumCenterDistance Then
+            Return result
+        End If
+
+        Dim radiusSum As Double = rA + rB
+        Dim radiusDifference As Double = Math.Abs(rA - rB)
+
+        If Double.IsNaN(radiusSum) OrElse
+       Double.IsInfinity(radiusSum) Then
+
+            Return result
+
+        End If
+
+        ' Circles are externally separated.
+        If distance > radiusSum Then
+            Return result
+        End If
+
+        ' One circle is contained inside the other.
+        If distance < radiusDifference Then
+            Return result
+        End If
+
+        ' Unit vector between circle centers.
+        Dim ux As Double = dx / distance
+        Dim uy As Double = dy / distance
+
+        ' Distance from center A to the intersection chord.
+        Dim a As Double =
+        ((rA - rB) * (rA + rB) +
+         distance * distance) / (2.0 * distance)
+
+        If Double.IsNaN(a) OrElse
+       Double.IsInfinity(a) Then
+
+            Return result
+
+        End If
+
+        ' Midpoint of the intersection chord.
+        Dim baseX As Double =
+        arcA.Center.X + a * ux
+
+        Dim baseY As Double =
+        arcA.Center.Y + a * uy
+
+        ' Half-length of the intersection chord.
+        Dim hSquared As Double =
+        (rA - a) * (rA + a)
+
+        ' Do not manufacture a tangent intersection
+        ' by clamping a negative squared chord length.
+        If Double.IsNaN(hSquared) OrElse
+       Double.IsInfinity(hSquared) OrElse
+       hSquared < 0.0 Then
+
+            Return result
+
+        End If
+
+        Dim h As Double =
+        Math.Sqrt(hSquared)
+
+        ' First intersection.
+        Dim x1 As Double = baseX - uy * h
+        Dim y1 As Double = baseY + ux * h
+
+        If Double.IsNaN(x1) OrElse
+       Double.IsNaN(y1) OrElse
+       Double.IsInfinity(x1) OrElse
+       Double.IsInfinity(y1) Then
+
+            Return result
+
+        End If
+
+        result.Add((x1, y1))
+
+        ' A tangent produces only one intersection.
+        ' Preserve distinct intersections for
+        ' subsequent ambiguity resolution.
+        If h > 0.0 Then
+
+            Dim x2 As Double = baseX + uy * h
+            Dim y2 As Double = baseY - ux * h
+
+            If Double.IsNaN(x2) OrElse
+           Double.IsNaN(y2) OrElse
+           Double.IsInfinity(x2) OrElse
+           Double.IsInfinity(y2) Then
+
+                result.Clear()
+                Return result
+
+            End If
+
+            ' Avoid duplicate coordinates caused
+            ' by floating-point representation.
+            If x2 <> x1 OrElse y2 <> y1 Then
+
+                result.Add((x2, y2))
+
+            End If
+
+        End If
+
+        Return result
+
+    End Function
+
+
+    Private Function GetCleanLineArcIntersections(
+    line As GeoLine,
+    arc As GeoArc) As List(Of (X As Double, Y As Double))
+
+        Dim result As New List(Of (X As Double, Y As Double))
+
+        If line Is Nothing OrElse arc Is Nothing Then
+            Return result
+        End If
+
+        If line.StartPoint Is Nothing OrElse
+       line.EndPoint Is Nothing OrElse
+       arc.Center Is Nothing Then
+
+            Return result
+
+        End If
+
+        If arc.Radius <= 0.0 OrElse
+       Double.IsNaN(arc.Radius) OrElse
+       Double.IsInfinity(arc.Radius) Then
+
+            Return result
+
+        End If
+
+        Const minimumLength As Double = 0.000000000001
+
+        Dim dx As Double =
+        line.EndPoint.X - line.StartPoint.X
+
+        Dim dy As Double =
+        line.EndPoint.Y - line.StartPoint.Y
+
+        Dim length As Double =
+        Math.Sqrt(dx * dx + dy * dy)
+
+        If length <= minimumLength OrElse
+       Double.IsNaN(length) OrElse
+       Double.IsInfinity(length) Then
+
+            Return result
+
+        End If
+
+        ' Unit vector along the supporting line.
+        Dim ux As Double = dx / length
+        Dim uy As Double = dy / length
+
+        ' Vector from line origin to circle center.
+        Dim cx As Double =
+        arc.Center.X - line.StartPoint.X
+
+        Dim cy As Double =
+        arc.Center.Y - line.StartPoint.Y
+
+        ' Project the circle center onto the line.
+        Dim projection As Double =
+        cx * ux + cy * uy
+
+        If Double.IsNaN(projection) OrElse
+       Double.IsInfinity(projection) Then
+
+            Return result
+
+        End If
+
+        Dim closestX As Double =
+        line.StartPoint.X + projection * ux
+
+        Dim closestY As Double =
+        line.StartPoint.Y + projection * uy
+
+        ' Perpendicular distance to the supporting line.
+        Dim distance As Double =
+        Math.Abs(cx * uy - cy * ux)
+
+        If Double.IsNaN(distance) OrElse
+       Double.IsInfinity(distance) Then
+
+            Return result
+
+        End If
+
+        ' Do not manufacture an intersection when
+        ' the supporting line lies outside the circle.
+        If distance > arc.Radius Then
+            Return result
+        End If
+
+        ' Distance from the projection to either
+        ' theoretical intersection.
+        Dim offsetSquared As Double =
+        (arc.Radius - distance) *
+        (arc.Radius + distance)
+
+        If Double.IsNaN(offsetSquared) OrElse
+       Double.IsInfinity(offsetSquared) OrElse
+       offsetSquared < 0.0 Then
+
+            Return result
+
+        End If
+
+        Dim offset As Double =
+        Math.Sqrt(offsetSquared)
+
+        ' First intersection.
+        Dim x1 As Double = closestX + offset * ux
+        Dim y1 As Double = closestY + offset * uy
+
+        If Double.IsNaN(x1) OrElse
+       Double.IsNaN(y1) OrElse
+       Double.IsInfinity(x1) OrElse
+       Double.IsInfinity(y1) Then
+
+            Return result
+
+        End If
+
+        result.Add((x1, y1))
+
+        ' A tangent produces only one intersection.
+        ' Preserve distinct intersections for
+        ' subsequent ambiguity resolution.
+        If offset > 0.0 Then
+
+            Dim x2 As Double = closestX - offset * ux
+            Dim y2 As Double = closestY - offset * uy
+
+            If Double.IsNaN(x2) OrElse
+           Double.IsNaN(y2) OrElse
+           Double.IsInfinity(x2) OrElse
+           Double.IsInfinity(y2) Then
+
+                result.Clear()
+                Return result
+
+            End If
+
+            ' Avoid duplicate coordinates caused
+            ' by floating-point representation.
+            If x2 <> x1 OrElse y2 <> y1 Then
+
+                result.Add((x2, y2))
+
+            End If
+
+        End If
+
+        Return result
+
+    End Function
+
+
+    Private Function CanMoveCleanArcEndpoint(
+    arc As GeoArc,
+    endpoint As GeoPoint,
+    targetX As Double,
+    targetY As Double,
+    cleanTol As Double,
+    ByRef targetAngle As Double) As Boolean
+
+        targetAngle = 0.0
+
+        If arc Is Nothing OrElse endpoint Is Nothing Then
+            Return False
+        End If
+
+        If arc.Center Is Nothing OrElse
+       arc.StartPoint Is Nothing OrElse
+       arc.EndPoint Is Nothing Then
+
+            Return False
+
+        End If
+
+        If cleanTol <= 0.0 OrElse
+       Double.IsNaN(cleanTol) OrElse
+       Double.IsInfinity(cleanTol) Then
+
+            Return False
+
+        End If
+
+        If arc.Radius <= 0.0 OrElse
+       Double.IsNaN(arc.Radius) OrElse
+       Double.IsInfinity(arc.Radius) Then
+
+            Return False
+
+        End If
+
+        If Double.IsNaN(targetX) OrElse
+       Double.IsNaN(targetY) OrElse
+       Double.IsInfinity(targetX) OrElse
+       Double.IsInfinity(targetY) Then
+
+            Return False
+
+        End If
+
+        Const radialTolerance As Double = 0.000000001
+
+        Dim isStart As Boolean =
+        Object.ReferenceEquals(endpoint, arc.StartPoint)
+
+        Dim isEnd As Boolean =
+        Object.ReferenceEquals(endpoint, arc.EndPoint)
+
+        ' The endpoint must belong to exactly one
+        ' end of the arc.
+        If isStart = isEnd Then
+            Return False
+        End If
+
+        '---------------------------------------
+        ' Check actual endpoint movement.
+        '---------------------------------------
+        Dim moveX As Double = targetX - endpoint.X
+        Dim moveY As Double = targetY - endpoint.Y
+
+        Dim moveDistance As Double =
+        Math.Sqrt(moveX * moveX + moveY * moveY)
+
+        If Double.IsNaN(moveDistance) OrElse
+       Double.IsInfinity(moveDistance) OrElse
+       moveDistance > cleanTol Then
+
+            Return False
+
+        End If
+
+        '---------------------------------------
+        ' Verify that the target lies on the
+        ' original supporting circle.
+        '---------------------------------------
+        Dim dx As Double = targetX - arc.Center.X
+        Dim dy As Double = targetY - arc.Center.Y
+
+        Dim targetRadius As Double =
+        Math.Sqrt(dx * dx + dy * dy)
+
+        If Double.IsNaN(targetRadius) OrElse
+       Double.IsInfinity(targetRadius) OrElse
+       targetRadius <= 0.0 Then
+
+            Return False
+
+        End If
+
+        If Math.Abs(targetRadius - arc.Radius) >
+       radialTolerance Then
+
+            Return False
+
+        End If
+
+        '---------------------------------------
+        ' Validate the original sweep.
+        '---------------------------------------
+        Dim originalSweep As Double = arc.SweepAngle
+
+        If Double.IsNaN(originalSweep) OrElse
+       Double.IsInfinity(originalSweep) OrElse
+       originalSweep <= 0.0 OrElse
+       originalSweep >= 360.0 Then
+
+            Return False
+
+        End If
+
+        Dim originalAngle As Double =
+        If(isStart, arc.StartAngle, arc.EndAngle)
+
+        Dim candidateAngle As Double =
+        Math.Atan2(dy, dx) * 180.0 / Math.PI
+
+        Dim delta As Double =
+        GetCleanAngularDelta(
+            originalAngle,
+            candidateAngle)
+
+        If Double.IsNaN(delta) OrElse
+       Double.IsInfinity(delta) Then
+
+            Return False
+
+        End If
+
+        ' Reject ambiguous half-circle movement.
+        ' There is no unique shortest angular
+        ' direction at exactly 180 degrees.
+        If Math.Abs(delta) >= 180.0 Then
+            Return False
+        End If
+
+        Dim direction As Double =
+        If(arc.IsClockwise, -1.0, 1.0)
+
+        Dim proposedSweep As Double
+
+        If isStart Then
+
+            proposedSweep =
+            originalSweep - direction * delta
+
+        Else
+
+            proposedSweep =
+            originalSweep + direction * delta
+
+        End If
+
+        '---------------------------------------
+        ' Reject collapsed, reversed or
+        ' complete-circle results.
+        '---------------------------------------
+        If Double.IsNaN(proposedSweep) OrElse
+       Double.IsInfinity(proposedSweep) OrElse
+       proposedSweep <= 0.0 OrElse
+       proposedSweep >= 360.0 Then
+
+            Return False
+
+        End If
+
+        Dim proposedAngle As Double =
+        originalAngle + delta
+
+        If Double.IsNaN(proposedAngle) OrElse
+       Double.IsInfinity(proposedAngle) Then
+
+            Return False
+
+        End If
+
+        targetAngle = proposedAngle
+
+        Return True
+
+    End Function
+
+    Private Function GetCleanAngularDelta(
+    originalAngle As Double,
+    targetAngle As Double) As Double
+
+        Dim delta As Double =
+        (targetAngle - originalAngle) Mod 360.0
+
+        If delta > 180.0 Then
+
+            delta -= 360.0
+
+        ElseIf delta < -180.0 Then
+
+            delta += 360.0
+
+        End If
+
+        Return delta
+
+    End Function
+
+    Private Function CollectCleanArcArcCandidates(
     geometry As List(Of GeoEntity),
-    cleanTol As Double)
+    protectedPoints As HashSet(Of GeoPoint),
+    cleanTol As Double) As List(Of (
+        ArcA As GeoArc,
+        PointA As GeoPoint,
+        ArcB As GeoArc,
+        PointB As GeoPoint,
+        TargetX As Double,
+        TargetY As Double,
+        TargetAngleA As Double,
+        TargetAngleB As Double))
 
-        '    Debug.WriteLine("========== ENTERING GEO CLEAN ==========")
+        Dim candidates As New List(Of (
+        ArcA As GeoArc,
+        PointA As GeoPoint,
+        ArcB As GeoArc,
+        PointB As GeoPoint,
+        TargetX As Double,
+        TargetY As Double,
+        TargetAngleA As Double,
+        TargetAngleB As Double))
 
-        '    Debug.WriteLine(
-        '"Geometry Count = " &
-        'If(geometry Is Nothing, -1, geometry.Count))
+        Dim arcs As List(Of GeoArc) =
+        geometry.OfType(Of GeoArc)().ToList()
 
-        '    Debug.WriteLine(
-        '"Clean Tolerance = " & cleanTol)
+        For i As Integer = 0 To arcs.Count - 2
 
+            Dim arcA As GeoArc = arcs(i)
 
-        If geometry Is Nothing OrElse
-           geometry.Count < 2 OrElse
-           cleanTol <= 0 Then Return
+            Dim pointsA As GeoPoint() =
+            {arcA.StartPoint, arcA.EndPoint}
 
-        Dim lines As List(Of GeoLine) =
-            geometry.OfType(Of GeoLine)().ToList()
+            For j As Integer = i + 1 To arcs.Count - 1
 
-        Dim usedPoints As New HashSet(Of GeoPoint)()
+                Dim arcB As GeoArc = arcs(j)
 
-        For i As Integer = 0 To lines.Count - 2
-
-            Dim line1 As GeoLine = lines(i)
-
-            For j As Integer = i + 1 To lines.Count - 1
-
-                Dim line2 As GeoLine = lines(j)
-
-                '            Debug.WriteLine(
-                '"CLEAN ASSOCIATION CHECK: " &
-                'SameGeoAssociation(line1, line2).ToString())
-
-
-                If Not SameGeoAssociation(line1, line2) Then
+                If Object.ReferenceEquals(arcA, arcB) Then
                     Continue For
                 End If
 
-                Dim points1 As GeoPoint() = {
-                    line1.StartPoint, line1.EndPoint
-                }
+                If Not SameGeoAssociation(arcA, arcB) Then
+                    Continue For
+                End If
 
-                Dim points2 As GeoPoint() = {
-                    line2.StartPoint, line2.EndPoint
-                }
+                Dim intersections As List(Of (
+                X As Double,
+                Y As Double)) =
+                GetCleanArcArcIntersections(arcA, arcB)
 
-                For Each p1 As GeoPoint In points1
-                    For Each p2 As GeoPoint In points2
+                If intersections.Count = 0 Then
+                    Continue For
+                End If
 
-                        '                    Debug.WriteLine(
-                        '"CLEAN POINT CHECK: " &
-                        '"P1 Nothing=" & (p1 Is Nothing).ToString() &
-                        '" | P2 Nothing=" & (p2 Is Nothing).ToString() &
-                        '" | Same Reference=" & Object.ReferenceEquals(p1, p2).ToString() &
-                        '" | P1 Used=" & usedPoints.Contains(p1).ToString() &
-                        '" | P2 Used=" & usedPoints.Contains(p2).ToString())
+                Dim pointsB As GeoPoint() =
+                {arcB.StartPoint, arcB.EndPoint}
 
-                        If p1 Is Nothing OrElse p2 Is Nothing Then
-                            Continue For
-                        End If
+                For Each pointA As GeoPoint In pointsA
 
-                        If Object.ReferenceEquals(p1, p2) Then
-                            Continue For
-                        End If
+                    If pointA Is Nothing Then Continue For
+                    If protectedPoints.Contains(pointA) Then Continue For
 
-                        If usedPoints.Contains(p1) OrElse
-                           usedPoints.Contains(p2) Then
-                            Continue For
-                        End If
+                    For Each pointB As GeoPoint In pointsB
 
-                        Dim dx As Double = p1.X - p2.X
-                        Dim dy As Double = p1.Y - p2.Y
+                        If pointB Is Nothing Then Continue For
+                        If protectedPoints.Contains(pointB) Then Continue For
 
-                        Dim distance As Double =
-                            Math.Sqrt(dx * dx + dy * dy)
+                        For Each target In intersections
 
-                        '                    Debug.WriteLine(
-                        '"CLEAN DISTANCE: " &
-                        'distance.ToString("F6") &
-                        '" | Tolerance: " &
-                        'cleanTol.ToString("F6"))
+                            Dim targetAngleA As Double
+                            Dim targetAngleB As Double
 
-                        If distance >= cleanTol Then
-                            Continue For
-                        End If
+                            If Not CanMoveCleanArcEndpoint(
+                            arcA,
+                            pointA,
+                            target.X,
+                            target.Y,
+                            cleanTol,
+                            targetAngleA) Then
 
-                        Dim midX As Double = (p1.X + p2.X) / 2.0
-                        Dim midY As Double = (p1.Y + p2.Y) / 2.0
+                                Continue For
 
-                        p1.X = midX
-                        p1.Y = midY
+                            End If
 
-                        p2.X = midX
-                        p2.Y = midY
+                            If Not CanMoveCleanArcEndpoint(
+                            arcB,
+                            pointB,
+                            target.X,
+                            target.Y,
+                            cleanTol,
+                            targetAngleB) Then
 
-                        usedPoints.Add(p1)
-                        usedPoints.Add(p2)
+                                Continue For
 
-                        'Debug.WriteLine(
-                        '    "CLEAN Line-Line: " &
-                        '    distance.ToString("F6") &
-                        '    " → Midpoint (" &
-                        '    midX.ToString("F6") & ", " &
-                        '    midY.ToString("F6") & ")")
+                            End If
+
+                            candidates.Add((
+                            arcA,
+                            pointA,
+                            arcB,
+                            pointB,
+                            target.X,
+                            target.Y,
+                            targetAngleA,
+                            targetAngleB))
+
+                        Next
 
                     Next
+
                 Next
 
             Next
 
         Next
 
+        Return candidates
+
+    End Function
+
+
+    Private Function CollectCleanLineArcCandidates(
+    geometry As List(Of GeoEntity),
+    protectedPoints As HashSet(Of GeoPoint),
+    cleanTol As Double) As List(Of (
+        Line As GeoLine,
+        LinePoint As GeoPoint,
+        Arc As GeoArc,
+        ArcPoint As GeoPoint,
+        TargetX As Double,
+        TargetY As Double,
+        TargetAngle As Double))
+
+        Dim candidates As New List(Of (
+        Line As GeoLine,
+        LinePoint As GeoPoint,
+        Arc As GeoArc,
+        ArcPoint As GeoPoint,
+        TargetX As Double,
+        TargetY As Double,
+        TargetAngle As Double))
+
+        Dim lines As List(Of GeoLine) =
+        geometry.OfType(Of GeoLine)().ToList()
+
+        Dim arcs As List(Of GeoArc) =
+        geometry.OfType(Of GeoArc)().ToList()
+
+        For Each line As GeoLine In lines
+
+            Dim linePoints As GeoPoint() =
+            {line.StartPoint, line.EndPoint}
+
+            For Each arc As GeoArc In arcs
+
+                If Not SameGeoAssociation(line, arc) Then
+                    Continue For
+                End If
+
+                Dim intersections As List(Of (
+                X As Double,
+                Y As Double)) =
+                GetCleanLineArcIntersections(line, arc)
+
+                If intersections.Count = 0 Then
+                    Continue For
+                End If
+
+                Dim arcPoints As GeoPoint() =
+                {arc.StartPoint, arc.EndPoint}
+
+                For Each linePoint As GeoPoint In linePoints
+
+                    If linePoint Is Nothing Then Continue For
+                    If protectedPoints.Contains(linePoint) Then Continue For
+
+                    For Each arcPoint As GeoPoint In arcPoints
+
+                        If arcPoint Is Nothing Then Continue For
+                        If protectedPoints.Contains(arcPoint) Then Continue For
+
+                        For Each target In intersections
+
+                            If Not CanMoveCleanLineEndpoint(
+                            line,
+                            linePoint,
+                            target.X,
+                            target.Y,
+                            cleanTol) Then
+
+                                Continue For
+
+                            End If
+
+                            Dim targetAngle As Double
+
+                            If Not CanMoveCleanArcEndpoint(
+                            arc,
+                            arcPoint,
+                            target.X,
+                            target.Y,
+                            cleanTol,
+                            targetAngle) Then
+
+                                Continue For
+
+                            End If
+
+                            candidates.Add((
+                            line,
+                            linePoint,
+                            arc,
+                            arcPoint,
+                            target.X,
+                            target.Y,
+                            targetAngle))
+
+                        Next
+
+                    Next
+
+                Next
+
+            Next
+
+        Next
+
+        Return candidates
+
+    End Function
+
+    Private Function CollectCleanLineCandidates(
+    geometry As List(Of GeoEntity),
+    protectedPoints As HashSet(Of GeoPoint),
+    cleanTol As Double) As List(Of (
+        LineA As GeoLine,
+        PointA As GeoPoint,
+        LineB As GeoLine,
+        PointB As GeoPoint,
+        TargetX As Double,
+        TargetY As Double))
+
+        Dim candidates As New List(Of (
+        LineA As GeoLine,
+        PointA As GeoPoint,
+        LineB As GeoLine,
+        PointB As GeoPoint,
+        TargetX As Double,
+        TargetY As Double))
+
+        Dim lines As List(Of GeoLine) =
+        geometry.OfType(Of GeoLine)().ToList()
+
+        For i As Integer = 0 To lines.Count - 2
+
+            Dim lineA As GeoLine = lines(i)
+
+            Dim pointsA As GeoPoint() =
+            {lineA.StartPoint, lineA.EndPoint}
+
+            For j As Integer = i + 1 To lines.Count - 1
+
+                Dim lineB As GeoLine = lines(j)
+
+                If Not SameGeoAssociation(lineA, lineB) Then
+                    Continue For
+                End If
+
+                Dim pointsB As GeoPoint() =
+                {lineB.StartPoint, lineB.EndPoint}
+
+                For Each pointA As GeoPoint In pointsA
+
+                    If pointA Is Nothing Then Continue For
+                    If protectedPoints.Contains(pointA) Then Continue For
+
+                    For Each pointB As GeoPoint In pointsB
+
+                        If pointB Is Nothing Then Continue For
+                        If protectedPoints.Contains(pointB) Then Continue For
+
+                        Dim targetX As Double
+                        Dim targetY As Double
+
+                        If TryGetCleanLineTarget(
+                        lineA, pointA,
+                        lineB, pointB,
+                        cleanTol,
+                        targetX, targetY) Then
+
+                            candidates.Add((
+                            lineA, pointA,
+                            lineB, pointB,
+                            targetX, targetY))
+
+                        End If
+
+                    Next
+
+                Next
+
+            Next
+
+        Next
+
+        Return candidates
+
+    End Function
+
+    Private Function TryGetCleanLineTarget(
+    lineA As GeoLine,
+    pointA As GeoPoint,
+    lineB As GeoLine,
+    pointB As GeoPoint,
+    cleanTol As Double,
+    ByRef targetX As Double,
+    ByRef targetY As Double) As Boolean
+
+        targetX = 0.0
+        targetY = 0.0
+
+        If lineA Is Nothing OrElse lineB Is Nothing OrElse
+       pointA Is Nothing OrElse pointB Is Nothing Then
+
+            Return False
+
+        End If
+
+        If Object.ReferenceEquals(lineA, lineB) OrElse
+       Object.ReferenceEquals(pointA, pointB) Then
+
+            Return False
+
+        End If
+
+        If Not SameGeoAssociation(lineA, lineB) Then
+            Return False
+        End If
+
+        If cleanTol <= 0.0 OrElse
+       Double.IsNaN(cleanTol) OrElse
+       Double.IsInfinity(cleanTol) Then
+
+            Return False
+
+        End If
+
+        Dim candidateX As Double
+        Dim candidateY As Double
+
+        ' Require a unique theoretical intersection.
+        '
+        ' Parallel and collinear supporting lines
+        ' do not provide a unique correction target.
+        If Not TryGetCleanLineIntersection(
+        lineA,
+        lineB,
+        candidateX,
+        candidateY) Then
+
+            Return False
+
+        End If
+
+        ' Validate each endpoint independently.
+        ' Clean Tolerance limits endpoint movement,
+        ' not the original endpoint separation.
+        If Not CanMoveCleanLineEndpoint(
+        lineA,
+        pointA,
+        candidateX,
+        candidateY,
+        cleanTol) Then
+
+            Return False
+
+        End If
+
+        If Not CanMoveCleanLineEndpoint(
+        lineB,
+        pointB,
+        candidateX,
+        candidateY,
+        cleanTol) Then
+
+            Return False
+
+        End If
+
+        targetX = candidateX
+        targetY = candidateY
+
+        Return True
+
+    End Function
+    Private Function CanMoveCleanLineEndpoint(
+    line As GeoLine,
+    endpoint As GeoPoint,
+    targetX As Double,
+    targetY As Double,
+    cleanTol As Double) As Boolean
+
+        If line Is Nothing OrElse endpoint Is Nothing Then
+            Return False
+        End If
+
+        If line.StartPoint Is Nothing OrElse
+       line.EndPoint Is Nothing Then
+
+            Return False
+
+        End If
+
+        If cleanTol <= 0.0 OrElse
+       Double.IsNaN(cleanTol) OrElse
+       Double.IsInfinity(cleanTol) Then
+
+            Return False
+
+        End If
+
+        If Double.IsNaN(targetX) OrElse
+       Double.IsNaN(targetY) OrElse
+       Double.IsInfinity(targetX) OrElse
+       Double.IsInfinity(targetY) Then
+
+            Return False
+
+        End If
+
+        Const minimumLength As Double = 0.000000000001
+        Const angularTolerance As Double = 0.000000000001
+
+        Dim isStart As Boolean =
+        Object.ReferenceEquals(endpoint, line.StartPoint)
+
+        Dim isEnd As Boolean =
+        Object.ReferenceEquals(endpoint, line.EndPoint)
+
+        ' The endpoint must belong to exactly one
+        ' end of the line.
+        If isStart = isEnd Then
+            Return False
+        End If
+
+        Dim oppositePoint As GeoPoint =
+        If(isStart, line.EndPoint, line.StartPoint)
+
+        '---------------------------------------
+        ' Check actual endpoint movement.
+        '---------------------------------------
+        Dim moveX As Double = targetX - endpoint.X
+        Dim moveY As Double = targetY - endpoint.Y
+
+        Dim moveDistance As Double =
+        Math.Sqrt(moveX * moveX + moveY * moveY)
+
+        If Double.IsNaN(moveDistance) OrElse
+       Double.IsInfinity(moveDistance) OrElse
+       moveDistance > cleanTol Then
+
+            Return False
+
+        End If
+
+        '---------------------------------------
+        ' Original direction from the stationary
+        ' endpoint.
+        '---------------------------------------
+        Dim oldX As Double = endpoint.X - oppositePoint.X
+        Dim oldY As Double = endpoint.Y - oppositePoint.Y
+
+        Dim oldLength As Double =
+        Math.Sqrt(oldX * oldX + oldY * oldY)
+
+        '---------------------------------------
+        ' Proposed direction.
+        '---------------------------------------
+        Dim newX As Double = targetX - oppositePoint.X
+        Dim newY As Double = targetY - oppositePoint.Y
+
+        Dim newLength As Double =
+        Math.Sqrt(newX * newX + newY * newY)
+
+        ' Reject invalid or collapsed geometry.
+        If Double.IsNaN(oldLength) OrElse
+       Double.IsNaN(newLength) OrElse
+       Double.IsInfinity(oldLength) OrElse
+       Double.IsInfinity(newLength) OrElse
+       oldLength <= minimumLength OrElse
+       newLength <= minimumLength Then
+
+            Return False
+
+        End If
+
+        ' Normalize both direction vectors.
+        oldX /= oldLength
+        oldY /= oldLength
+
+        newX /= newLength
+        newY /= newLength
+
+        '---------------------------------------
+        ' Reject reversed direction.
+        '---------------------------------------
+        Dim dot As Double =
+        oldX * newX + oldY * newY
+
+        If Double.IsNaN(dot) OrElse
+       Double.IsInfinity(dot) OrElse
+       dot <= 0.0 Then
+
+            Return False
+
+        End If
+
+        '---------------------------------------
+        ' Reject changes to the original angle.
+        '---------------------------------------
+        Dim cross As Double =
+        oldX * newY - oldY * newX
+
+        If Double.IsNaN(cross) OrElse
+       Double.IsInfinity(cross) OrElse
+       Math.Abs(cross) > angularTolerance Then
+
+            Return False
+
+        End If
+
+        Return True
+
+    End Function
+
+    Private Function TryGetCleanLineIntersection(
+    lineA As GeoLine,
+    lineB As GeoLine,
+    ByRef intersectionX As Double,
+    ByRef intersectionY As Double) As Boolean
+
+        intersectionX = 0.0
+        intersectionY = 0.0
+
+        If lineA Is Nothing OrElse lineB Is Nothing Then
+            Return False
+        End If
+
+        If lineA.StartPoint Is Nothing OrElse
+       lineA.EndPoint Is Nothing OrElse
+       lineB.StartPoint Is Nothing OrElse
+       lineB.EndPoint Is Nothing Then
+
+            Return False
+
+        End If
+
+        Const minimumLength As Double = 0.000000000001
+        Const parallelTolerance As Double = 0.000000000001
+
+        Dim ax As Double =
+        lineA.EndPoint.X - lineA.StartPoint.X
+
+        Dim ay As Double =
+        lineA.EndPoint.Y - lineA.StartPoint.Y
+
+        Dim bx As Double =
+        lineB.EndPoint.X - lineB.StartPoint.X
+
+        Dim by As Double =
+        lineB.EndPoint.Y - lineB.StartPoint.Y
+
+        Dim lengthA As Double =
+        Math.Sqrt(ax * ax + ay * ay)
+
+        Dim lengthB As Double =
+        Math.Sqrt(bx * bx + by * by)
+
+        ' Reject invalid or degenerate lines.
+        If Double.IsNaN(lengthA) OrElse
+       Double.IsNaN(lengthB) OrElse
+       Double.IsInfinity(lengthA) OrElse
+       Double.IsInfinity(lengthB) OrElse
+       lengthA <= minimumLength OrElse
+       lengthB <= minimumLength Then
+
+            Return False
+
+        End If
+
+        ' Normalize the supporting line directions.
+        ax /= lengthA
+        ay /= lengthA
+
+        bx /= lengthB
+        by /= lengthB
+
+        Dim denominator As Double =
+        ax * by - ay * bx
+
+        ' Reject invalid, parallel or nearly
+        ' parallel supporting lines.
+        If Double.IsNaN(denominator) OrElse
+       Double.IsInfinity(denominator) OrElse
+       Math.Abs(denominator) <= parallelTolerance Then
+
+            Return False
+
+        End If
+
+        Dim dx As Double =
+        lineB.StartPoint.X - lineA.StartPoint.X
+
+        Dim dy As Double =
+        lineB.StartPoint.Y - lineA.StartPoint.Y
+
+        Dim distanceA As Double =
+        (dx * by - dy * bx) / denominator
+
+        If Double.IsNaN(distanceA) OrElse
+       Double.IsInfinity(distanceA) Then
+
+            Return False
+
+        End If
+
+        Dim candidateX As Double =
+        lineA.StartPoint.X + distanceA * ax
+
+        Dim candidateY As Double =
+        lineA.StartPoint.Y + distanceA * ay
+
+        ' Reject invalid intersection coordinates.
+        If Double.IsNaN(candidateX) OrElse
+       Double.IsNaN(candidateY) OrElse
+       Double.IsInfinity(candidateX) OrElse
+       Double.IsInfinity(candidateY) Then
+
+            Return False
+
+        End If
+
+        intersectionX = candidateX
+        intersectionY = candidateY
+
+        Return True
+
+    End Function
+
+    Private Function GetProtectedCleanPoints(
+    geometry As List(Of GeoEntity)) As HashSet(Of GeoPoint)
+
+        Dim protectedPoints As New HashSet(Of GeoPoint)
+        Dim encounteredPoints As New HashSet(Of GeoPoint)
+
+        For Each entity As GeoEntity In geometry
+
+            Dim endpoints As GeoPoint() = Nothing
+
+            If TypeOf entity Is GeoLine Then
+
+                Dim line As GeoLine = DirectCast(entity, GeoLine)
+
+                endpoints = {line.StartPoint, line.EndPoint}
+
+            ElseIf TypeOf entity Is GeoArc Then
+
+                Dim arc As GeoArc = DirectCast(entity, GeoArc)
+
+                If arc.Center IsNot Nothing Then
+                    protectedPoints.Add(arc.Center)
+                End If
+
+                endpoints = {arc.StartPoint, arc.EndPoint}
+
+            ElseIf TypeOf entity Is GeoCircle Then
+
+                Dim circle As GeoCircle = DirectCast(entity, GeoCircle)
+
+                If circle.Center IsNot Nothing Then
+                    protectedPoints.Add(circle.Center)
+                End If
+
+            ElseIf TypeOf entity Is GeoPoint Then
+
+                protectedPoints.Add(DirectCast(entity, GeoPoint))
+
+            End If
+
+            If endpoints Is Nothing Then Continue For
+
+            For Each point As GeoPoint In endpoints
+
+                If point Is Nothing Then Continue For
+
+                If Not encounteredPoints.Add(point) Then
+                    protectedPoints.Add(point)
+                End If
+
+            Next
+
+        Next
+
+        Const connectionTolerance As Double = 0.000001
+
+        Dim endpointList As List(Of GeoPoint) =
+    encounteredPoints.ToList()
+
+        Dim toleranceSquared As Double =
+    connectionTolerance * connectionTolerance
+
+        For i As Integer = 0 To endpointList.Count - 2
+
+            Dim p1 As GeoPoint = endpointList(i)
+
+            For j As Integer = i + 1 To endpointList.Count - 1
+
+                Dim p2 As GeoPoint = endpointList(j)
+
+                Dim dx As Double = p1.X - p2.X
+                Dim dy As Double = p1.Y - p2.Y
+
+                If (dx * dx + dy * dy) <= toleranceSquared Then
+
+                    protectedPoints.Add(p1)
+                    protectedPoints.Add(p2)
+
+                End If
+
+            Next
+
+        Next
+
+        Return protectedPoints
+
+    End Function
+
+
+
+    Private Sub ApplyGeoCleanTolerance(
+    geometry As List(Of GeoEntity),
+    cleanTol As Double)
+
+        '---------------------------------------
+        ' Validate input.
+        '---------------------------------------
+        If geometry Is Nothing OrElse
+       geometry.Count < 2 Then
+
+            Return
+
+        End If
+
+        If cleanTol <= 0.0 OrElse
+       Double.IsNaN(cleanTol) OrElse
+       Double.IsInfinity(cleanTol) Then
+
+            Return
+
+        End If
+
+        '---------------------------------------
+        ' Identify protected points using the
+        ' original, unmodified geometry.
+        '---------------------------------------
+        Dim protectedPoints As HashSet(Of GeoPoint) =
+        GetProtectedCleanPoints(geometry)
+
+        '---------------------------------------
+        ' Collect and resolve all theoretical
+        ' intersection candidates.
+        '
+        ' Line-to-Line
+        ' Line-to-Arc
+        ' Arc-to-Arc
+        '
+        ' No geometry modification.
+        '---------------------------------------
+        Dim resolvedCandidates =
+        ResolveCleanCandidates(
+            geometry,
+            protectedPoints,
+            cleanTol)
+
+        If resolvedCandidates.Count = 0 Then
+            Return
+        End If
+
+        '---------------------------------------
+        ' Validate the combined effect of all
+        ' proposed endpoint corrections.
+        '---------------------------------------
+        Dim validatedCandidates =
+        ValidateResolvedCleanCandidates(
+            resolvedCandidates)
+
+        If validatedCandidates.Count = 0 Then
+            Return
+        End If
+
+        '=======================================
+        ' GEOMETRY MODIFICATION BEGINS HERE
+        '=======================================
+        For Each candidate In validatedCandidates
+
+            '-----------------------------------
+            ' Apply endpoint coordinates.
+            '-----------------------------------
+            candidate.PointA.X = candidate.TargetX
+            candidate.PointA.Y = candidate.TargetY
+
+            candidate.PointB.X = candidate.TargetX
+            candidate.PointB.Y = candidate.TargetY
+
+            '-----------------------------------
+            ' Update arc A angle when applicable.
+            '-----------------------------------
+            If TypeOf candidate.EntityA Is GeoArc AndAlso
+           candidate.TargetAngleA.HasValue Then
+
+                Dim arc As GeoArc =
+                DirectCast(candidate.EntityA, GeoArc)
+
+                If Object.ReferenceEquals(
+                candidate.PointA, arc.StartPoint) Then
+
+                    arc.StartAngle =
+                    candidate.TargetAngleA.Value
+
+                ElseIf Object.ReferenceEquals(
+                candidate.PointA, arc.EndPoint) Then
+
+                    arc.EndAngle =
+                    candidate.TargetAngleA.Value
+
+                End If
+
+            End If
+
+            '-----------------------------------
+            ' Update arc B angle when applicable.
+            '-----------------------------------
+            If TypeOf candidate.EntityB Is GeoArc AndAlso
+           candidate.TargetAngleB.HasValue Then
+
+                Dim arc As GeoArc =
+                DirectCast(candidate.EntityB, GeoArc)
+
+                If Object.ReferenceEquals(
+                candidate.PointB, arc.StartPoint) Then
+
+                    arc.StartAngle =
+                    candidate.TargetAngleB.Value
+
+                ElseIf Object.ReferenceEquals(
+                candidate.PointB, arc.EndPoint) Then
+
+                    arc.EndAngle =
+                    candidate.TargetAngleB.Value
+
+                End If
+
+            End If
+
+        Next
+
     End Sub
+
+
     Public Function ConvertGeoProfileToPath(
     profile As GeoProfile,
     Optional requireClosed As Boolean = True) As ToolShapes.IPath2D
@@ -9700,7 +10800,4450 @@ Public Module PartGeometryBuilder
 
     End Function
 
+    Private Function ResolveCleanCandidates(
+    geometry As List(Of GeoEntity),
+    protectedPoints As HashSet(Of GeoPoint),
+    cleanTol As Double) As List(Of (
+        EntityA As GeoEntity,
+        PointA As GeoPoint,
+        EntityB As GeoEntity,
+        PointB As GeoPoint,
+        TargetX As Double,
+        TargetY As Double,
+        TargetAngleA As Nullable(Of Double),
+        TargetAngleB As Nullable(Of Double)))
+
+        Dim candidates As New List(Of (
+            EntityA As GeoEntity,
+            PointA As GeoPoint,
+            EntityB As GeoEntity,
+            PointB As GeoPoint,
+            TargetX As Double,
+            TargetY As Double,
+            TargetAngleA As Nullable(Of Double),
+            TargetAngleB As Nullable(Of Double)))
+
+        '---------------------------------------
+        ' Collect line-to-line candidates.
+        '---------------------------------------
+        For Each candidate In CollectCleanLineCandidates(
+            geometry,
+            protectedPoints,
+            cleanTol)
+
+            candidates.Add((
+                candidate.LineA,
+                candidate.PointA,
+                candidate.LineB,
+                candidate.PointB,
+                candidate.TargetX,
+                candidate.TargetY,
+                Nothing,
+                Nothing))
+
+        Next
+
+        '---------------------------------------
+        ' Collect line-to-arc candidates.
+        '---------------------------------------
+        For Each candidate In CollectCleanLineArcCandidates(
+            geometry,
+            protectedPoints,
+            cleanTol)
+
+            candidates.Add((
+                candidate.Line,
+                candidate.LinePoint,
+                candidate.Arc,
+                candidate.ArcPoint,
+                candidate.TargetX,
+                candidate.TargetY,
+                Nothing,
+                candidate.TargetAngle))
+
+        Next
+
+        '---------------------------------------
+        ' Collect arc-to-arc candidates.
+        '---------------------------------------
+        For Each candidate In CollectCleanArcArcCandidates(
+            geometry,
+            protectedPoints,
+            cleanTol)
+
+            candidates.Add((
+                candidate.ArcA,
+                candidate.PointA,
+                candidate.ArcB,
+                candidate.PointB,
+                candidate.TargetX,
+                candidate.TargetY,
+                candidate.TargetAngleA,
+                candidate.TargetAngleB))
+
+        Next
+
+        '---------------------------------------
+        ' Count endpoint participation across
+        ' ALL candidate combinations.
+        '---------------------------------------
+        Dim endpointCounts As New Dictionary(Of GeoPoint, Integer)
+
+        For Each candidate In candidates
+
+            If Not endpointCounts.ContainsKey(candidate.PointA) Then
+                endpointCounts.Add(candidate.PointA, 0)
+            End If
+
+            endpointCounts(candidate.PointA) += 1
+
+            If Not endpointCounts.ContainsKey(candidate.PointB) Then
+                endpointCounts.Add(candidate.PointB, 0)
+            End If
+
+            endpointCounts(candidate.PointB) += 1
+
+        Next
+
+        '---------------------------------------
+        ' Retain only unambiguous candidates.
+        '
+        ' Both endpoints must participate in
+        ' exactly one original candidate.
+        '
+        ' Do not recalculate participation
+        ' counts after rejecting candidates.
+        '---------------------------------------
+        Return candidates.Where(
+            Function(candidate)
+                Return endpointCounts(candidate.PointA) = 1 AndAlso
+                       endpointCounts(candidate.PointB) = 1
+            End Function).ToList()
+
+    End Function
+
+    Private Function CanApplyCleanLineEndpoints(
+    line As GeoLine,
+    startX As Double,
+    startY As Double,
+    endX As Double,
+    endY As Double) As Boolean
+
+        If line Is Nothing Then
+            Return False
+        End If
+
+        If line.StartPoint Is Nothing OrElse
+           line.EndPoint Is Nothing Then
+
+            Return False
+
+        End If
+
+        ' Original line direction.
+        Dim oldX As Double =
+            line.EndPoint.X - line.StartPoint.X
+
+        Dim oldY As Double =
+            line.EndPoint.Y - line.StartPoint.Y
+
+        ' Proposed line direction.
+        Dim newX As Double = endX - startX
+        Dim newY As Double = endY - startY
+
+        Dim oldLength As Double =
+            Math.Sqrt(oldX * oldX + oldY * oldY)
+
+        Dim newLength As Double =
+            Math.Sqrt(newX * newX + newY * newY)
+
+        Const minimumLength As Double = 0.000000000001
+        Const angularTolerance As Double = 0.000000000001
+
+        ' Reject invalid or collapsed geometry.
+        If Double.IsNaN(oldLength) OrElse
+           Double.IsNaN(newLength) OrElse
+           Double.IsInfinity(oldLength) OrElse
+           Double.IsInfinity(newLength) OrElse
+           oldLength <= minimumLength OrElse
+           newLength <= minimumLength Then
+
+            Return False
+
+        End If
+
+        ' Normalize both direction vectors.
+        oldX /= oldLength
+        oldY /= oldLength
+
+        newX /= newLength
+        newY /= newLength
+
+        ' Reject reversed direction.
+        Dim dot As Double =
+            oldX * newX + oldY * newY
+
+        If dot <= 0.0 Then
+            Return False
+        End If
+
+        ' Reject changes to the original line angle.
+        Dim cross As Double =
+            oldX * newY - oldY * newX
+
+        If Math.Abs(cross) > angularTolerance Then
+            Return False
+        End If
+
+        Return True
+
+    End Function
+
+    Private Function CanApplyCleanArcEndpoints(
+    arc As GeoArc,
+    startAngle As Double,
+    endAngle As Double) As Boolean
+
+        If arc Is Nothing Then
+            Return False
+        End If
+
+        If arc.Center Is Nothing OrElse
+           arc.StartPoint Is Nothing OrElse
+           arc.EndPoint Is Nothing Then
+
+            Return False
+
+        End If
+
+        If arc.Radius <= 0.0 OrElse
+           Double.IsNaN(arc.Radius) OrElse
+           Double.IsInfinity(arc.Radius) Then
+
+            Return False
+
+        End If
+
+        If Double.IsNaN(startAngle) OrElse
+           Double.IsNaN(endAngle) OrElse
+           Double.IsInfinity(startAngle) OrElse
+           Double.IsInfinity(endAngle) Then
+
+            Return False
+
+        End If
+
+        ' Validate the original arc sweep.
+        Dim originalSweep As Double = arc.SweepAngle
+
+        If Double.IsNaN(originalSweep) OrElse
+           Double.IsInfinity(originalSweep) OrElse
+           originalSweep <= 0.0 OrElse
+           originalSweep >= 360.0 Then
+
+            Return False
+
+        End If
+
+        ' Calculate the signed angular movement
+        ' of each endpoint.
+        Dim startDelta As Double =
+            GetCleanAngularDelta(
+                arc.StartAngle,
+                startAngle)
+
+        Dim endDelta As Double =
+            GetCleanAngularDelta(
+                arc.EndAngle,
+                endAngle)
+
+        Dim direction As Double =
+            If(arc.IsClockwise, -1.0, 1.0)
+
+        ' Calculate the intended combined sweep
+        ' before angular normalization.
+        Dim proposedSweep As Double =
+            originalSweep +
+            direction * (endDelta - startDelta)
+
+        ' Reject collapsed, reversed or
+        ' complete-circle results.
+        If Double.IsNaN(proposedSweep) OrElse
+           Double.IsInfinity(proposedSweep) OrElse
+           proposedSweep <= 0.0 OrElse
+           proposedSweep >= 360.0 Then
+
+            Return False
+
+        End If
+
+        ' Verify how the existing geometry system
+        ' will interpret the proposed stored angles.
+        Dim actualSweep As Double =
+            ToolShapes.Geometry2D.GetDirectedArcSweep(
+                startAngle * Math.PI / 180.0,
+                endAngle * Math.PI / 180.0,
+                arc.IsClockwise) * 180.0 / Math.PI
+
+        If Double.IsNaN(actualSweep) OrElse
+           Double.IsInfinity(actualSweep) OrElse
+           actualSweep <= 0.0 OrElse
+           actualSweep >= 360.0 Then
+
+            Return False
+
+        End If
+
+        ' The interpreted sweep must agree with
+        ' the intended combined sweep.
+        Const sweepTolerance As Double = 0.000000001
+
+        If Math.Abs(actualSweep - proposedSweep) >
+           sweepTolerance Then
+
+            Return False
+
+        End If
+
+        Return True
+
+    End Function
+
+    Private Function CanApplyCleanEntityEndpoints(
+    entity As GeoEntity,
+    startX As Double,
+    startY As Double,
+    endX As Double,
+    endY As Double,
+    startAngle As Nullable(Of Double),
+    endAngle As Nullable(Of Double)) As Boolean
+
+        If entity Is Nothing Then
+            Return False
+        End If
+
+        If TypeOf entity Is GeoLine Then
+
+            Dim line As GeoLine =
+                DirectCast(entity, GeoLine)
+
+            Return CanApplyCleanLineEndpoints(
+                line,
+                startX,
+                startY,
+                endX,
+                endY)
+
+        ElseIf TypeOf entity Is GeoArc Then
+
+            Dim arc As GeoArc =
+                DirectCast(entity, GeoArc)
+
+            If Not startAngle.HasValue OrElse
+               Not endAngle.HasValue Then
+
+                Return False
+
+            End If
+
+            Return CanApplyCleanArcEndpoints(
+                arc,
+                startAngle.Value,
+                endAngle.Value)
+
+        End If
+
+        ' Unsupported entity type.
+        Return False
+
+    End Function
 
 
+
+    Private Function ValidateResolvedCleanCandidates(
+    resolvedCandidates As List(Of (
+        EntityA As GeoEntity,
+        PointA As GeoPoint,
+        EntityB As GeoEntity,
+        PointB As GeoPoint,
+        TargetX As Double,
+        TargetY As Double,
+        TargetAngleA As Nullable(Of Double),
+        TargetAngleB As Nullable(Of Double)))) As List(Of (
+        EntityA As GeoEntity,
+        PointA As GeoPoint,
+        EntityB As GeoEntity,
+        PointB As GeoPoint,
+        TargetX As Double,
+        TargetY As Double,
+        TargetAngleA As Nullable(Of Double),
+        TargetAngleB As Nullable(Of Double)))
+
+        ' Work on a separate collection.
+        Dim remaining = resolvedCandidates.ToList()
+
+        Do While remaining.Count > 0
+
+            '---------------------------------------
+            ' Identify all affected entities.
+            '---------------------------------------
+            Dim affectedEntities As New HashSet(Of GeoEntity)
+
+            For Each candidate In remaining
+
+                affectedEntities.Add(candidate.EntityA)
+                affectedEntities.Add(candidate.EntityB)
+
+            Next
+
+            Dim invalidEntities As New HashSet(Of GeoEntity)
+
+            '---------------------------------------
+            ' Validate each entity against the
+            ' complete current candidate set.
+            '---------------------------------------
+            For Each entity As GeoEntity In affectedEntities
+
+                Dim startPoint As GeoPoint = Nothing
+                Dim endPoint As GeoPoint = Nothing
+
+                Dim startAngle As Nullable(Of Double) = Nothing
+                Dim endAngle As Nullable(Of Double) = Nothing
+
+                If TypeOf entity Is GeoLine Then
+
+                    Dim line As GeoLine =
+                        DirectCast(entity, GeoLine)
+
+                    startPoint = line.StartPoint
+                    endPoint = line.EndPoint
+
+                ElseIf TypeOf entity Is GeoArc Then
+
+                    Dim arc As GeoArc =
+                        DirectCast(entity, GeoArc)
+
+                    startPoint = arc.StartPoint
+                    endPoint = arc.EndPoint
+
+                    startAngle = arc.StartAngle
+                    endAngle = arc.EndAngle
+
+                Else
+
+                    invalidEntities.Add(entity)
+                    Continue For
+
+                End If
+
+                If startPoint Is Nothing OrElse
+                   endPoint Is Nothing Then
+
+                    invalidEntities.Add(entity)
+                    Continue For
+
+                End If
+
+                ' Begin with the original geometry.
+                Dim startX As Double = startPoint.X
+                Dim startY As Double = startPoint.Y
+
+                Dim endX As Double = endPoint.X
+                Dim endY As Double = endPoint.Y
+
+                Dim validReferences As Boolean = True
+
+                '---------------------------------------
+                ' Collect proposed endpoint corrections.
+                '---------------------------------------
+                For Each candidate In remaining
+
+                    Dim candidatePoint As GeoPoint = Nothing
+
+                    Dim candidateAngle As Nullable(Of Double) =
+                        Nothing
+
+                    If Object.ReferenceEquals(
+                        candidate.EntityA, entity) Then
+
+                        candidatePoint = candidate.PointA
+                        candidateAngle = candidate.TargetAngleA
+
+                    ElseIf Object.ReferenceEquals(
+                        candidate.EntityB, entity) Then
+
+                        candidatePoint = candidate.PointB
+                        candidateAngle = candidate.TargetAngleB
+
+                    Else
+
+                        Continue For
+
+                    End If
+
+                    If Object.ReferenceEquals(
+                        candidatePoint, startPoint) Then
+
+                        startX = candidate.TargetX
+                        startY = candidate.TargetY
+                        startAngle = candidateAngle
+
+                    ElseIf Object.ReferenceEquals(
+                        candidatePoint, endPoint) Then
+
+                        endX = candidate.TargetX
+                        endY = candidate.TargetY
+                        endAngle = candidateAngle
+
+                    Else
+
+                        validReferences = False
+                        Exit For
+
+                    End If
+
+                Next
+
+                '---------------------------------------
+                ' Validate the combined result.
+                '---------------------------------------
+                If Not validReferences OrElse
+                   Not CanApplyCleanEntityEndpoints(
+                       entity,
+                       startX,
+                       startY,
+                       endX,
+                       endY,
+                       startAngle,
+                       endAngle) Then
+
+                    invalidEntities.Add(entity)
+
+                End If
+
+            Next
+
+            '---------------------------------------
+            ' All remaining candidates are valid.
+            '---------------------------------------
+            If invalidEntities.Count = 0 Then
+                Exit Do
+            End If
+
+            '---------------------------------------
+            ' Reject all candidates involving
+            ' any invalid entity.
+            '
+            ' Remove them simultaneously, after
+            ' evaluating every affected entity.
+            '---------------------------------------
+            remaining.RemoveAll(
+                Function(candidate)
+                    Return invalidEntities.Contains(
+                               candidate.EntityA) OrElse
+                           invalidEntities.Contains(
+                               candidate.EntityB)
+                End Function)
+
+            ' Repeat validation because removing
+            ' a candidate may change the proposed
+            ' geometry of another entity.
+
+        Loop
+
+        Return remaining
+
+    End Function
+
+
+    Public Sub TestGeoCleanTolerance()
+
+        Debug.WriteLine("")
+        Debug.WriteLine("========================================")
+        Debug.WriteLine("CLEAN TOLERANCE TEST 01")
+        Debug.WriteLine("Line-to-Line Extension")
+        Debug.WriteLine("========================================")
+
+        Dim cleanTol As Double = 0.01
+
+        Dim lineA As New GeoLine With {
+            .StartPoint = New GeoPoint With {
+                .X = 0.0,
+                .Y = 0.0
+            },
+            .EndPoint = New GeoPoint With {
+                .X = 0.995,
+                .Y = 0.0
+            }
+        }
+
+        Dim lineB As New GeoLine With {
+            .StartPoint = New GeoPoint With {
+                .X = 1.0,
+                .Y = 0.005
+            },
+            .EndPoint = New GeoPoint With {
+                .X = 1.0,
+                .Y = 1.0
+            }
+        }
+
+        ' Assign both lines to the same CAD layer.
+        Dim testLayer As New Layer With {
+    .ID = 1,
+    .Name = "CleanToleranceTest"
+}
+
+        lineA.Association = testLayer
+        lineB.Association = testLayer
+
+        Dim geometry As New List(Of GeoEntity) From {
+            lineA,
+            lineB
+        }
+
+        Dim originalAngleA As Double = lineA.Angle
+        Dim originalAngleB As Double = lineB.Angle
+
+        Debug.WriteLine($"Clean Tolerance = {cleanTol:F6}")
+
+        Debug.WriteLine("")
+        Debug.WriteLine("BEFORE:")
+
+        Debug.WriteLine(
+            $"Line A Start: {lineA.StartPoint.X:F6}, {lineA.StartPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Line A End:   {lineA.EndPoint.X:F6}, {lineA.EndPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Line B Start: {lineB.StartPoint.X:F6}, {lineB.StartPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Line B End:   {lineB.EndPoint.X:F6}, {lineB.EndPoint.Y:F6}")
+
+        ' Execute the actual Clean Tolerance algorithm.
+        ApplyGeoCleanTolerance(geometry, cleanTol)
+
+        Debug.WriteLine("")
+        Debug.WriteLine("AFTER:")
+
+        Debug.WriteLine(
+            $"Line A Start: {lineA.StartPoint.X:F6}, {lineA.StartPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Line A End:   {lineA.EndPoint.X:F6}, {lineA.EndPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Line B Start: {lineB.StartPoint.X:F6}, {lineB.StartPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Line B End:   {lineB.EndPoint.X:F6}, {lineB.EndPoint.Y:F6}")
+
+        Debug.WriteLine("")
+        Debug.WriteLine($"Line A Original Angle: {originalAngleA:F6}")
+        Debug.WriteLine($"Line A Final Angle:    {lineA.Angle:F6}")
+        Debug.WriteLine($"Line B Original Angle: {originalAngleB:F6}")
+        Debug.WriteLine($"Line B Final Angle:    {lineB.Angle:F6}")
+
+        Const testTolerance As Double = 0.000000001
+
+        Dim passed As Boolean =
+            Math.Abs(lineA.StartPoint.X) <= testTolerance AndAlso
+            Math.Abs(lineA.StartPoint.Y) <= testTolerance AndAlso
+            Math.Abs(lineA.EndPoint.X - 1.0) <= testTolerance AndAlso
+            Math.Abs(lineA.EndPoint.Y) <= testTolerance AndAlso
+            Math.Abs(lineB.StartPoint.X - 1.0) <= testTolerance AndAlso
+            Math.Abs(lineB.StartPoint.Y) <= testTolerance AndAlso
+            Math.Abs(lineB.EndPoint.X - 1.0) <= testTolerance AndAlso
+            Math.Abs(lineB.EndPoint.Y - 1.0) <= testTolerance AndAlso
+            Math.Abs(lineA.Angle - originalAngleA) <= testTolerance AndAlso
+            Math.Abs(lineB.Angle - originalAngleB) <= testTolerance
+
+
+
+        Debug.WriteLine("")
+        Debug.WriteLine(
+            "TEST 01 RESULT: " & If(passed, "PASS", "FAIL"))
+
+        Debug.WriteLine("========================================")
+
+
+
+    End Sub
+
+    Public Sub TestGeoCleanTolerance02()
+
+        Debug.WriteLine("")
+        Debug.WriteLine("========================================")
+        Debug.WriteLine("CLEAN TOLERANCE TEST 02")
+        Debug.WriteLine("Line-to-Line Trimming")
+        Debug.WriteLine("========================================")
+
+        Dim cleanTol As Double = 0.01
+
+        Dim testLayer As New Layer With {
+            .ID = 1,
+            .Name = "CleanToleranceTest"
+        }
+
+        Dim lineA As New GeoLine With {
+            .StartPoint = New GeoPoint With {
+                .X = 0.0,
+                .Y = 0.0
+            },
+            .EndPoint = New GeoPoint With {
+                .X = 1.005,
+                .Y = 0.0
+            },
+            .Association = testLayer
+        }
+
+        Dim lineB As New GeoLine With {
+            .StartPoint = New GeoPoint With {
+                .X = 1.0,
+                .Y = -0.005
+            },
+            .EndPoint = New GeoPoint With {
+                .X = 1.0,
+                .Y = 1.0
+            },
+            .Association = testLayer
+        }
+
+        Dim geometry As New List(Of GeoEntity) From {
+            lineA,
+            lineB
+        }
+
+        Dim originalAngleA As Double = lineA.Angle
+        Dim originalAngleB As Double = lineB.Angle
+
+        Debug.WriteLine($"Clean Tolerance = {cleanTol:F6}")
+
+        Debug.WriteLine("")
+        Debug.WriteLine("BEFORE:")
+
+        Debug.WriteLine(
+            $"Line A Start: {lineA.StartPoint.X:F6}, {lineA.StartPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Line A End:   {lineA.EndPoint.X:F6}, {lineA.EndPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Line B Start: {lineB.StartPoint.X:F6}, {lineB.StartPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Line B End:   {lineB.EndPoint.X:F6}, {lineB.EndPoint.Y:F6}")
+
+        ApplyGeoCleanTolerance(geometry, cleanTol)
+
+        Debug.WriteLine("")
+        Debug.WriteLine("AFTER:")
+
+        Debug.WriteLine(
+            $"Line A Start: {lineA.StartPoint.X:F6}, {lineA.StartPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Line A End:   {lineA.EndPoint.X:F6}, {lineA.EndPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Line B Start: {lineB.StartPoint.X:F6}, {lineB.StartPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Line B End:   {lineB.EndPoint.X:F6}, {lineB.EndPoint.Y:F6}")
+
+        Debug.WriteLine("")
+        Debug.WriteLine($"Line A Original Angle: {originalAngleA:F6}")
+        Debug.WriteLine($"Line A Final Angle:    {lineA.Angle:F6}")
+        Debug.WriteLine($"Line B Original Angle: {originalAngleB:F6}")
+        Debug.WriteLine($"Line B Final Angle:    {lineB.Angle:F6}")
+
+        Const testTolerance As Double = 0.000000001
+
+        Dim passed As Boolean =
+            Math.Abs(lineA.StartPoint.X) <= testTolerance AndAlso
+            Math.Abs(lineA.StartPoint.Y) <= testTolerance AndAlso
+            Math.Abs(lineA.EndPoint.X - 1.0) <= testTolerance AndAlso
+            Math.Abs(lineA.EndPoint.Y) <= testTolerance AndAlso
+            Math.Abs(lineB.StartPoint.X - 1.0) <= testTolerance AndAlso
+            Math.Abs(lineB.StartPoint.Y) <= testTolerance AndAlso
+            Math.Abs(lineB.EndPoint.X - 1.0) <= testTolerance AndAlso
+            Math.Abs(lineB.EndPoint.Y - 1.0) <= testTolerance AndAlso
+            Math.Abs(lineA.Angle - originalAngleA) <= testTolerance AndAlso
+            Math.Abs(lineB.Angle - originalAngleB) <= testTolerance
+
+        Debug.WriteLine("")
+        Debug.WriteLine(
+            "TEST 02 RESULT: " & If(passed, "PASS", "FAIL"))
+
+        Debug.WriteLine("========================================")
+
+    End Sub
+
+    Public Sub TestGeoCleanTolerance03()
+
+        Debug.WriteLine("")
+        Debug.WriteLine("========================================")
+        Debug.WriteLine("CLEAN TOLERANCE TEST 03")
+        Debug.WriteLine("Line-to-Line Trim and Extend")
+        Debug.WriteLine("========================================")
+
+        Dim cleanTol As Double = 0.01
+
+        Dim testLayer As New Layer With {
+            .ID = 1,
+            .Name = "CleanToleranceTest"
+        }
+
+        Dim lineA As New GeoLine With {
+            .StartPoint = New GeoPoint With {
+                .X = 0.0,
+                .Y = 0.0
+            },
+            .EndPoint = New GeoPoint With {
+                .X = 0.995,
+                .Y = 0.0
+            },
+            .Association = testLayer
+        }
+
+        Dim lineB As New GeoLine With {
+            .StartPoint = New GeoPoint With {
+                .X = 1.0,
+                .Y = -0.005
+            },
+            .EndPoint = New GeoPoint With {
+                .X = 1.0,
+                .Y = 1.0
+            },
+            .Association = testLayer
+        }
+
+        Dim geometry As New List(Of GeoEntity) From {
+            lineA,
+            lineB
+        }
+
+        Dim originalAngleA As Double = lineA.Angle
+        Dim originalAngleB As Double = lineB.Angle
+
+        Dim originalLengthA As Double = lineA.Length
+        Dim originalLengthB As Double = lineB.Length
+
+        ApplyGeoCleanTolerance(geometry, cleanTol)
+
+        Debug.WriteLine($"Clean Tolerance: {cleanTol:F6}")
+
+        Debug.WriteLine(
+            $"Line A End: {lineA.EndPoint.X:F6}, {lineA.EndPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Line B Start: {lineB.StartPoint.X:F6}, {lineB.StartPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Line A Length: {originalLengthA:F6} -> {lineA.Length:F6}")
+
+        Debug.WriteLine(
+            $"Line B Length: {originalLengthB:F6} -> {lineB.Length:F6}")
+
+        Debug.WriteLine(
+            $"Line A Angle: {originalAngleA:F6} -> {lineA.Angle:F6}")
+
+        Debug.WriteLine(
+            $"Line B Angle: {originalAngleB:F6} -> {lineB.Angle:F6}")
+
+        Const testTolerance As Double = 0.000000001
+
+        Dim passed As Boolean =
+            Math.Abs(lineA.StartPoint.X) <= testTolerance AndAlso
+            Math.Abs(lineA.StartPoint.Y) <= testTolerance AndAlso
+            Math.Abs(lineA.EndPoint.X - 1.0) <= testTolerance AndAlso
+            Math.Abs(lineA.EndPoint.Y) <= testTolerance AndAlso
+            Math.Abs(lineB.StartPoint.X - 1.0) <= testTolerance AndAlso
+            Math.Abs(lineB.StartPoint.Y) <= testTolerance AndAlso
+            Math.Abs(lineB.EndPoint.X - 1.0) <= testTolerance AndAlso
+            Math.Abs(lineB.EndPoint.Y - 1.0) <= testTolerance AndAlso
+            Math.Abs(lineA.Angle - originalAngleA) <= testTolerance AndAlso
+            Math.Abs(lineB.Angle - originalAngleB) <= testTolerance AndAlso
+            Math.Abs(lineA.Length - 1.0) <= testTolerance AndAlso
+            Math.Abs(lineB.Length - 1.0) <= testTolerance
+
+        Debug.WriteLine("")
+        Debug.WriteLine(
+            "TEST 03 RESULT: " & If(passed, "PASS", "FAIL"))
+
+        Debug.WriteLine("========================================")
+
+    End Sub
+
+    Public Sub TestGeoCleanTolerance04()
+
+        Debug.WriteLine("")
+        Debug.WriteLine("========================================")
+        Debug.WriteLine("CLEAN TOLERANCE TEST 04")
+        Debug.WriteLine("Movement Exceeds Clean Tolerance")
+        Debug.WriteLine("========================================")
+
+        Dim cleanTol As Double = 0.01
+
+        Dim testLayer As New Layer With {
+            .ID = 1,
+            .Name = "CleanToleranceTest"
+        }
+
+        Dim lineA As New GeoLine With {
+            .StartPoint = New GeoPoint With {
+                .X = 0.0,
+                .Y = 0.0
+            },
+            .EndPoint = New GeoPoint With {
+                .X = 0.995,
+                .Y = 0.0
+            },
+            .Association = testLayer
+        }
+
+        Dim lineB As New GeoLine With {
+            .StartPoint = New GeoPoint With {
+                .X = 1.0,
+                .Y = 0.015
+            },
+            .EndPoint = New GeoPoint With {
+                .X = 1.0,
+                .Y = 1.0
+            },
+            .Association = testLayer
+        }
+
+        Dim geometry As New List(Of GeoEntity) From {
+            lineA,
+            lineB
+        }
+
+        Dim originalAngleA As Double = lineA.Angle
+        Dim originalAngleB As Double = lineB.Angle
+
+        Dim originalLengthA As Double = lineA.Length
+        Dim originalLengthB As Double = lineB.Length
+
+        ApplyGeoCleanTolerance(geometry, cleanTol)
+
+        Debug.WriteLine($"Clean Tolerance: {cleanTol:F6}")
+        Debug.WriteLine("Required Line A Movement: 0.005000")
+        Debug.WriteLine("Required Line B Movement: 0.015000")
+
+        Debug.WriteLine(
+            $"Line A End: {lineA.EndPoint.X:F6}, {lineA.EndPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Line B Start: {lineB.StartPoint.X:F6}, {lineB.StartPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Line A Length: {originalLengthA:F6} -> {lineA.Length:F6}")
+
+        Debug.WriteLine(
+            $"Line B Length: {originalLengthB:F6} -> {lineB.Length:F6}")
+
+        Debug.WriteLine(
+            $"Line A Angle: {originalAngleA:F6} -> {lineA.Angle:F6}")
+
+        Debug.WriteLine(
+            $"Line B Angle: {originalAngleB:F6} -> {lineB.Angle:F6}")
+
+        ' Rejected corrections must leave the
+        ' original geometry completely unchanged.
+        Dim passed As Boolean =
+            lineA.StartPoint.X = 0.0 AndAlso
+            lineA.StartPoint.Y = 0.0 AndAlso
+            lineA.EndPoint.X = 0.995 AndAlso
+            lineA.EndPoint.Y = 0.0 AndAlso
+            lineB.StartPoint.X = 1.0 AndAlso
+            lineB.StartPoint.Y = 0.015 AndAlso
+            lineB.EndPoint.X = 1.0 AndAlso
+            lineB.EndPoint.Y = 1.0 AndAlso
+            lineA.Angle = originalAngleA AndAlso
+            lineB.Angle = originalAngleB AndAlso
+            lineA.Length = originalLengthA AndAlso
+            lineB.Length = originalLengthB
+
+        Debug.WriteLine("")
+        Debug.WriteLine(
+            "TEST 04 RESULT: " & If(passed, "PASS", "FAIL"))
+
+        Debug.WriteLine("========================================")
+
+    End Sub
+
+    Public Sub TestGeoCleanTolerance05()
+
+        Debug.WriteLine("")
+        Debug.WriteLine("========================================")
+        Debug.WriteLine("CLEAN TOLERANCE TEST 05")
+        Debug.WriteLine("Parallel Lines")
+        Debug.WriteLine("========================================")
+
+        Dim cleanTol As Double = 0.01
+
+        Dim testLayer As New Layer With {
+            .ID = 1,
+            .Name = "CleanToleranceTest"
+        }
+
+        Dim lineA As New GeoLine With {
+            .StartPoint = New GeoPoint With {
+                .X = 0.0,
+                .Y = 0.0
+            },
+            .EndPoint = New GeoPoint With {
+                .X = 1.0,
+                .Y = 0.0
+            },
+            .Association = testLayer
+        }
+
+        Dim lineB As New GeoLine With {
+            .StartPoint = New GeoPoint With {
+                .X = 1.0,
+                .Y = 0.005
+            },
+            .EndPoint = New GeoPoint With {
+                .X = 2.0,
+                .Y = 0.005
+            },
+            .Association = testLayer
+        }
+
+        Dim geometry As New List(Of GeoEntity) From {
+            lineA,
+            lineB
+        }
+
+        Dim originalAngleA As Double = lineA.Angle
+        Dim originalAngleB As Double = lineB.Angle
+
+        Dim originalLengthA As Double = lineA.Length
+        Dim originalLengthB As Double = lineB.Length
+
+        ApplyGeoCleanTolerance(geometry, cleanTol)
+
+        Debug.WriteLine($"Clean Tolerance: {cleanTol:F6}")
+        Debug.WriteLine("Original Endpoint Separation: 0.005000")
+
+        Debug.WriteLine(
+            $"Line A End: {lineA.EndPoint.X:F6}, {lineA.EndPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Line B Start: {lineB.StartPoint.X:F6}, {lineB.StartPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Line A Length: {originalLengthA:F6} -> {lineA.Length:F6}")
+
+        Debug.WriteLine(
+            $"Line B Length: {originalLengthB:F6} -> {lineB.Length:F6}")
+
+        Debug.WriteLine(
+            $"Line A Angle: {originalAngleA:F6} -> {lineA.Angle:F6}")
+
+        Debug.WriteLine(
+            $"Line B Angle: {originalAngleB:F6} -> {lineB.Angle:F6}")
+
+        ' Parallel supporting lines have no
+        ' theoretical intersection.
+        ' All original geometry must be preserved.
+        Dim passed As Boolean =
+            lineA.StartPoint.X = 0.0 AndAlso
+            lineA.StartPoint.Y = 0.0 AndAlso
+            lineA.EndPoint.X = 1.0 AndAlso
+            lineA.EndPoint.Y = 0.0 AndAlso
+            lineB.StartPoint.X = 1.0 AndAlso
+            lineB.StartPoint.Y = 0.005 AndAlso
+            lineB.EndPoint.X = 2.0 AndAlso
+            lineB.EndPoint.Y = 0.005 AndAlso
+            lineA.Angle = originalAngleA AndAlso
+            lineB.Angle = originalAngleB AndAlso
+            lineA.Length = originalLengthA AndAlso
+            lineB.Length = originalLengthB
+
+        Debug.WriteLine("")
+        Debug.WriteLine(
+            "TEST 05 RESULT: " & If(passed, "PASS", "FAIL"))
+
+        Debug.WriteLine("========================================")
+
+    End Sub
+
+
+    Public Sub TestGeoCleanTolerance06()
+
+        Debug.WriteLine("")
+        Debug.WriteLine("========================================")
+        Debug.WriteLine("CLEAN TOLERANCE TEST 06")
+        Debug.WriteLine("Collinear Lines")
+        Debug.WriteLine("========================================")
+
+        Dim cleanTol As Double = 0.01
+
+        Dim testLayer As New Layer With {
+            .ID = 1,
+            .Name = "CleanToleranceTest"
+        }
+
+        Dim lineA As New GeoLine With {
+            .StartPoint = New GeoPoint With {
+                .X = 0.0,
+                .Y = 0.0
+            },
+            .EndPoint = New GeoPoint With {
+                .X = 1.0,
+                .Y = 0.0
+            },
+            .Association = testLayer
+        }
+
+        Dim lineB As New GeoLine With {
+            .StartPoint = New GeoPoint With {
+                .X = 1.005,
+                .Y = 0.0
+            },
+            .EndPoint = New GeoPoint With {
+                .X = 2.0,
+                .Y = 0.0
+            },
+            .Association = testLayer
+        }
+
+        Dim geometry As New List(Of GeoEntity) From {
+            lineA,
+            lineB
+        }
+
+        Dim originalAngleA As Double = lineA.Angle
+        Dim originalAngleB As Double = lineB.Angle
+
+        Dim originalLengthA As Double = lineA.Length
+        Dim originalLengthB As Double = lineB.Length
+
+        ApplyGeoCleanTolerance(geometry, cleanTol)
+
+        Debug.WriteLine($"Clean Tolerance: {cleanTol:F6}")
+        Debug.WriteLine("Original Endpoint Gap: 0.005000")
+
+        Debug.WriteLine(
+            $"Line A End: {lineA.EndPoint.X:F6}, {lineA.EndPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Line B Start: {lineB.StartPoint.X:F6}, {lineB.StartPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Line A Length: {originalLengthA:F6} -> {lineA.Length:F6}")
+
+        Debug.WriteLine(
+            $"Line B Length: {originalLengthB:F6} -> {lineB.Length:F6}")
+
+        Debug.WriteLine(
+            $"Line A Angle: {originalAngleA:F6} -> {lineA.Angle:F6}")
+
+        Debug.WriteLine(
+            $"Line B Angle: {originalAngleB:F6} -> {lineB.Angle:F6}")
+
+        ' Collinear supporting lines do not have
+        ' a unique theoretical intersection.
+        ' All original geometry must be preserved.
+        Dim passed As Boolean =
+            lineA.StartPoint.X = 0.0 AndAlso
+            lineA.StartPoint.Y = 0.0 AndAlso
+            lineA.EndPoint.X = 1.0 AndAlso
+            lineA.EndPoint.Y = 0.0 AndAlso
+            lineB.StartPoint.X = 1.005 AndAlso
+            lineB.StartPoint.Y = 0.0 AndAlso
+            lineB.EndPoint.X = 2.0 AndAlso
+            lineB.EndPoint.Y = 0.0 AndAlso
+            lineA.Angle = originalAngleA AndAlso
+            lineB.Angle = originalAngleB AndAlso
+            lineA.Length = originalLengthA AndAlso
+            lineB.Length = originalLengthB
+
+        Debug.WriteLine("")
+        Debug.WriteLine(
+            "TEST 06 RESULT: " & If(passed, "PASS", "FAIL"))
+
+        Debug.WriteLine("========================================")
+
+    End Sub
+
+    Public Sub TestGeoCleanTolerance07()
+
+        Debug.WriteLine("")
+        Debug.WriteLine("========================================")
+        Debug.WriteLine("CLEAN TOLERANCE TEST 07")
+        Debug.WriteLine("Existing Connected Endpoint Protection")
+        Debug.WriteLine("========================================")
+
+        Dim cleanTol As Double = 0.01
+
+        Dim testLayer As New Layer With {
+            .ID = 1,
+            .Name = "CleanToleranceTest"
+        }
+
+        Dim lineA As New GeoLine With {
+            .StartPoint = New GeoPoint With {
+                .X = 0.0,
+                .Y = 0.0
+            },
+            .EndPoint = New GeoPoint With {
+                .X = 1.0,
+                .Y = 0.0
+            },
+            .Association = testLayer
+        }
+
+        Dim lineB As New GeoLine With {
+            .StartPoint = New GeoPoint With {
+                .X = 1.0,
+                .Y = 0.0
+            },
+            .EndPoint = New GeoPoint With {
+                .X = 1.0,
+                .Y = -1.0
+            },
+            .Association = testLayer
+        }
+
+        Dim lineC As New GeoLine With {
+            .StartPoint = New GeoPoint With {
+                .X = 1.005,
+                .Y = 0.005
+            },
+            .EndPoint = New GeoPoint With {
+                .X = 1.005,
+                .Y = 1.0
+            },
+            .Association = testLayer
+        }
+
+        Dim geometry As New List(Of GeoEntity) From {
+            lineA,
+            lineB,
+            lineC
+        }
+
+        ' Verify that the connected endpoints are
+        ' independent objects, not shared references.
+        Dim sharedReference As Boolean =
+            Object.ReferenceEquals(
+                lineA.EndPoint,
+                lineB.StartPoint)
+
+        Dim protectedPoints As HashSet(Of GeoPoint) =
+            GetProtectedCleanPoints(geometry)
+
+        Dim pointAProtected As Boolean =
+            protectedPoints.Contains(lineA.EndPoint)
+
+        Dim pointBProtected As Boolean =
+            protectedPoints.Contains(lineB.StartPoint)
+
+        Dim pointCProtected As Boolean =
+            protectedPoints.Contains(lineC.StartPoint)
+
+        Debug.WriteLine($"Clean Tolerance: {cleanTol:F6}")
+
+        Debug.WriteLine(
+            $"Shared Point Reference: {sharedReference}")
+
+        Debug.WriteLine(
+            $"Line A End Protected: {pointAProtected}")
+
+        Debug.WriteLine(
+            $"Line B Start Protected: {pointBProtected}")
+
+        Debug.WriteLine(
+            $"Line C Start Protected: {pointCProtected}")
+
+        Debug.WriteLine(
+            $"Protected Point Count: {protectedPoints.Count}")
+
+        ApplyGeoCleanTolerance(geometry, cleanTol)
+
+        Debug.WriteLine("")
+        Debug.WriteLine("AFTER:")
+
+        Debug.WriteLine(
+            $"Line A End: {lineA.EndPoint.X:F6}, {lineA.EndPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Line B Start: {lineB.StartPoint.X:F6}, {lineB.StartPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Line C Start: {lineC.StartPoint.X:F6}, {lineC.StartPoint.Y:F6}")
+
+        Dim passed As Boolean =
+            Not sharedReference AndAlso
+            pointAProtected AndAlso
+            pointBProtected AndAlso
+            Not pointCProtected AndAlso
+            protectedPoints.Count = 2 AndAlso
+            lineA.StartPoint.X = 0.0 AndAlso
+            lineA.StartPoint.Y = 0.0 AndAlso
+            lineA.EndPoint.X = 1.0 AndAlso
+            lineA.EndPoint.Y = 0.0 AndAlso
+            lineB.StartPoint.X = 1.0 AndAlso
+            lineB.StartPoint.Y = 0.0 AndAlso
+            lineB.EndPoint.X = 1.0 AndAlso
+            lineB.EndPoint.Y = -1.0 AndAlso
+            lineC.StartPoint.X = 1.005 AndAlso
+            lineC.StartPoint.Y = 0.005 AndAlso
+            lineC.EndPoint.X = 1.005 AndAlso
+            lineC.EndPoint.Y = 1.0
+
+        Debug.WriteLine("")
+        Debug.WriteLine(
+            "TEST 07 RESULT: " & If(passed, "PASS", "FAIL"))
+
+        Debug.WriteLine("========================================")
+
+    End Sub
+
+    Public Sub TestGeoCleanTolerance08()
+
+        Debug.WriteLine("")
+        Debug.WriteLine("========================================")
+        Debug.WriteLine("CLEAN TOLERANCE TEST 08")
+        Debug.WriteLine("Association Boundary Protection")
+        Debug.WriteLine("========================================")
+
+        Dim cleanTol As Double = 0.01
+
+        Dim testLayerA As New Layer With {
+            .ID = 1,
+            .Name = "CleanToleranceTestA"
+        }
+
+        Dim testLayerB As New Layer With {
+            .ID = 2,
+            .Name = "CleanToleranceTestB"
+        }
+
+        Dim lineA As New GeoLine With {
+            .StartPoint = New GeoPoint With {
+                .X = 0.0,
+                .Y = 0.0
+            },
+            .EndPoint = New GeoPoint With {
+                .X = 0.995,
+                .Y = 0.0
+            },
+            .Association = testLayerA
+        }
+
+        Dim lineB As New GeoLine With {
+            .StartPoint = New GeoPoint With {
+                .X = 1.0,
+                .Y = 0.005
+            },
+            .EndPoint = New GeoPoint With {
+                .X = 1.0,
+                .Y = 1.0
+            },
+            .Association = testLayerB
+        }
+
+        Dim geometry As New List(Of GeoEntity) From {
+            lineA,
+            lineB
+        }
+
+        Dim sameAssociation As Boolean =
+            SameGeoAssociation(lineA, lineB)
+
+        Dim protectedPoints As HashSet(Of GeoPoint) =
+            GetProtectedCleanPoints(geometry)
+
+        Dim originalAngleA As Double = lineA.Angle
+        Dim originalAngleB As Double = lineB.Angle
+
+        Dim originalLengthA As Double = lineA.Length
+        Dim originalLengthB As Double = lineB.Length
+
+        Debug.WriteLine($"Clean Tolerance: {cleanTol:F6}")
+        Debug.WriteLine($"Line A Layer: {testLayerA.Name}")
+        Debug.WriteLine($"Line B Layer: {testLayerB.Name}")
+        Debug.WriteLine($"Same Association: {sameAssociation}")
+
+        Debug.WriteLine(
+            $"Protected Point Count: {protectedPoints.Count}")
+
+        ApplyGeoCleanTolerance(geometry, cleanTol)
+
+        Debug.WriteLine("")
+        Debug.WriteLine("AFTER:")
+
+        Debug.WriteLine(
+            $"Line A End: {lineA.EndPoint.X:F6}, {lineA.EndPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Line B Start: {lineB.StartPoint.X:F6}, {lineB.StartPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Line A Length: {originalLengthA:F6} -> {lineA.Length:F6}")
+
+        Debug.WriteLine(
+            $"Line B Length: {originalLengthB:F6} -> {lineB.Length:F6}")
+
+        Debug.WriteLine(
+            $"Line A Angle: {originalAngleA:F6} -> {lineA.Angle:F6}")
+
+        Debug.WriteLine(
+            $"Line B Angle: {originalAngleB:F6} -> {lineB.Angle:F6}")
+
+        Dim passed As Boolean =
+            Not sameAssociation AndAlso
+            protectedPoints.Count = 0 AndAlso
+            lineA.StartPoint.X = 0.0 AndAlso
+            lineA.StartPoint.Y = 0.0 AndAlso
+            lineA.EndPoint.X = 0.995 AndAlso
+            lineA.EndPoint.Y = 0.0 AndAlso
+            lineB.StartPoint.X = 1.0 AndAlso
+            lineB.StartPoint.Y = 0.005 AndAlso
+            lineB.EndPoint.X = 1.0 AndAlso
+            lineB.EndPoint.Y = 1.0 AndAlso
+            lineA.Angle = originalAngleA AndAlso
+            lineB.Angle = originalAngleB AndAlso
+            lineA.Length = originalLengthA AndAlso
+            lineB.Length = originalLengthB AndAlso
+            Object.ReferenceEquals(
+                lineA.Association, testLayerA) AndAlso
+            Object.ReferenceEquals(
+                lineB.Association, testLayerB)
+
+        Debug.WriteLine("")
+        Debug.WriteLine(
+            "TEST 08 RESULT: " & If(passed, "PASS", "FAIL"))
+
+        Debug.WriteLine("========================================")
+
+    End Sub
+
+    Public Sub TestGeoCleanTolerance09()
+
+        Debug.WriteLine("")
+        Debug.WriteLine("========================================")
+        Debug.WriteLine("CLEAN TOLERANCE TEST 09")
+        Debug.WriteLine("Line-to-Arc Extension")
+        Debug.WriteLine("========================================")
+
+        Dim cleanTol As Double = 0.01
+
+        Const testTolerance As Double = 0.000000001
+
+        Dim testLayer As New Layer With {
+            .ID = 1,
+            .Name = "CleanToleranceTest"
+        }
+
+        Dim lineA As New GeoLine With {
+            .StartPoint = New GeoPoint With {
+                .X = 0.0,
+                .Y = 0.0
+            },
+            .EndPoint = New GeoPoint With {
+                .X = 0.995,
+                .Y = 0.0
+            },
+            .Association = testLayer
+        }
+
+        Dim startAngle As Double = 270.3
+        Dim startRadians As Double =
+            startAngle * Math.PI / 180.0
+
+        Dim arcB As New GeoArc With {
+            .Center = New GeoPoint With {
+                .X = 1.0,
+                .Y = 1.0
+            },
+            .Radius = 1.0,
+            .StartAngle = startAngle,
+            .EndAngle = 360.0,
+            .IsClockwise = False,
+            .StartPoint = New GeoPoint With {
+                .X = 1.0 + Math.Cos(startRadians),
+                .Y = 1.0 + Math.Sin(startRadians)
+            },
+            .EndPoint = New GeoPoint With {
+                .X = 2.0,
+                .Y = 1.0
+            },
+            .Association = testLayer
+        }
+
+        Dim geometry As New List(Of GeoEntity) From {
+            lineA,
+            arcB
+        }
+
+        Dim originalLineAngle As Double = lineA.Angle
+        Dim originalLineLength As Double = lineA.Length
+
+        Dim originalArcStartAngle As Double = arcB.StartAngle
+        Dim originalArcEndAngle As Double = arcB.EndAngle
+        Dim originalArcSweep As Double = arcB.SweepAngle
+        Dim originalArcLength As Double = arcB.ArcLength
+
+        Dim originalCenter As GeoPoint = arcB.Center
+
+        Debug.WriteLine($"Clean Tolerance: {cleanTol:F6}")
+
+        Debug.WriteLine("")
+        Debug.WriteLine("BEFORE:")
+
+        Debug.WriteLine(
+            $"Line End: {lineA.EndPoint.X:F6}, {lineA.EndPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Arc Start: {arcB.StartPoint.X:F6}, {arcB.StartPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Arc Start Angle: {arcB.StartAngle:F6}")
+
+        Debug.WriteLine(
+            $"Arc Sweep: {arcB.SweepAngle:F6}")
+
+        ApplyGeoCleanTolerance(geometry, cleanTol)
+
+        Debug.WriteLine("")
+        Debug.WriteLine("AFTER:")
+
+        Debug.WriteLine(
+            $"Line End: {lineA.EndPoint.X:F6}, {lineA.EndPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Arc Start: {arcB.StartPoint.X:F6}, {arcB.StartPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Line Length: {originalLineLength:F6} -> {lineA.Length:F6}")
+
+        Debug.WriteLine(
+            $"Line Angle: {originalLineAngle:F6} -> {lineA.Angle:F6}")
+
+        Debug.WriteLine(
+            $"Arc Center: {arcB.Center.X:F6}, {arcB.Center.Y:F6}")
+
+        Debug.WriteLine(
+            $"Arc Radius: {arcB.Radius:F6}")
+
+        Debug.WriteLine(
+            $"Arc Clockwise: {arcB.IsClockwise}")
+
+        Debug.WriteLine(
+            $"Arc Start Angle: {originalArcStartAngle:F6} -> {arcB.StartAngle:F6}")
+
+        Debug.WriteLine(
+            $"Arc End Angle: {originalArcEndAngle:F6} -> {arcB.EndAngle:F6}")
+
+        Debug.WriteLine(
+            $"Arc Sweep: {originalArcSweep:F6} -> {arcB.SweepAngle:F6}")
+
+        Debug.WriteLine(
+            $"Arc Length: {originalArcLength:F6} -> {arcB.ArcLength:F6}")
+
+        Dim passed As Boolean =
+            lineA.StartPoint.X = 0.0 AndAlso
+            lineA.StartPoint.Y = 0.0 AndAlso
+            Math.Abs(lineA.EndPoint.X - 1.0) <= testTolerance AndAlso
+            Math.Abs(lineA.EndPoint.Y) <= testTolerance AndAlso
+            Math.Abs(lineA.Length - 1.0) <= testTolerance AndAlso
+            Math.Abs(lineA.Angle - originalLineAngle) <= testTolerance AndAlso
+            Math.Abs(arcB.StartPoint.X - 1.0) <= testTolerance AndAlso
+            Math.Abs(arcB.StartPoint.Y) <= testTolerance AndAlso
+            arcB.EndPoint.X = 2.0 AndAlso
+            arcB.EndPoint.Y = 1.0 AndAlso
+            Object.ReferenceEquals(arcB.Center, originalCenter) AndAlso
+            arcB.Center.X = 1.0 AndAlso
+            arcB.Center.Y = 1.0 AndAlso
+            arcB.Radius = 1.0 AndAlso
+            Not arcB.IsClockwise AndAlso
+            Math.Abs(arcB.StartAngle - 270.0) <= testTolerance AndAlso
+            arcB.EndAngle = originalArcEndAngle AndAlso
+            Math.Abs(arcB.SweepAngle - 90.0) <= testTolerance AndAlso
+            Math.Abs(arcB.ArcLength - Math.PI / 2.0) <= testTolerance
+
+        Debug.WriteLine("")
+        Debug.WriteLine(
+            "TEST 09 RESULT: " & If(passed, "PASS", "FAIL"))
+
+        Debug.WriteLine("========================================")
+
+    End Sub
+
+    Public Sub TestGeoCleanTolerance10()
+
+        Debug.WriteLine("")
+        Debug.WriteLine("========================================")
+        Debug.WriteLine("CLEAN TOLERANCE TEST 10")
+        Debug.WriteLine("Line-to-Arc Trimming")
+        Debug.WriteLine("========================================")
+
+        Dim cleanTol As Double = 0.01
+
+        Const testTolerance As Double = 0.000000001
+
+        Dim testLayer As New Layer With {
+            .ID = 1,
+            .Name = "CleanToleranceTest"
+        }
+
+        Dim lineA As New GeoLine With {
+            .StartPoint = New GeoPoint With {
+                .X = 0.0,
+                .Y = 0.0
+            },
+            .EndPoint = New GeoPoint With {
+                .X = 1.005,
+                .Y = 0.0
+            },
+            .Association = testLayer
+        }
+
+        Dim startAngle As Double = 180.3
+
+        Dim startRadians As Double =
+            startAngle * Math.PI / 180.0
+
+        Dim arcB As New GeoArc With {
+            .Center = New GeoPoint With {
+                .X = 2.0,
+                .Y = 0.0
+            },
+            .Radius = 1.0,
+            .StartAngle = startAngle,
+            .EndAngle = 90.0,
+            .IsClockwise = True,
+            .StartPoint = New GeoPoint With {
+                .X = 2.0 + Math.Cos(startRadians),
+                .Y = Math.Sin(startRadians)
+            },
+            .EndPoint = New GeoPoint With {
+                .X = 2.0,
+                .Y = 1.0
+            },
+            .Association = testLayer
+        }
+
+        Dim geometry As New List(Of GeoEntity) From {
+            lineA,
+            arcB
+        }
+
+        Dim originalLineAngle As Double = lineA.Angle
+        Dim originalLineLength As Double = lineA.Length
+
+        Dim originalArcStartAngle As Double = arcB.StartAngle
+        Dim originalArcEndAngle As Double = arcB.EndAngle
+        Dim originalArcSweep As Double = arcB.SweepAngle
+        Dim originalArcLength As Double = arcB.ArcLength
+
+        Dim originalCenter As GeoPoint = arcB.Center
+
+        Debug.WriteLine($"Clean Tolerance: {cleanTol:F6}")
+
+        Debug.WriteLine("")
+        Debug.WriteLine("BEFORE:")
+
+        Debug.WriteLine(
+            $"Line End: {lineA.EndPoint.X:F6}, {lineA.EndPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Arc Start: {arcB.StartPoint.X:F6}, {arcB.StartPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Arc Start Angle: {arcB.StartAngle:F6}")
+
+        Debug.WriteLine(
+            $"Arc Sweep: {arcB.SweepAngle:F6}")
+
+        ApplyGeoCleanTolerance(geometry, cleanTol)
+
+        Debug.WriteLine("")
+        Debug.WriteLine("AFTER:")
+
+        Debug.WriteLine(
+            $"Line End: {lineA.EndPoint.X:F6}, {lineA.EndPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Arc Start: {arcB.StartPoint.X:F6}, {arcB.StartPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Line Length: {originalLineLength:F6} -> {lineA.Length:F6}")
+
+        Debug.WriteLine(
+            $"Line Angle: {originalLineAngle:F6} -> {lineA.Angle:F6}")
+
+        Debug.WriteLine(
+            $"Arc Center: {arcB.Center.X:F6}, {arcB.Center.Y:F6}")
+
+        Debug.WriteLine(
+            $"Arc Radius: {arcB.Radius:F6}")
+
+        Debug.WriteLine(
+            $"Arc Clockwise: {arcB.IsClockwise}")
+
+        Debug.WriteLine(
+            $"Arc Start Angle: {originalArcStartAngle:F6} -> {arcB.StartAngle:F6}")
+
+        Debug.WriteLine(
+            $"Arc End Angle: {originalArcEndAngle:F6} -> {arcB.EndAngle:F6}")
+
+        Debug.WriteLine(
+            $"Arc Sweep: {originalArcSweep:F6} -> {arcB.SweepAngle:F6}")
+
+        Debug.WriteLine(
+            $"Arc Length: {originalArcLength:F6} -> {arcB.ArcLength:F6}")
+
+        Dim passed As Boolean =
+            lineA.StartPoint.X = 0.0 AndAlso
+            lineA.StartPoint.Y = 0.0 AndAlso
+            Math.Abs(lineA.EndPoint.X - 1.0) <= testTolerance AndAlso
+            Math.Abs(lineA.EndPoint.Y) <= testTolerance AndAlso
+            Math.Abs(lineA.Length - 1.0) <= testTolerance AndAlso
+            Math.Abs(lineA.Angle - originalLineAngle) <= testTolerance AndAlso
+            Math.Abs(arcB.StartPoint.X - 1.0) <= testTolerance AndAlso
+            Math.Abs(arcB.StartPoint.Y) <= testTolerance AndAlso
+            arcB.EndPoint.X = 2.0 AndAlso
+            arcB.EndPoint.Y = 1.0 AndAlso
+            Object.ReferenceEquals(arcB.Center, originalCenter) AndAlso
+            arcB.Center.X = 2.0 AndAlso
+            arcB.Center.Y = 0.0 AndAlso
+            arcB.Radius = 1.0 AndAlso
+            arcB.IsClockwise AndAlso
+            Math.Abs(arcB.StartAngle - 180.0) <= testTolerance AndAlso
+            arcB.EndAngle = originalArcEndAngle AndAlso
+            Math.Abs(arcB.SweepAngle - 90.0) <= testTolerance AndAlso
+            Math.Abs(arcB.ArcLength - Math.PI / 2.0) <= testTolerance AndAlso
+            lineA.Length < originalLineLength AndAlso
+            arcB.ArcLength < originalArcLength
+
+        Debug.WriteLine("")
+        Debug.WriteLine(
+            "TEST 10 RESULT: " & If(passed, "PASS", "FAIL"))
+
+        Debug.WriteLine("========================================")
+
+    End Sub
+
+    Public Sub TestGeoCleanTolerance11()
+
+        Debug.WriteLine("")
+        Debug.WriteLine("========================================")
+        Debug.WriteLine("CLEAN TOLERANCE TEST 11")
+        Debug.WriteLine("Line-to-Arc Tangency Verification")
+        Debug.WriteLine("========================================")
+
+        Const cleanTol As Double = 0.01
+        Const testTolerance As Double = 0.000000001
+
+        Dim testLayer As New Layer With {
+            .ID = 1,
+            .Name = "CleanToleranceTest"
+        }
+
+        Dim lineOffsets As Double() = {
+            0.0,
+            -0.000001,
+            0.000001
+        }
+
+        Dim caseNames As String() = {
+            "A - Exact Tangent",
+            "B - Near Tangent Outside",
+            "C - Near Tangent Inside"
+        }
+
+        Dim allPassed As Boolean = True
+
+        For caseIndex As Integer = 0 To 2
+
+            Dim lineY As Double = lineOffsets(caseIndex)
+
+            Dim lineA As New GeoLine With {
+                .StartPoint = New GeoPoint With {
+                    .X = 0.0,
+                    .Y = lineY
+                },
+                .EndPoint = New GeoPoint With {
+                    .X = 0.995,
+                    .Y = lineY
+                },
+                .Association = testLayer
+            }
+
+            Dim startAngle As Double = 270.3
+
+            Dim startRadians As Double =
+                startAngle * Math.PI / 180.0
+
+            Dim arcB As New GeoArc With {
+                .Center = New GeoPoint With {
+                    .X = 1.0,
+                    .Y = 1.0
+                },
+                .Radius = 1.0,
+                .StartAngle = startAngle,
+                .EndAngle = 360.0,
+                .IsClockwise = False,
+                .StartPoint = New GeoPoint With {
+                    .X = 1.0 + Math.Cos(startRadians),
+                    .Y = 1.0 + Math.Sin(startRadians)
+                },
+                .EndPoint = New GeoPoint With {
+                    .X = 2.0,
+                    .Y = 1.0
+                },
+                .Association = testLayer
+            }
+
+            Dim geometry As New List(Of GeoEntity) From {
+                lineA,
+                arcB
+            }
+
+            Dim originalLineEndX As Double =
+                lineA.EndPoint.X
+
+            Dim originalLineEndY As Double =
+                lineA.EndPoint.Y
+
+            Dim originalLineAngle As Double =
+                lineA.Angle
+
+            Dim originalArcStartX As Double =
+                arcB.StartPoint.X
+
+            Dim originalArcStartY As Double =
+                arcB.StartPoint.Y
+
+            Dim originalArcStartAngle As Double =
+                arcB.StartAngle
+
+            Dim originalArcSweep As Double =
+                arcB.SweepAngle
+
+            Dim originalCenter As GeoPoint =
+                arcB.Center
+
+            Dim intersections =
+                GetCleanLineArcIntersections(lineA, arcB)
+
+            Dim expectedIntersectionCount As Integer
+
+            Select Case caseIndex
+
+                Case 0
+                    expectedIntersectionCount = 1
+
+                Case 1
+                    expectedIntersectionCount = 0
+
+                Case Else
+                    expectedIntersectionCount = 2
+
+            End Select
+
+            Debug.WriteLine("")
+            Debug.WriteLine(caseNames(caseIndex))
+            Debug.WriteLine("----------------------------------------")
+
+            Debug.WriteLine($"Line Y: {lineY:F9}")
+
+            Debug.WriteLine(
+                $"Intersection Count: {intersections.Count}")
+
+            Debug.WriteLine(
+                $"Expected Intersection Count: {expectedIntersectionCount}")
+
+            ApplyGeoCleanTolerance(geometry, cleanTol)
+
+            Debug.WriteLine(
+                $"Line End: {lineA.EndPoint.X:F9}, {lineA.EndPoint.Y:F9}")
+
+            Debug.WriteLine(
+                $"Arc Start: {arcB.StartPoint.X:F9}, {arcB.StartPoint.Y:F9}")
+
+            Debug.WriteLine(
+                $"Arc Start Angle: {originalArcStartAngle:F6} -> {arcB.StartAngle:F6}")
+
+            Debug.WriteLine(
+                $"Arc Sweep: {originalArcSweep:F6} -> {arcB.SweepAngle:F6}")
+
+            ' These properties must remain unchanged
+            ' regardless of the correction result.
+            Dim passed As Boolean =
+                intersections.Count = expectedIntersectionCount AndAlso
+                lineA.StartPoint.X = 0.0 AndAlso
+                lineA.StartPoint.Y = lineY AndAlso
+                lineA.Angle = originalLineAngle AndAlso
+                Object.ReferenceEquals(arcB.Center, originalCenter) AndAlso
+                arcB.Center.X = 1.0 AndAlso
+                arcB.Center.Y = 1.0 AndAlso
+                arcB.Radius = 1.0 AndAlso
+                Not arcB.IsClockwise AndAlso
+                arcB.EndAngle = 360.0 AndAlso
+                arcB.EndPoint.X = 2.0 AndAlso
+                arcB.EndPoint.Y = 1.0
+
+            If caseIndex = 0 Then
+
+                ' Exact tangent: both endpoints must
+                ' reach the unique intersection.
+                passed =
+                    passed AndAlso
+                    Math.Abs(lineA.EndPoint.X - 1.0) <= testTolerance AndAlso
+                    Math.Abs(lineA.EndPoint.Y) <= testTolerance AndAlso
+                    Math.Abs(arcB.StartPoint.X - 1.0) <= testTolerance AndAlso
+                    Math.Abs(arcB.StartPoint.Y) <= testTolerance AndAlso
+                    Math.Abs(arcB.StartAngle - 270.0) <= testTolerance AndAlso
+                    Math.Abs(arcB.SweepAngle - 90.0) <= testTolerance
+
+            Else
+
+                ' Outside tangent: no intersection.
+                ' Inside tangent: ambiguous intersections.
+                ' Neither condition permits correction.
+                passed =
+                    passed AndAlso
+                    lineA.EndPoint.X = originalLineEndX AndAlso
+                    lineA.EndPoint.Y = originalLineEndY AndAlso
+                    arcB.StartPoint.X = originalArcStartX AndAlso
+                    arcB.StartPoint.Y = originalArcStartY AndAlso
+                    arcB.StartAngle = originalArcStartAngle AndAlso
+                    arcB.SweepAngle = originalArcSweep
+
+            End If
+
+            Debug.WriteLine(
+                "CASE RESULT: " & If(passed, "PASS", "FAIL"))
+
+            allPassed = allPassed AndAlso passed
+
+        Next
+
+        Debug.WriteLine("")
+        Debug.WriteLine(
+            "TEST 11 RESULT: " & If(allPassed, "PASS", "FAIL"))
+
+        Debug.WriteLine("========================================")
+
+    End Sub
+
+    Public Sub TestGeoCleanTolerance12()
+
+        Debug.WriteLine("")
+        Debug.WriteLine("========================================")
+        Debug.WriteLine("CLEAN TOLERANCE TEST 12")
+        Debug.WriteLine("Arc-to-Arc Intersection")
+        Debug.WriteLine("========================================")
+
+        Const cleanTol As Double = 0.01
+        Const testTolerance As Double = 0.000000001
+
+        Dim testLayer As New Layer With {
+            .ID = 1,
+            .Name = "CleanToleranceTest"
+        }
+
+        Dim startAngleA As Double = 45.0
+        Dim endAngleA As Double = 89.7
+
+        Dim startRadiansA As Double =
+            startAngleA * Math.PI / 180.0
+
+        Dim endRadiansA As Double =
+            endAngleA * Math.PI / 180.0
+
+        Dim arcA As New GeoArc With {
+            .Center = New GeoPoint With {
+                .X = 0.0,
+                .Y = 0.0
+            },
+            .Radius = 1.0,
+            .StartAngle = startAngleA,
+            .EndAngle = endAngleA,
+            .IsClockwise = False,
+            .StartPoint = New GeoPoint With {
+                .X = Math.Cos(startRadiansA),
+                .Y = Math.Sin(startRadiansA)
+            },
+            .EndPoint = New GeoPoint With {
+                .X = Math.Cos(endRadiansA),
+                .Y = Math.Sin(endRadiansA)
+            },
+            .Association = testLayer
+        }
+
+        Dim startAngleB As Double = 179.7
+
+        Dim startRadiansB As Double =
+            startAngleB * Math.PI / 180.0
+
+        Dim arcB As New GeoArc With {
+            .Center = New GeoPoint With {
+                .X = 1.0,
+                .Y = 1.0
+            },
+            .Radius = 1.0,
+            .StartAngle = startAngleB,
+            .EndAngle = 90.0,
+            .IsClockwise = True,
+            .StartPoint = New GeoPoint With {
+                .X = 1.0 + Math.Cos(startRadiansB),
+                .Y = 1.0 + Math.Sin(startRadiansB)
+            },
+            .EndPoint = New GeoPoint With {
+                .X = 1.0,
+                .Y = 2.0
+            },
+            .Association = testLayer
+        }
+
+        Dim geometry As New List(Of GeoEntity) From {
+            arcA,
+            arcB
+        }
+
+        Dim originalCenterA As GeoPoint = arcA.Center
+        Dim originalCenterB As GeoPoint = arcB.Center
+
+        Dim originalStartXA As Double = arcA.StartPoint.X
+        Dim originalStartYA As Double = arcA.StartPoint.Y
+
+        Dim originalSweepA As Double = arcA.SweepAngle
+        Dim originalSweepB As Double = arcB.SweepAngle
+
+        Dim originalLengthA As Double = arcA.ArcLength
+        Dim originalLengthB As Double = arcB.ArcLength
+
+        Dim intersections =
+            GetCleanArcArcIntersections(arcA, arcB)
+
+        Debug.WriteLine($"Clean Tolerance: {cleanTol:F6}")
+
+        Debug.WriteLine(
+            $"Intersection Count: {intersections.Count}")
+
+        Debug.WriteLine("")
+        Debug.WriteLine("BEFORE:")
+
+        Debug.WriteLine(
+            $"Arc A End: {arcA.EndPoint.X:F6}, {arcA.EndPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Arc B Start: {arcB.StartPoint.X:F6}, {arcB.StartPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Arc A Sweep: {arcA.SweepAngle:F6}")
+
+        Debug.WriteLine(
+            $"Arc B Sweep: {arcB.SweepAngle:F6}")
+
+        ApplyGeoCleanTolerance(geometry, cleanTol)
+
+        Debug.WriteLine("")
+        Debug.WriteLine("AFTER:")
+
+        Debug.WriteLine(
+            $"Arc A End: {arcA.EndPoint.X:F6}, {arcA.EndPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Arc B Start: {arcB.StartPoint.X:F6}, {arcB.StartPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Arc A Center: {arcA.Center.X:F6}, {arcA.Center.Y:F6}")
+
+        Debug.WriteLine(
+            $"Arc B Center: {arcB.Center.X:F6}, {arcB.Center.Y:F6}")
+
+        Debug.WriteLine(
+            $"Arc A Radius: {arcA.Radius:F6}")
+
+        Debug.WriteLine(
+            $"Arc B Radius: {arcB.Radius:F6}")
+
+        Debug.WriteLine(
+            $"Arc A Clockwise: {arcA.IsClockwise}")
+
+        Debug.WriteLine(
+            $"Arc B Clockwise: {arcB.IsClockwise}")
+
+        Debug.WriteLine(
+            $"Arc A End Angle: {endAngleA:F6} -> {arcA.EndAngle:F6}")
+
+        Debug.WriteLine(
+            $"Arc B Start Angle: {startAngleB:F6} -> {arcB.StartAngle:F6}")
+
+        Debug.WriteLine(
+            $"Arc A Sweep: {originalSweepA:F6} -> {arcA.SweepAngle:F6}")
+
+        Debug.WriteLine(
+            $"Arc B Sweep: {originalSweepB:F6} -> {arcB.SweepAngle:F6}")
+
+        Debug.WriteLine(
+            $"Arc A Length: {originalLengthA:F6} -> {arcA.ArcLength:F6}")
+
+        Debug.WriteLine(
+            $"Arc B Length: {originalLengthB:F6} -> {arcB.ArcLength:F6}")
+
+        Dim passed As Boolean =
+            intersections.Count = 2 AndAlso
+            Math.Abs(arcA.EndPoint.X) <= testTolerance AndAlso
+            Math.Abs(arcA.EndPoint.Y - 1.0) <= testTolerance AndAlso
+            Math.Abs(arcB.StartPoint.X) <= testTolerance AndAlso
+            Math.Abs(arcB.StartPoint.Y - 1.0) <= testTolerance AndAlso
+            arcA.StartPoint.X = originalStartXA AndAlso
+            arcA.StartPoint.Y = originalStartYA AndAlso
+            arcB.EndPoint.X = 1.0 AndAlso
+            arcB.EndPoint.Y = 2.0 AndAlso
+            Object.ReferenceEquals(arcA.Center, originalCenterA) AndAlso
+            Object.ReferenceEquals(arcB.Center, originalCenterB) AndAlso
+            arcA.Center.X = 0.0 AndAlso
+            arcA.Center.Y = 0.0 AndAlso
+            arcB.Center.X = 1.0 AndAlso
+            arcB.Center.Y = 1.0 AndAlso
+            arcA.Radius = 1.0 AndAlso
+            arcB.Radius = 1.0 AndAlso
+            Not arcA.IsClockwise AndAlso
+            arcB.IsClockwise AndAlso
+            arcA.StartAngle = 45.0 AndAlso
+            arcB.EndAngle = 90.0 AndAlso
+            Math.Abs(arcA.EndAngle - 90.0) <= testTolerance AndAlso
+            Math.Abs(arcB.StartAngle - 180.0) <= testTolerance AndAlso
+            Math.Abs(arcA.SweepAngle - 45.0) <= testTolerance AndAlso
+            Math.Abs(arcB.SweepAngle - 90.0) <= testTolerance AndAlso
+            Math.Abs(arcA.ArcLength - Math.PI / 4.0) <= testTolerance AndAlso
+            Math.Abs(arcB.ArcLength - Math.PI / 2.0) <= testTolerance AndAlso
+            arcA.ArcLength > originalLengthA AndAlso
+            arcB.ArcLength > originalLengthB
+
+        Debug.WriteLine("")
+        Debug.WriteLine(
+            "TEST 12 RESULT: " & If(passed, "PASS", "FAIL"))
+
+        Debug.WriteLine("========================================")
+
+    End Sub
+
+    Public Sub TestGeoCleanTolerance13()
+
+        Debug.WriteLine("")
+        Debug.WriteLine("========================================")
+        Debug.WriteLine("CLEAN TOLERANCE TEST 13")
+        Debug.WriteLine("Coincident Supporting Circles")
+        Debug.WriteLine("========================================")
+
+        Const cleanTol As Double = 0.01
+
+        Dim testLayer As New Layer With {
+            .ID = 1,
+            .Name = "CleanToleranceTest"
+        }
+
+        Dim arcA As New GeoArc With {
+            .Center = New GeoPoint With {
+                .X = 0.0,
+                .Y = 0.0
+            },
+            .Radius = 1.0,
+            .StartAngle = 0.0,
+            .EndAngle = 90.0,
+            .IsClockwise = False,
+            .StartPoint = New GeoPoint With {
+                .X = 1.0,
+                .Y = 0.0
+            },
+            .EndPoint = New GeoPoint With {
+                .X = 0.0,
+                .Y = 1.0
+            },
+            .Association = testLayer
+        }
+
+        Dim startAngleB As Double = 90.3
+
+        Dim startRadiansB As Double =
+            startAngleB * Math.PI / 180.0
+
+        Dim arcB As New GeoArc With {
+            .Center = New GeoPoint With {
+                .X = 0.0,
+                .Y = 0.0
+            },
+            .Radius = 1.0,
+            .StartAngle = startAngleB,
+            .EndAngle = 180.0,
+            .IsClockwise = False,
+            .StartPoint = New GeoPoint With {
+                .X = Math.Cos(startRadiansB),
+                .Y = Math.Sin(startRadiansB)
+            },
+            .EndPoint = New GeoPoint With {
+                .X = -1.0,
+                .Y = 0.0
+            },
+            .Association = testLayer
+        }
+
+        Dim geometry As New List(Of GeoEntity) From {
+            arcA,
+            arcB
+        }
+
+        Dim originalCenterA As GeoPoint = arcA.Center
+        Dim originalCenterB As GeoPoint = arcB.Center
+
+        Dim originalStartXB As Double = arcB.StartPoint.X
+        Dim originalStartYB As Double = arcB.StartPoint.Y
+
+        Dim originalSweepA As Double = arcA.SweepAngle
+        Dim originalSweepB As Double = arcB.SweepAngle
+
+        Dim originalLengthA As Double = arcA.ArcLength
+        Dim originalLengthB As Double = arcB.ArcLength
+
+        Dim dx As Double =
+            arcB.StartPoint.X - arcA.EndPoint.X
+
+        Dim dy As Double =
+            arcB.StartPoint.Y - arcA.EndPoint.Y
+
+        Dim endpointGap As Double =
+            Math.Sqrt(dx * dx + dy * dy)
+
+        Dim sharedCenterReference As Boolean =
+            Object.ReferenceEquals(arcA.Center, arcB.Center)
+
+        Dim intersections =
+            GetCleanArcArcIntersections(arcA, arcB)
+
+        Debug.WriteLine($"Clean Tolerance: {cleanTol:F6}")
+
+        Debug.WriteLine(
+            $"Original Endpoint Gap: {endpointGap:F6}")
+
+        Debug.WriteLine(
+            $"Shared Center Reference: {sharedCenterReference}")
+
+        Debug.WriteLine(
+            $"Intersection Count: {intersections.Count}")
+
+        Debug.WriteLine("")
+        Debug.WriteLine("BEFORE:")
+
+        Debug.WriteLine(
+            $"Arc A End: {arcA.EndPoint.X:F6}, {arcA.EndPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Arc B Start: {arcB.StartPoint.X:F6}, {arcB.StartPoint.Y:F6}")
+
+        ApplyGeoCleanTolerance(geometry, cleanTol)
+
+        Debug.WriteLine("")
+        Debug.WriteLine("AFTER:")
+
+        Debug.WriteLine(
+            $"Arc A End: {arcA.EndPoint.X:F6}, {arcA.EndPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Arc B Start: {arcB.StartPoint.X:F6}, {arcB.StartPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Arc A Center: {arcA.Center.X:F6}, {arcA.Center.Y:F6}")
+
+        Debug.WriteLine(
+            $"Arc B Center: {arcB.Center.X:F6}, {arcB.Center.Y:F6}")
+
+        Debug.WriteLine(
+            $"Arc A End Angle: 90.000000 -> {arcA.EndAngle:F6}")
+
+        Debug.WriteLine(
+            $"Arc B Start Angle: {startAngleB:F6} -> {arcB.StartAngle:F6}")
+
+        Debug.WriteLine(
+            $"Arc A Sweep: {originalSweepA:F6} -> {arcA.SweepAngle:F6}")
+
+        Debug.WriteLine(
+            $"Arc B Sweep: {originalSweepB:F6} -> {arcB.SweepAngle:F6}")
+
+        Debug.WriteLine(
+            $"Arc A Length: {originalLengthA:F6} -> {arcA.ArcLength:F6}")
+
+        Debug.WriteLine(
+            $"Arc B Length: {originalLengthB:F6} -> {arcB.ArcLength:F6}")
+
+        ' Coincident supporting circles have no
+        ' unique theoretical intersection.
+        ' All original geometry must be preserved.
+        Dim passed As Boolean =
+            endpointGap > 0.0 AndAlso
+            endpointGap <= cleanTol AndAlso
+            Not sharedCenterReference AndAlso
+            intersections.Count = 0 AndAlso
+            arcA.StartPoint.X = 1.0 AndAlso
+            arcA.StartPoint.Y = 0.0 AndAlso
+            arcA.EndPoint.X = 0.0 AndAlso
+            arcA.EndPoint.Y = 1.0 AndAlso
+            arcB.StartPoint.X = originalStartXB AndAlso
+            arcB.StartPoint.Y = originalStartYB AndAlso
+            arcB.EndPoint.X = -1.0 AndAlso
+            arcB.EndPoint.Y = 0.0 AndAlso
+            Object.ReferenceEquals(
+                arcA.Center, originalCenterA) AndAlso
+            Object.ReferenceEquals(
+                arcB.Center, originalCenterB) AndAlso
+            arcA.Center.X = 0.0 AndAlso
+            arcA.Center.Y = 0.0 AndAlso
+            arcB.Center.X = 0.0 AndAlso
+            arcB.Center.Y = 0.0 AndAlso
+            arcA.Radius = 1.0 AndAlso
+            arcB.Radius = 1.0 AndAlso
+            Not arcA.IsClockwise AndAlso
+            Not arcB.IsClockwise AndAlso
+            arcA.StartAngle = 0.0 AndAlso
+            arcA.EndAngle = 90.0 AndAlso
+            arcB.StartAngle = startAngleB AndAlso
+            arcB.EndAngle = 180.0 AndAlso
+            arcA.SweepAngle = originalSweepA AndAlso
+            arcB.SweepAngle = originalSweepB AndAlso
+            arcA.ArcLength = originalLengthA AndAlso
+            arcB.ArcLength = originalLengthB
+
+        Debug.WriteLine("")
+        Debug.WriteLine(
+            "TEST 13 RESULT: " & If(passed, "PASS", "FAIL"))
+
+        Debug.WriteLine("========================================")
+
+    End Sub
+
+    Public Sub TestGeoCleanTolerance14()
+
+        Debug.WriteLine("")
+        Debug.WriteLine("========================================")
+        Debug.WriteLine("CLEAN TOLERANCE TEST 14")
+        Debug.WriteLine("Ambiguous Intersection Candidates")
+        Debug.WriteLine("========================================")
+
+        Const cleanTol As Double = 0.01
+
+        Dim testLayer As New Layer With {
+            .ID = 1,
+            .Name = "CleanToleranceTest"
+        }
+
+        Dim lineA As New GeoLine With {
+            .StartPoint = New GeoPoint With {
+                .X = 0.0,
+                .Y = 0.0
+            },
+            .EndPoint = New GeoPoint With {
+                .X = 1.0,
+                .Y = 0.0
+            },
+            .Association = testLayer
+        }
+
+        Dim lineB As New GeoLine With {
+            .StartPoint = New GeoPoint With {
+                .X = 0.996,
+                .Y = 0.005
+            },
+            .EndPoint = New GeoPoint With {
+                .X = 0.996,
+                .Y = 1.0
+            },
+            .Association = testLayer
+        }
+
+        Dim lineC As New GeoLine With {
+            .StartPoint = New GeoPoint With {
+                .X = 1.006,
+                .Y = 0.005
+            },
+            .EndPoint = New GeoPoint With {
+                .X = 1.006,
+                .Y = 1.0
+            },
+            .Association = testLayer
+        }
+
+        Dim geometry As New List(Of GeoEntity) From {
+            lineA,
+            lineB,
+            lineC
+        }
+
+        Dim protectedPoints As HashSet(Of GeoPoint) =
+            GetProtectedCleanPoints(geometry)
+
+        Dim candidates =
+            CollectCleanLineCandidates(
+                geometry,
+                protectedPoints,
+                cleanTol)
+
+        Dim resolvedCandidates =
+            ResolveCleanCandidates(
+                geometry,
+                protectedPoints,
+                cleanTol)
+
+        Dim lineAEndpointCandidateCount As Integer = 0
+
+        For Each candidate In candidates
+
+            If Object.ReferenceEquals(
+                candidate.PointA, lineA.EndPoint) OrElse
+               Object.ReferenceEquals(
+                candidate.PointB, lineA.EndPoint) Then
+
+                lineAEndpointCandidateCount += 1
+
+            End If
+
+        Next
+
+        Debug.WriteLine($"Clean Tolerance: {cleanTol:F6}")
+
+        Debug.WriteLine(
+            $"Protected Point Count: {protectedPoints.Count}")
+
+        Debug.WriteLine(
+            $"Original Candidate Count: {candidates.Count}")
+
+        Debug.WriteLine(
+            $"Line A Endpoint Candidate Count: {lineAEndpointCandidateCount}")
+
+        For Each candidate In candidates
+
+            Debug.WriteLine(
+                $"Candidate Target: {candidate.TargetX:F6}, {candidate.TargetY:F6}")
+
+        Next
+
+        Debug.WriteLine(
+            $"Resolved Candidate Count: {resolvedCandidates.Count}")
+
+        Debug.WriteLine("")
+        Debug.WriteLine("BEFORE:")
+
+        Debug.WriteLine(
+            $"Line A End: {lineA.EndPoint.X:F6}, {lineA.EndPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Line B Start: {lineB.StartPoint.X:F6}, {lineB.StartPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Line C Start: {lineC.StartPoint.X:F6}, {lineC.StartPoint.Y:F6}")
+
+        ApplyGeoCleanTolerance(geometry, cleanTol)
+
+        Debug.WriteLine("")
+        Debug.WriteLine("AFTER:")
+
+        Debug.WriteLine(
+            $"Line A End: {lineA.EndPoint.X:F6}, {lineA.EndPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Line B Start: {lineB.StartPoint.X:F6}, {lineB.StartPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Line C Start: {lineC.StartPoint.X:F6}, {lineC.StartPoint.Y:F6}")
+
+        ' Both candidates are individually valid,
+        ' but they compete for the same endpoint.
+        ' Neither candidate may be applied.
+        Dim passed As Boolean =
+            protectedPoints.Count = 0 AndAlso
+            candidates.Count = 2 AndAlso
+            lineAEndpointCandidateCount = 2 AndAlso
+            resolvedCandidates.Count = 0 AndAlso
+            lineA.StartPoint.X = 0.0 AndAlso
+            lineA.StartPoint.Y = 0.0 AndAlso
+            lineA.EndPoint.X = 1.0 AndAlso
+            lineA.EndPoint.Y = 0.0 AndAlso
+            lineB.StartPoint.X = 0.996 AndAlso
+            lineB.StartPoint.Y = 0.005 AndAlso
+            lineB.EndPoint.X = 0.996 AndAlso
+            lineB.EndPoint.Y = 1.0 AndAlso
+            lineC.StartPoint.X = 1.006 AndAlso
+            lineC.StartPoint.Y = 0.005 AndAlso
+            lineC.EndPoint.X = 1.006 AndAlso
+            lineC.EndPoint.Y = 1.0
+
+        Debug.WriteLine("")
+        Debug.WriteLine(
+            "TEST 14 RESULT: " & If(passed, "PASS", "FAIL"))
+
+        Debug.WriteLine("========================================")
+
+    End Sub
+
+    Public Sub TestGeoCleanTolerance15()
+
+        Debug.WriteLine("")
+        Debug.WriteLine("========================================")
+        Debug.WriteLine("CLEAN TOLERANCE TEST 15")
+        Debug.WriteLine("Simultaneous Endpoint Corrections")
+        Debug.WriteLine("========================================")
+
+        Const cleanTol As Double = 0.01
+        Const testTolerance As Double = 0.000000001
+
+        Dim testLayer As New Layer With {
+            .ID = 1,
+            .Name = "CleanToleranceTest"
+        }
+
+        Dim lineA As New GeoLine With {
+            .StartPoint = New GeoPoint With {
+                .X = 0.005,
+                .Y = 0.0
+            },
+            .EndPoint = New GeoPoint With {
+                .X = 0.995,
+                .Y = 0.0
+            },
+            .Association = testLayer
+        }
+
+        Dim lineB As New GeoLine With {
+            .StartPoint = New GeoPoint With {
+                .X = 0.0,
+                .Y = 0.005
+            },
+            .EndPoint = New GeoPoint With {
+                .X = 0.0,
+                .Y = 1.0
+            },
+            .Association = testLayer
+        }
+
+        Dim lineC As New GeoLine With {
+            .StartPoint = New GeoPoint With {
+                .X = 1.0,
+                .Y = 0.005
+            },
+            .EndPoint = New GeoPoint With {
+                .X = 1.0,
+                .Y = 1.0
+            },
+            .Association = testLayer
+        }
+
+        Dim geometry As New List(Of GeoEntity) From {
+            lineA,
+            lineB,
+            lineC
+        }
+
+        Dim originalAngleA As Double = lineA.Angle
+        Dim originalAngleB As Double = lineB.Angle
+        Dim originalAngleC As Double = lineC.Angle
+
+        Dim originalLengthA As Double = lineA.Length
+        Dim originalLengthB As Double = lineB.Length
+        Dim originalLengthC As Double = lineC.Length
+
+        Dim protectedPoints As HashSet(Of GeoPoint) =
+            GetProtectedCleanPoints(geometry)
+
+        Dim candidates =
+            CollectCleanLineCandidates(
+                geometry,
+                protectedPoints,
+                cleanTol)
+
+        Dim resolvedCandidates =
+            ResolveCleanCandidates(
+                geometry,
+                protectedPoints,
+                cleanTol)
+
+        Dim validatedCandidates =
+            ValidateResolvedCleanCandidates(
+                resolvedCandidates)
+
+        Debug.WriteLine($"Clean Tolerance: {cleanTol:F6}")
+
+        Debug.WriteLine(
+            $"Protected Point Count: {protectedPoints.Count}")
+
+        Debug.WriteLine(
+            $"Original Candidate Count: {candidates.Count}")
+
+        Debug.WriteLine(
+            $"Resolved Candidate Count: {resolvedCandidates.Count}")
+
+        Debug.WriteLine(
+            $"Validated Candidate Count: {validatedCandidates.Count}")
+
+        Debug.WriteLine("")
+        Debug.WriteLine("BEFORE:")
+
+        Debug.WriteLine(
+            $"Line A Start: {lineA.StartPoint.X:F6}, {lineA.StartPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Line A End: {lineA.EndPoint.X:F6}, {lineA.EndPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Line B Start: {lineB.StartPoint.X:F6}, {lineB.StartPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Line C Start: {lineC.StartPoint.X:F6}, {lineC.StartPoint.Y:F6}")
+
+        ApplyGeoCleanTolerance(geometry, cleanTol)
+
+        Debug.WriteLine("")
+        Debug.WriteLine("AFTER:")
+
+        Debug.WriteLine(
+            $"Line A Start: {lineA.StartPoint.X:F6}, {lineA.StartPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Line A End: {lineA.EndPoint.X:F6}, {lineA.EndPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Line B Start: {lineB.StartPoint.X:F6}, {lineB.StartPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Line C Start: {lineC.StartPoint.X:F6}, {lineC.StartPoint.Y:F6}")
+
+        Debug.WriteLine(
+            $"Line A Length: {originalLengthA:F6} -> {lineA.Length:F6}")
+
+        Debug.WriteLine(
+            $"Line B Length: {originalLengthB:F6} -> {lineB.Length:F6}")
+
+        Debug.WriteLine(
+            $"Line C Length: {originalLengthC:F6} -> {lineC.Length:F6}")
+
+        Debug.WriteLine(
+            $"Line A Angle: {originalAngleA:F6} -> {lineA.Angle:F6}")
+
+        Debug.WriteLine(
+            $"Line B Angle: {originalAngleB:F6} -> {lineB.Angle:F6}")
+
+        Debug.WriteLine(
+            $"Line C Angle: {originalAngleC:F6} -> {lineC.Angle:F6}")
+
+        Dim passed As Boolean =
+            protectedPoints.Count = 0 AndAlso
+            candidates.Count = 2 AndAlso
+            resolvedCandidates.Count = 2 AndAlso
+            validatedCandidates.Count = 2 AndAlso
+            Math.Abs(lineA.StartPoint.X) <= testTolerance AndAlso
+            Math.Abs(lineA.StartPoint.Y) <= testTolerance AndAlso
+            Math.Abs(lineA.EndPoint.X - 1.0) <= testTolerance AndAlso
+            Math.Abs(lineA.EndPoint.Y) <= testTolerance AndAlso
+            Math.Abs(lineB.StartPoint.X) <= testTolerance AndAlso
+            Math.Abs(lineB.StartPoint.Y) <= testTolerance AndAlso
+            Math.Abs(lineC.StartPoint.X - 1.0) <= testTolerance AndAlso
+            Math.Abs(lineC.StartPoint.Y) <= testTolerance AndAlso
+            lineB.EndPoint.X = 0.0 AndAlso
+            lineB.EndPoint.Y = 1.0 AndAlso
+            lineC.EndPoint.X = 1.0 AndAlso
+            lineC.EndPoint.Y = 1.0 AndAlso
+            Math.Abs(lineA.Angle - originalAngleA) <= testTolerance AndAlso
+            Math.Abs(lineB.Angle - originalAngleB) <= testTolerance AndAlso
+            Math.Abs(lineC.Angle - originalAngleC) <= testTolerance AndAlso
+            Math.Abs(lineA.Length - 1.0) <= testTolerance AndAlso
+            Math.Abs(lineB.Length - 1.0) <= testTolerance AndAlso
+            Math.Abs(lineC.Length - 1.0) <= testTolerance
+
+        Debug.WriteLine("")
+        Debug.WriteLine(
+            "TEST 15 RESULT: " & If(passed, "PASS", "FAIL"))
+
+        Debug.WriteLine("========================================")
+
+    End Sub
+
+    Public Sub TestGeoCleanTolerance16()
+
+        Debug.WriteLine("")
+        Debug.WriteLine("========================================")
+        Debug.WriteLine("CLEAN TOLERANCE TEST 16")
+        Debug.WriteLine("Entity Collapse and Reversal Protection")
+        Debug.WriteLine("========================================")
+
+        Const cleanTol As Double = 0.01
+
+        Dim testLayer As New Layer With {
+            .ID = 1,
+            .Name = "CleanToleranceTest"
+        }
+
+        Dim lineA As New GeoLine With {
+            .StartPoint = New GeoPoint With {
+                .X = 0.0,
+                .Y = 0.0
+            },
+            .EndPoint = New GeoPoint With {
+                .X = 0.015,
+                .Y = 0.0
+            },
+            .Association = testLayer
+        }
+
+        Dim lineB As New GeoLine With {
+            .StartPoint = New GeoPoint With {
+                .X = 0.009,
+                .Y = 0.005
+            },
+            .EndPoint = New GeoPoint With {
+                .X = 0.009,
+                .Y = 1.0
+            },
+            .Association = testLayer
+        }
+
+        Dim lineC As New GeoLine With {
+            .StartPoint = New GeoPoint With {
+                .X = 0.006,
+                .Y = -0.005
+            },
+            .EndPoint = New GeoPoint With {
+                .X = 0.006,
+                .Y = -1.0
+            },
+            .Association = testLayer
+        }
+
+        Dim geometry As New List(Of GeoEntity) From {
+            lineA,
+            lineB,
+            lineC
+        }
+
+        ' Verify each proposed endpoint correction
+        ' independently against the original geometry.
+        Dim startCorrectionValid As Boolean =
+            CanMoveCleanLineEndpoint(
+                lineA,
+                lineA.StartPoint,
+                0.009,
+                0.0,
+                cleanTol)
+
+        Dim endCorrectionValid As Boolean =
+            CanMoveCleanLineEndpoint(
+                lineA,
+                lineA.EndPoint,
+                0.006,
+                0.0,
+                cleanTol)
+
+        Dim lineBCorrectionValid As Boolean =
+            CanMoveCleanLineEndpoint(
+                lineB,
+                lineB.StartPoint,
+                0.009,
+                0.0,
+                cleanTol)
+
+        Dim lineCCorrectionValid As Boolean =
+            CanMoveCleanLineEndpoint(
+                lineC,
+                lineC.StartPoint,
+                0.006,
+                0.0,
+                cleanTol)
+
+        ' Directly verify the combined line validation.
+        Dim combinedCorrectionValid As Boolean =
+            CanApplyCleanLineEndpoints(
+                lineA,
+                0.009,
+                0.0,
+                0.006,
+                0.0)
+
+        ' Also verify exact collapse.
+        Dim collapseCorrectionValid As Boolean =
+            CanApplyCleanLineEndpoints(
+                lineA,
+                0.0075,
+                0.0,
+                0.0075,
+                0.0)
+
+        ' Construct two synthetic resolved candidates
+        ' to isolate combined endpoint validation.
+        Dim resolvedCandidates As New List(Of (
+            EntityA As GeoEntity,
+            PointA As GeoPoint,
+            EntityB As GeoEntity,
+            PointB As GeoPoint,
+            TargetX As Double,
+            TargetY As Double,
+            TargetAngleA As Nullable(Of Double),
+            TargetAngleB As Nullable(Of Double)))
+
+        resolvedCandidates.Add((
+            lineA,
+            lineA.StartPoint,
+            lineB,
+            lineB.StartPoint,
+            0.009,
+            0.0,
+            Nothing,
+            Nothing))
+
+        resolvedCandidates.Add((
+            lineA,
+            lineA.EndPoint,
+            lineC,
+            lineC.StartPoint,
+            0.006,
+            0.0,
+            Nothing,
+            Nothing))
+
+        Dim validatedCandidates =
+            ValidateResolvedCleanCandidates(
+                resolvedCandidates)
+
+        Debug.WriteLine($"Clean Tolerance: {cleanTol:F6}")
+
+        Debug.WriteLine("")
+        Debug.WriteLine("INDIVIDUAL VALIDATION:")
+
+        Debug.WriteLine(
+            $"Line A Start Correction Valid: {startCorrectionValid}")
+
+        Debug.WriteLine(
+            $"Line A End Correction Valid: {endCorrectionValid}")
+
+        Debug.WriteLine(
+            $"Line B Correction Valid: {lineBCorrectionValid}")
+
+        Debug.WriteLine(
+            $"Line C Correction Valid: {lineCCorrectionValid}")
+
+        Debug.WriteLine("")
+        Debug.WriteLine("COMBINED VALIDATION:")
+
+        Debug.WriteLine(
+            $"Original Directed Length: {0.015:F6}")
+
+        Debug.WriteLine(
+            $"Proposed Directed Length: {0.006 - 0.009:F6}")
+
+        Debug.WriteLine(
+            $"Combined Correction Valid: {combinedCorrectionValid}")
+
+        Debug.WriteLine(
+            $"Collapse Correction Valid: {collapseCorrectionValid}")
+
+        Debug.WriteLine(
+            $"Synthetic Resolved Candidate Count: {resolvedCandidates.Count}")
+
+        Debug.WriteLine(
+            $"Validated Candidate Count: {validatedCandidates.Count}")
+
+        ' Validation must not modify the geometry.
+        Dim geometryUnchanged As Boolean =
+            lineA.StartPoint.X = 0.0 AndAlso
+            lineA.StartPoint.Y = 0.0 AndAlso
+            lineA.EndPoint.X = 0.015 AndAlso
+            lineA.EndPoint.Y = 0.0 AndAlso
+            lineB.StartPoint.X = 0.009 AndAlso
+            lineB.StartPoint.Y = 0.005 AndAlso
+            lineB.EndPoint.X = 0.009 AndAlso
+            lineB.EndPoint.Y = 1.0 AndAlso
+            lineC.StartPoint.X = 0.006 AndAlso
+            lineC.StartPoint.Y = -0.005 AndAlso
+            lineC.EndPoint.X = 0.006 AndAlso
+            lineC.EndPoint.Y = -1.0
+
+        Debug.WriteLine(
+            $"Geometry Unchanged: {geometryUnchanged}")
+
+        Dim passed As Boolean =
+            startCorrectionValid AndAlso
+            endCorrectionValid AndAlso
+            lineBCorrectionValid AndAlso
+            lineCCorrectionValid AndAlso
+            Not combinedCorrectionValid AndAlso
+            Not collapseCorrectionValid AndAlso
+            resolvedCandidates.Count = 2 AndAlso
+            validatedCandidates.Count = 0 AndAlso
+            geometryUnchanged
+
+        Debug.WriteLine("")
+        Debug.WriteLine(
+            "TEST 16 RESULT: " & If(passed, "PASS", "FAIL"))
+
+        Debug.WriteLine("========================================")
+
+    End Sub
+
+    Public Sub TestGeoCleanTolerance17()
+
+        Debug.WriteLine("")
+        Debug.WriteLine("========================================")
+        Debug.WriteLine("CLEAN TOLERANCE TEST 17")
+        Debug.WriteLine("Arc Sweep Boundary Conditions")
+        Debug.WriteLine("========================================")
+
+        Const testTolerance As Double = 0.000000001
+
+        Dim testLayer As New Layer With {
+            .ID = 1,
+            .Name = "CleanToleranceTest"
+        }
+
+        Dim testCases As New List(Of (
+            Description As String,
+            OriginalStart As Double,
+            OriginalEnd As Double,
+            ProposedStart As Double,
+            ProposedEnd As Double,
+            ExpectedSweep As Double,
+            ExpectedValid As Boolean)) From {
+            (
+                "A - Valid Extension",
+                0.0, 90.0,
+                0.0, 91.0,
+                91.0, True
+            ),
+            (
+                "B - Valid Trimming",
+                0.0, 90.0,
+                0.0, 89.0,
+                89.0, True
+            ),
+            (
+                "C - Exact Collapse",
+                0.0, 1.0,
+                0.5, 0.5,
+                0.0, False
+            ),
+            (
+                "D - Sweep Reversal",
+                0.0, 1.0,
+                1.0, 0.0,
+                -1.0, False
+            ),
+            (
+                "E - Full Circle",
+                0.0, 359.0,
+                0.0, 360.0,
+                360.0, False
+            ),
+            (
+                "F - Beyond Full Circle",
+                0.0, 359.0,
+                0.0, 361.0,
+                361.0, False
+            ),
+            (
+                "G - Valid Zero Crossing",
+                350.0, 10.0,
+                349.0, 11.0,
+                22.0, True
+            ),
+            (
+                "H - Full Circle Representation Conflict",
+                350.0, 10.0,
+                350.0, -349.0,
+                21.0, False
+            )
+        }
+
+        Dim allPassed As Boolean = True
+        Dim passedCount As Integer = 0
+
+        For Each isClockwise As Boolean In {
+            False, True
+        }
+
+            Dim direction As Double =
+                If(isClockwise, -1.0, 1.0)
+
+            Debug.WriteLine("")
+            Debug.WriteLine(
+                "DIRECTION: " &
+                If(isClockwise, "CW", "CCW"))
+
+            For Each testCase In testCases
+
+                Dim originalStart As Double =
+                    testCase.OriginalStart * direction
+
+                Dim originalEnd As Double =
+                    testCase.OriginalEnd * direction
+
+                Dim proposedStart As Double =
+                    testCase.ProposedStart * direction
+
+                Dim proposedEnd As Double =
+                    testCase.ProposedEnd * direction
+
+                Dim startRadians As Double =
+                    originalStart * Math.PI / 180.0
+
+                Dim endRadians As Double =
+                    originalEnd * Math.PI / 180.0
+
+                Dim arc As New GeoArc With {
+                    .Center = New GeoPoint With {
+                        .X = 0.0,
+                        .Y = 0.0
+                    },
+                    .Radius = 1.0,
+                    .StartAngle = originalStart,
+                    .EndAngle = originalEnd,
+                    .IsClockwise = isClockwise,
+                    .StartPoint = New GeoPoint With {
+                        .X = Math.Cos(startRadians),
+                        .Y = Math.Sin(startRadians)
+                    },
+                    .EndPoint = New GeoPoint With {
+                        .X = Math.Cos(endRadians),
+                        .Y = Math.Sin(endRadians)
+                    },
+                    .Association = testLayer
+                }
+
+                Dim originalCenter As GeoPoint =
+                    arc.Center
+
+                Dim originalStartX As Double =
+                    arc.StartPoint.X
+
+                Dim originalStartY As Double =
+                    arc.StartPoint.Y
+
+                Dim originalEndX As Double =
+                    arc.EndPoint.X
+
+                Dim originalEndY As Double =
+                    arc.EndPoint.Y
+
+                Dim originalSweep As Double =
+                    arc.SweepAngle
+
+                Dim originalLength As Double =
+                    arc.ArcLength
+
+                Dim actualValid As Boolean =
+                    CanApplyCleanArcEndpoints(
+                        arc,
+                        proposedStart,
+                        proposedEnd)
+
+                Dim startDelta As Double =
+                    GetCleanAngularDelta(
+                        originalStart,
+                        proposedStart)
+
+                Dim endDelta As Double =
+                    GetCleanAngularDelta(
+                        originalEnd,
+                        proposedEnd)
+
+                Dim proposedSweep As Double =
+                    originalSweep +
+                    direction * (endDelta - startDelta)
+
+                Dim representedSweep As Double =
+                    ToolShapes.Geometry2D.GetDirectedArcSweep(
+                        proposedStart * Math.PI / 180.0,
+                        proposedEnd * Math.PI / 180.0,
+                        isClockwise) * 180.0 / Math.PI
+
+                Dim geometryUnchanged As Boolean =
+                    Object.ReferenceEquals(
+                        arc.Center, originalCenter) AndAlso
+                    arc.Center.X = 0.0 AndAlso
+                    arc.Center.Y = 0.0 AndAlso
+                    arc.Radius = 1.0 AndAlso
+                    arc.IsClockwise = isClockwise AndAlso
+                    arc.StartAngle = originalStart AndAlso
+                    arc.EndAngle = originalEnd AndAlso
+                    arc.StartPoint.X = originalStartX AndAlso
+                    arc.StartPoint.Y = originalStartY AndAlso
+                    arc.EndPoint.X = originalEndX AndAlso
+                    arc.EndPoint.Y = originalEndY AndAlso
+                    arc.SweepAngle = originalSweep AndAlso
+                    arc.ArcLength = originalLength
+
+                Dim passed As Boolean =
+                    actualValid = testCase.ExpectedValid AndAlso
+                    Math.Abs(
+                        proposedSweep -
+                        testCase.ExpectedSweep) <= testTolerance AndAlso
+                    geometryUnchanged
+
+                If testCase.ExpectedValid Then
+
+                    passed =
+                        passed AndAlso
+                        Math.Abs(
+                            representedSweep -
+                            testCase.ExpectedSweep) <= testTolerance
+
+                End If
+
+                Debug.WriteLine("")
+                Debug.WriteLine(testCase.Description)
+                Debug.WriteLine("----------------------------------------")
+
+                Debug.WriteLine(
+                    $"Original Sweep: {originalSweep:F6}")
+
+                Debug.WriteLine(
+                    $"Proposed Sweep: {proposedSweep:F6}")
+
+                Debug.WriteLine(
+                    $"Represented Sweep: {representedSweep:F6}")
+
+                Debug.WriteLine(
+                    $"Expected Valid: {testCase.ExpectedValid}")
+
+                Debug.WriteLine(
+                    $"Actual Valid: {actualValid}")
+
+                Debug.WriteLine(
+                    $"Geometry Unchanged: {geometryUnchanged}")
+
+                Debug.WriteLine(
+                    "CASE RESULT: " &
+                    If(passed, "PASS", "FAIL"))
+
+                If passed Then
+                    passedCount += 1
+                End If
+
+                allPassed = allPassed AndAlso passed
+
+            Next
+
+        Next
+
+        Debug.WriteLine("")
+        Debug.WriteLine(
+            $"Cases Passed: {passedCount} of {testCases.Count * 2}")
+
+        Debug.WriteLine(
+            "TEST 17 RESULT: " &
+            If(allPassed, "PASS", "FAIL"))
+
+        Debug.WriteLine("========================================")
+
+    End Sub
+
+
+    Public Sub TestGeoCleanTolerance18()
+
+        Debug.WriteLine("")
+        Debug.WriteLine("========================================")
+        Debug.WriteLine("CLEAN TOLERANCE TEST 18")
+        Debug.WriteLine("Collection Order Independence")
+        Debug.WriteLine("========================================")
+
+        Const cleanTol As Double = 0.01
+        Const testTolerance As Double = 0.000000001
+
+        Dim testLayer As New Layer With {
+            .ID = 1,
+            .Name = "CleanToleranceTest"
+        }
+
+        Dim originalCoordinates As Double(,) = {
+            {0.005, 0.0, 0.995, 0.0},
+            {0.0, 0.005, 0.0, 1.0},
+            {1.0, 0.005, 1.0, 1.0},
+            {10.0, 0.0, 11.0, 0.0},
+            {10.996, 0.005, 10.996, 1.0},
+            {11.006, 0.005, 11.006, 1.0}
+        }
+
+        Dim expectedCoordinates As Double(,) = {
+            {0.0, 0.0, 1.0, 0.0},
+            {0.0, 0.0, 0.0, 1.0},
+            {1.0, 0.0, 1.0, 1.0},
+            {10.0, 0.0, 11.0, 0.0},
+            {10.996, 0.005, 10.996, 1.0},
+            {11.006, 0.005, 11.006, 1.0}
+        }
+
+        Dim lineNames As String() = {
+            "A", "B", "C", "D", "E", "F"
+        }
+
+        Dim forwardLines As New List(Of GeoLine)
+        Dim reverseLines As New List(Of GeoLine)
+
+        ' Build two independent copies of the
+        ' same original geometry.
+        For copyIndex As Integer = 0 To 1
+
+            Dim targetLines As List(Of GeoLine) =
+                If(copyIndex = 0,
+                   forwardLines,
+                   reverseLines)
+
+            For i As Integer = 0 To 5
+
+                Dim line As New GeoLine With {
+                    .StartPoint = New GeoPoint With {
+                        .X = originalCoordinates(i, 0),
+                        .Y = originalCoordinates(i, 1)
+                    },
+                    .EndPoint = New GeoPoint With {
+                        .X = originalCoordinates(i, 2),
+                        .Y = originalCoordinates(i, 3)
+                    },
+                    .Association = testLayer
+                }
+
+                targetLines.Add(line)
+
+            Next
+
+        Next
+
+        Dim forwardGeometry As New List(Of GeoEntity)
+        Dim reverseGeometry As New List(Of GeoEntity)
+
+        For Each line As GeoLine In forwardLines
+            forwardGeometry.Add(line)
+        Next
+
+        For i As Integer = reverseLines.Count - 1 To 0 Step -1
+            reverseGeometry.Add(reverseLines(i))
+        Next
+
+        Debug.WriteLine($"Clean Tolerance: {cleanTol:F6}")
+        Debug.WriteLine("Forward Order: A B C D E F")
+        Debug.WriteLine("Reverse Order: F E D C B A")
+
+        ApplyGeoCleanTolerance(
+            forwardGeometry,
+            cleanTol)
+
+        ApplyGeoCleanTolerance(
+            reverseGeometry,
+            cleanTol)
+
+        Dim allPassed As Boolean = True
+
+        For i As Integer = 0 To 5
+
+            Dim forwardLine As GeoLine =
+                forwardLines(i)
+
+            Dim reverseLine As GeoLine =
+                reverseLines(i)
+
+            Dim forwardValues As Double() = {
+                forwardLine.StartPoint.X,
+                forwardLine.StartPoint.Y,
+                forwardLine.EndPoint.X,
+                forwardLine.EndPoint.Y
+            }
+
+            Dim reverseValues As Double() = {
+                reverseLine.StartPoint.X,
+                reverseLine.StartPoint.Y,
+                reverseLine.EndPoint.X,
+                reverseLine.EndPoint.Y
+            }
+
+            Dim identical As Boolean = True
+            Dim expectedResult As Boolean = True
+
+            For j As Integer = 0 To 3
+
+                If Math.Abs(
+                    forwardValues(j) -
+                    reverseValues(j)) > testTolerance Then
+
+                    identical = False
+
+                End If
+
+                If Math.Abs(
+                    forwardValues(j) -
+                    expectedCoordinates(i, j)) > testTolerance OrElse
+                   Math.Abs(
+                    reverseValues(j) -
+                    expectedCoordinates(i, j)) > testTolerance Then
+
+                    expectedResult = False
+
+                End If
+
+            Next
+
+            Dim passed As Boolean =
+                identical AndAlso expectedResult
+
+            Debug.WriteLine("")
+            Debug.WriteLine($"LINE {lineNames(i)}")
+
+            Debug.WriteLine(
+                $"Forward Start: {forwardLine.StartPoint.X:F6}, {forwardLine.StartPoint.Y:F6}")
+
+            Debug.WriteLine(
+                $"Forward End:   {forwardLine.EndPoint.X:F6}, {forwardLine.EndPoint.Y:F6}")
+
+            Debug.WriteLine(
+                $"Reverse Start: {reverseLine.StartPoint.X:F6}, {reverseLine.StartPoint.Y:F6}")
+
+            Debug.WriteLine(
+                $"Reverse End:   {reverseLine.EndPoint.X:F6}, {reverseLine.EndPoint.Y:F6}")
+
+            Debug.WriteLine(
+                $"Identical Results: {identical}")
+
+            Debug.WriteLine(
+                $"Expected Geometry: {expectedResult}")
+
+            Debug.WriteLine(
+                "LINE RESULT: " &
+                If(passed, "PASS", "FAIL"))
+
+            allPassed = allPassed AndAlso passed
+
+        Next
+
+        Debug.WriteLine("")
+        Debug.WriteLine(
+            "TEST 18 RESULT: " &
+            If(allPassed, "PASS", "FAIL"))
+
+        Debug.WriteLine("========================================")
+
+    End Sub
+
+    Private Function CollectProfileEndpoints(
+    geometry As List(Of GeoEntity)) As List(Of (
+        Entity As GeoEntity,
+        Point As GeoPoint,
+        IsStart As Boolean))
+
+        Dim endpoints As New List(Of (
+            Entity As GeoEntity,
+            Point As GeoPoint,
+            IsStart As Boolean))
+
+        If geometry Is Nothing Then Return endpoints
+
+        For Each entity As GeoEntity In geometry
+
+            If Not TypeOf entity Is GeoLine AndAlso
+               Not TypeOf entity Is GeoArc Then
+
+                Continue For
+
+            End If
+
+            Dim startPoint As GeoPoint = Nothing
+            Dim endPoint As GeoPoint = Nothing
+
+            If Not GetGeoEntityEndpoints(
+                entity, startPoint, endPoint) Then
+
+                Continue For
+
+            End If
+
+            If startPoint Is Nothing OrElse
+               endPoint Is Nothing Then
+
+                Continue For
+
+            End If
+
+            endpoints.Add((entity, startPoint, True))
+            endpoints.Add((entity, endPoint, False))
+
+        Next
+
+        Return endpoints
+
+    End Function
+
+    Private Function CollectExistingEndpointConnections(
+    endpoints As List(Of (
+        Entity As GeoEntity,
+        Point As GeoPoint,
+        IsStart As Boolean))) As List(Of (
+            EndpointA As Integer,
+            EndpointB As Integer))
+
+        Dim connections As New List(Of (
+            EndpointA As Integer,
+            EndpointB As Integer))
+
+        If endpoints Is Nothing OrElse
+           endpoints.Count < 2 Then
+
+            Return connections
+
+        End If
+
+        Const connectionTolerance As Double = 0.000001R
+
+        For i As Integer = 0 To endpoints.Count - 2
+
+            For j As Integer = i + 1 To endpoints.Count - 1
+
+                If Object.ReferenceEquals(
+                    endpoints(i).Entity,
+                    endpoints(j).Entity) Then
+
+                    Continue For
+
+                End If
+
+                If Not SameGeoAssociation(
+                    endpoints(i).Entity,
+                    endpoints(j).Entity) Then
+
+                    Continue For
+
+                End If
+
+                If PointsWithinGap(
+                    endpoints(i).Point,
+                    endpoints(j).Point,
+                    connectionTolerance) Then
+
+                    connections.Add((i, j))
+
+                End If
+
+            Next
+
+        Next
+
+        Return connections
+
+    End Function
+
+    Private Function CountExistingEndpointConnections(
+    endpointCount As Integer,
+    connections As List(Of (
+        EndpointA As Integer,
+        EndpointB As Integer))) As Dictionary(Of Integer, Integer)
+
+        Dim counts As New Dictionary(Of Integer, Integer)
+
+        For i As Integer = 0 To endpointCount - 1
+
+            counts.Add(i, 0)
+
+        Next
+
+        If connections Is Nothing Then Return counts
+
+        For Each connection In connections
+
+            counts(connection.EndpointA) += 1
+            counts(connection.EndpointB) += 1
+
+        Next
+
+        Return counts
+
+    End Function
+
+    Private Function CollectPotentialGapConnections(
+    endpoints As List(Of (
+        Entity As GeoEntity,
+        Point As GeoPoint,
+        IsStart As Boolean)),
+    existingCounts As Dictionary(Of Integer, Integer),
+    gapTolerance As Double) As List(Of (
+        EndpointA As Integer,
+        EndpointB As Integer))
+
+        Dim connections As New List(Of (
+            EndpointA As Integer,
+            EndpointB As Integer))
+
+        If endpoints Is Nothing OrElse
+           endpoints.Count < 2 OrElse
+           existingCounts Is Nothing Then
+
+            Return connections
+
+        End If
+
+        If Double.IsNaN(gapTolerance) OrElse
+           Double.IsInfinity(gapTolerance) OrElse
+           gapTolerance <= 0.000001R Then
+
+            Return connections
+
+        End If
+
+        For i As Integer = 0 To endpoints.Count - 2
+
+            If existingCounts(i) <> 0 Then Continue For
+
+            For j As Integer = i + 1 To endpoints.Count - 1
+
+                If existingCounts(j) <> 0 Then Continue For
+
+                If Object.ReferenceEquals(
+                    endpoints(i).Entity,
+                    endpoints(j).Entity) Then
+
+                    Continue For
+
+                End If
+
+                If Not SameGeoAssociation(
+                    endpoints(i).Entity,
+                    endpoints(j).Entity) Then
+
+                    Continue For
+
+                End If
+
+                If PointsWithinGap(
+                    endpoints(i).Point,
+                    endpoints(j).Point,
+                    gapTolerance) Then
+
+                    connections.Add((i, j))
+
+                End If
+
+            Next
+
+        Next
+
+        Return connections
+
+    End Function
+
+    Private Function ResolveUniqueEndpointConnections(
+    endpointCount As Integer,
+    connections As List(Of (
+        EndpointA As Integer,
+        EndpointB As Integer))) As List(Of (
+            EndpointA As Integer,
+            EndpointB As Integer))
+
+        Dim resolved As New List(Of (
+            EndpointA As Integer,
+            EndpointB As Integer))
+
+        If connections Is Nothing OrElse
+           connections.Count = 0 Then
+
+            Return resolved
+
+        End If
+
+        Dim counts As Dictionary(Of Integer, Integer) =
+            CountExistingEndpointConnections(
+                endpointCount, connections)
+
+        For Each connection In connections
+
+            If counts(connection.EndpointA) = 1 AndAlso
+               counts(connection.EndpointB) = 1 Then
+
+                resolved.Add(connection)
+
+            End If
+
+        Next
+
+        Return resolved
+
+    End Function
+
+    Private Function BuildEndpointConnectivity(
+    endpoints As List(Of (
+        Entity As GeoEntity,
+        Point As GeoPoint,
+        IsStart As Boolean)),
+    gapTolerance As Double,
+    ByRef existingConnections As List(Of (
+        EndpointA As Integer,
+        EndpointB As Integer))) As Dictionary(Of Integer, Integer)
+
+        Dim connectivity As New Dictionary(Of Integer, Integer)
+
+        existingConnections =
+            CollectExistingEndpointConnections(endpoints)
+
+        If endpoints Is Nothing OrElse
+           endpoints.Count = 0 Then
+
+            Return connectivity
+
+        End If
+
+        Dim existingCounts =
+            CountExistingEndpointConnections(
+                endpoints.Count, existingConnections)
+
+        Dim resolvedExisting =
+            ResolveUniqueEndpointConnections(
+                endpoints.Count, existingConnections)
+
+        Dim potentialGapConnections =
+            CollectPotentialGapConnections(
+                endpoints, existingCounts, gapTolerance)
+
+        Dim resolvedGapConnections =
+            ResolveUniqueEndpointConnections(
+                endpoints.Count, potentialGapConnections)
+
+        For Each connection In resolvedExisting
+
+            connectivity.Add(
+                connection.EndpointA, connection.EndpointB)
+
+            connectivity.Add(
+                connection.EndpointB, connection.EndpointA)
+
+        Next
+
+        For Each connection In resolvedGapConnections
+
+            connectivity.Add(
+                connection.EndpointA, connection.EndpointB)
+
+            connectivity.Add(
+                connection.EndpointB, connection.EndpointA)
+
+        Next
+
+        Return connectivity
+
+    End Function
+
+
+    Private Function GetBranchedJunctionEntities(
+    endpoints As List(Of (
+        Entity As GeoEntity,
+        Point As GeoPoint,
+        IsStart As Boolean)),
+    existingConnections As List(Of (
+        EndpointA As Integer,
+        EndpointB As Integer))) As HashSet(Of GeoEntity)
+
+        Dim branchedEntities As New HashSet(Of GeoEntity)
+
+        If endpoints Is Nothing OrElse
+           existingConnections Is Nothing Then
+
+            Return branchedEntities
+
+        End If
+
+        Dim counts =
+            CountExistingEndpointConnections(
+                endpoints.Count, existingConnections)
+
+        For Each connection In existingConnections
+
+            If counts(connection.EndpointA) > 1 OrElse
+               counts(connection.EndpointB) > 1 Then
+
+                branchedEntities.Add(
+                    endpoints(connection.EndpointA).Entity)
+
+                branchedEntities.Add(
+                    endpoints(connection.EndpointB).Entity)
+
+            End If
+
+        Next
+
+        Return branchedEntities
+
+    End Function
+
+    Private Function GetBranchedGroupEntities(
+    endpoints As List(Of (
+        Entity As GeoEntity,
+        Point As GeoPoint,
+        IsStart As Boolean)),
+    existingConnections As List(Of (
+        EndpointA As Integer,
+        EndpointB As Integer)),
+    connectivity As Dictionary(Of Integer, Integer)
+    ) As HashSet(Of GeoEntity)
+
+        Dim branchedEntities As HashSet(Of GeoEntity) =
+            GetBranchedJunctionEntities(
+                endpoints, existingConnections)
+
+        If branchedEntities.Count = 0 Then
+            Return branchedEntities
+        End If
+
+        Dim neighbors As New Dictionary(Of GeoEntity,
+            HashSet(Of GeoEntity))
+
+        For Each endpoint In endpoints
+
+            If Not neighbors.ContainsKey(endpoint.Entity) Then
+
+                neighbors.Add(
+                    endpoint.Entity,
+                    New HashSet(Of GeoEntity))
+
+            End If
+
+        Next
+
+        ' Preserve all existing connections,
+        ' including ambiguous junctions.
+
+        For Each connection In existingConnections
+
+            Dim entityA As GeoEntity =
+                endpoints(connection.EndpointA).Entity
+
+            Dim entityB As GeoEntity =
+                endpoints(connection.EndpointB).Entity
+
+            neighbors(entityA).Add(entityB)
+            neighbors(entityB).Add(entityA)
+
+        Next
+
+        ' Include approved gap connections.
+
+        For Each connection In connectivity
+
+            Dim entityA As GeoEntity =
+                endpoints(connection.Key).Entity
+
+            Dim entityB As GeoEntity =
+                endpoints(connection.Value).Entity
+
+            neighbors(entityA).Add(entityB)
+            neighbors(entityB).Add(entityA)
+
+        Next
+
+        Dim pending As New Queue(Of GeoEntity)(
+            branchedEntities)
+
+        While pending.Count > 0
+
+            Dim current As GeoEntity = pending.Dequeue()
+
+            For Each neighbor As GeoEntity In neighbors(current)
+
+                If branchedEntities.Add(neighbor) Then
+
+                    pending.Enqueue(neighbor)
+
+                End If
+
+            Next
+
+        End While
+
+        Return branchedEntities
+
+    End Function
+
+    Private Function BuildEntityEndpointLookup(
+    endpoints As List(Of (
+        Entity As GeoEntity,
+        Point As GeoPoint,
+        IsStart As Boolean))
+    ) As Dictionary(Of GeoEntity, (
+        StartIndex As Integer,
+        EndIndex As Integer))
+
+        Dim lookup As New Dictionary(Of GeoEntity, (
+            StartIndex As Integer,
+            EndIndex As Integer))
+
+        If endpoints Is Nothing Then Return lookup
+
+        For i As Integer = 0 To endpoints.Count - 1
+
+            Dim entity As GeoEntity = endpoints(i).Entity
+
+            If Not lookup.ContainsKey(entity) Then
+                lookup.Add(entity, (-1, -1))
+            End If
+
+            Dim indexes = lookup(entity)
+
+            If endpoints(i).IsStart Then
+
+                indexes.StartIndex = i
+
+            Else
+
+                indexes.EndIndex = i
+
+            End If
+
+            lookup(entity) = indexes
+
+        Next
+
+        Return lookup
+
+    End Function
+
+
+    Private Function TraceConnectedProfile(
+    startIndex As Integer,
+    endpoints As List(Of (
+        Entity As GeoEntity,
+        Point As GeoPoint,
+        IsStart As Boolean)),
+    connectivity As Dictionary(Of Integer, Integer),
+    entityLookup As Dictionary(Of GeoEntity, (
+        StartIndex As Integer,
+        EndIndex As Integer)),
+    branchedEntities As HashSet(Of GeoEntity)
+    ) As GeoProfile
+
+        If startIndex < 0 OrElse
+           startIndex >= endpoints.Count Then
+
+            Return Nothing
+
+        End If
+
+        Dim profile As New GeoProfile With {
+            .IsClosed = False
+        }
+
+        Dim visited As New HashSet(Of GeoEntity)
+
+        Dim currentIndex As Integer = startIndex
+
+        While True
+
+            Dim entity As GeoEntity =
+                endpoints(currentIndex).Entity
+
+            If branchedEntities.Contains(entity) Then
+                Return Nothing
+            End If
+
+            If Not visited.Add(entity) Then
+                Return Nothing
+            End If
+
+            Dim indexes = entityLookup(entity)
+
+            Dim reversed As Boolean =
+                Not endpoints(currentIndex).IsStart
+
+            Dim exitIndex As Integer
+
+            If reversed Then
+                exitIndex = indexes.StartIndex
+            Else
+                exitIndex = indexes.EndIndex
+            End If
+
+            If exitIndex < 0 OrElse
+               exitIndex >= endpoints.Count Then
+
+                Return Nothing
+
+            End If
+
+            profile.Entities.Add(entity)
+
+            profile.Segments.Add(
+                New GeoProfileSegment With {
+                    .Entity = entity,
+                    .Reversed = reversed
+                })
+
+            Dim nextIndex As Integer
+
+            If Not connectivity.TryGetValue(
+                exitIndex, nextIndex) Then
+
+                Exit While
+
+            End If
+
+            If nextIndex = startIndex Then
+
+                profile.IsClosed = True
+                Exit While
+
+            End If
+
+            If nextIndex < 0 OrElse
+               nextIndex >= endpoints.Count Then
+
+                Return Nothing
+
+            End If
+
+            currentIndex = nextIndex
+
+        End While
+
+        Return profile
+
+    End Function
+
+    Private Function BuildConnectedProfiles(
+    endpoints As List(Of (
+        Entity As GeoEntity,
+        Point As GeoPoint,
+        IsStart As Boolean)),
+    connectivity As Dictionary(Of Integer, Integer),
+    entityLookup As Dictionary(Of GeoEntity, (
+        StartIndex As Integer,
+        EndIndex As Integer)),
+    branchedEntities As HashSet(Of GeoEntity)
+    ) As List(Of GeoProfile)
+
+        Dim profiles As New List(Of GeoProfile)
+
+        Dim visited As New HashSet(Of GeoEntity)
+
+        '-----------------------------------------
+        ' Pass 1: Construct open profiles.
+        '-----------------------------------------
+
+        For i As Integer = 0 To endpoints.Count - 1
+
+            Dim entity As GeoEntity = endpoints(i).Entity
+
+            If visited.Contains(entity) Then Continue For
+
+            If branchedEntities.Contains(entity) Then Continue For
+
+            If connectivity.ContainsKey(i) Then Continue For
+
+            Dim profile As GeoProfile =
+                TraceConnectedProfile(
+                    i,
+                    endpoints,
+                    connectivity,
+                    entityLookup,
+                    branchedEntities)
+
+            If profile Is Nothing Then Continue For
+
+            For Each member As GeoEntity In profile.Entities
+                visited.Add(member)
+            Next
+
+            If profile.IsClosed Then Continue For
+
+            If profile.Entities.Count < 2 Then Continue For
+
+            profiles.Add(profile)
+
+        Next
+
+        '-----------------------------------------
+        ' Pass 2: Construct closed profiles.
+        '-----------------------------------------
+
+        For i As Integer = 0 To endpoints.Count - 1
+
+            Dim entity As GeoEntity = endpoints(i).Entity
+
+            If visited.Contains(entity) Then Continue For
+
+            If branchedEntities.Contains(entity) Then Continue For
+
+            Dim profile As GeoProfile =
+                TraceConnectedProfile(
+                    i,
+                    endpoints,
+                    connectivity,
+                    entityLookup,
+                    branchedEntities)
+
+            If profile Is Nothing Then Continue For
+
+            For Each member As GeoEntity In profile.Entities
+                visited.Add(member)
+            Next
+
+            If Not profile.IsClosed Then Continue For
+
+            If profile.Entities.Count < 2 Then Continue For
+
+            profiles.Add(profile)
+
+        Next
+
+        Return profiles
+
+    End Function
+
+    Private Function ValidateApprovedProfileConnections(
+        profile As GeoProfile,
+        connectivity As Dictionary(Of Integer, Integer),
+        entityLookup As Dictionary(Of GeoEntity, (
+            StartIndex As Integer,
+            EndIndex As Integer))
+        ) As Boolean
+
+        If profile Is Nothing OrElse
+           profile.Entities Is Nothing OrElse
+           profile.Segments Is Nothing Then
+
+            Return False
+
+        End If
+
+        If profile.Entities.Count = 0 OrElse
+           profile.Entities.Count <> profile.Segments.Count Then
+
+            Return False
+
+        End If
+
+        Dim remaining As New HashSet(Of GeoEntity)(
+            profile.Entities)
+
+        If remaining.Count <> profile.Entities.Count Then
+            Return False
+        End If
+
+        Dim firstStartIndex As Integer = -1
+        Dim previousEndIndex As Integer = -1
+
+        For Each segment As GeoProfileSegment In profile.Segments
+
+            If segment Is Nothing OrElse
+               segment.Entity Is Nothing Then
+
+                Return False
+
+            End If
+
+            If Not remaining.Remove(segment.Entity) Then
+                Return False
+            End If
+
+            Dim indexes As (
+                StartIndex As Integer,
+                EndIndex As Integer)
+
+            If Not entityLookup.TryGetValue(
+                segment.Entity, indexes) Then
+
+                Return False
+
+            End If
+
+            Dim startIndex As Integer =
+                If(segment.Reversed,
+                   indexes.EndIndex,
+                   indexes.StartIndex)
+
+            Dim endIndex As Integer =
+                If(segment.Reversed,
+                   indexes.StartIndex,
+                   indexes.EndIndex)
+
+            If startIndex < 0 OrElse endIndex < 0 Then
+                Return False
+            End If
+
+            If firstStartIndex = -1 Then
+
+                firstStartIndex = startIndex
+
+            Else
+
+                Dim connectedIndex As Integer
+
+                If Not connectivity.TryGetValue(
+                    previousEndIndex, connectedIndex) Then
+
+                    Return False
+
+                End If
+
+                If connectedIndex <> startIndex Then
+                    Return False
+                End If
+
+            End If
+
+            previousEndIndex = endIndex
+
+        Next
+
+        If remaining.Count <> 0 Then Return False
+
+        If profile.IsClosed Then
+
+            Dim connectedIndex As Integer
+
+            If Not connectivity.TryGetValue(
+                previousEndIndex, connectedIndex) Then
+
+                Return False
+
+            End If
+
+            Return connectedIndex = firstStartIndex
+
+        End If
+
+        ' An open profile must have two free endpoints.
+
+        Return Not connectivity.ContainsKey(firstStartIndex) AndAlso
+               Not connectivity.ContainsKey(previousEndIndex)
+
+    End Function
+
+    Private Function BuildCompleteEndpointConnections(
+    existingConnections As List(Of (
+        EndpointA As Integer,
+        EndpointB As Integer)),
+    connectivity As Dictionary(Of Integer, Integer)
+    ) As List(Of (
+        EndpointA As Integer,
+        EndpointB As Integer))
+
+        Dim connections As New HashSet(Of (
+            EndpointA As Integer,
+            EndpointB As Integer))
+
+        If existingConnections IsNot Nothing Then
+
+            For Each connection In existingConnections
+
+                Dim indexA As Integer =
+                    Math.Min(connection.EndpointA,
+                             connection.EndpointB)
+
+                Dim indexB As Integer =
+                    Math.Max(connection.EndpointA,
+                             connection.EndpointB)
+
+                connections.Add((indexA, indexB))
+
+            Next
+
+        End If
+
+        If connectivity IsNot Nothing Then
+
+            For Each connection In connectivity
+
+                Dim indexA As Integer =
+                    Math.Min(connection.Key,
+                             connection.Value)
+
+                Dim indexB As Integer =
+                    Math.Max(connection.Key,
+                             connection.Value)
+
+                connections.Add((indexA, indexB))
+
+            Next
+
+        End If
+
+        Return connections.ToList()
+
+    End Function
+
+    Private Function BuildConnectedBranchedGroups(
+    endpoints As List(Of (
+        Entity As GeoEntity,
+        Point As GeoPoint,
+        IsStart As Boolean)),
+    connections As List(Of (
+        EndpointA As Integer,
+        EndpointB As Integer)),
+    branchedEntities As HashSet(Of GeoEntity)
+    ) As List(Of List(Of GeoEntity))
+
+        Dim groups As New List(Of List(Of GeoEntity))
+
+        If branchedEntities Is Nothing OrElse
+           branchedEntities.Count = 0 Then
+
+            Return groups
+
+        End If
+
+        Dim neighbors As New Dictionary(Of GeoEntity,
+            HashSet(Of GeoEntity))
+
+        For Each entity As GeoEntity In branchedEntities
+
+            neighbors.Add(entity, New HashSet(Of GeoEntity))
+
+        Next
+
+        ' Establish adjacency using established connections.
+        For Each connection In connections
+
+            Dim entityA As GeoEntity =
+                endpoints(connection.EndpointA).Entity
+
+            Dim entityB As GeoEntity =
+                endpoints(connection.EndpointB).Entity
+
+            If Not branchedEntities.Contains(entityA) OrElse
+               Not branchedEntities.Contains(entityB) Then
+
+                Continue For
+
+            End If
+
+            neighbors(entityA).Add(entityB)
+            neighbors(entityB).Add(entityA)
+
+        Next
+
+        Dim visited As New HashSet(Of GeoEntity)
+
+        For Each seed As GeoEntity In branchedEntities
+
+            If Not visited.Add(seed) Then Continue For
+
+            Dim group As New List(Of GeoEntity)
+            Dim pending As New Queue(Of GeoEntity)
+
+            pending.Enqueue(seed)
+
+            While pending.Count > 0
+
+                Dim current As GeoEntity = pending.Dequeue()
+
+                group.Add(current)
+
+                For Each candidate As GeoEntity In neighbors(current)
+
+                    If visited.Add(candidate) Then
+
+                        pending.Enqueue(candidate)
+
+                    End If
+
+                Next
+
+            End While
+
+            groups.Add(group)
+
+        Next
+
+        Return groups
+
+    End Function
+
+    Private Function ConnectedBranchedGroupContainsLoop(
+    group As List(Of GeoEntity),
+    endpoints As List(Of (
+        Entity As GeoEntity,
+        Point As GeoPoint,
+        IsStart As Boolean)),
+    connections As List(Of (
+        EndpointA As Integer,
+        EndpointB As Integer)),
+    entityLookup As Dictionary(Of GeoEntity, (
+        StartIndex As Integer,
+        EndIndex As Integer))
+    ) As Boolean
+
+        If group Is Nothing OrElse group.Count = 0 Then
+            Return False
+        End If
+
+        Dim members As New HashSet(Of GeoEntity)(group)
+        Dim parents As New Dictionary(Of Integer, Integer)
+
+        ' Initialize endpoint nodes belonging to this group.
+        For Each entity As GeoEntity In group
+
+            If Not entityLookup.ContainsKey(entity) Then
+                Return True
+            End If
+
+            Dim indexes = entityLookup(entity)
+
+            If indexes.StartIndex < 0 OrElse
+               indexes.EndIndex < 0 OrElse
+               indexes.StartIndex >= endpoints.Count OrElse
+               indexes.EndIndex >= endpoints.Count Then
+
+                Return True
+
+            End If
+
+            For Each index As Integer In {
+                indexes.StartIndex,
+                indexes.EndIndex}
+
+                Dim p As GeoPoint = endpoints(index).Point
+
+                If p Is Nothing Then Return True
+
+                If Double.IsNaN(p.X) OrElse
+                   Double.IsNaN(p.Y) OrElse
+                   Double.IsInfinity(p.X) OrElse
+                   Double.IsInfinity(p.Y) Then
+
+                    Return True
+
+                End If
+
+                parents.Add(index, index)
+
+            Next
+
+        Next
+
+        Dim findRoot As Func(Of Integer, Integer) =
+            Function(index)
+
+                While parents(index) <> index
+
+                    parents(index) =
+                        parents(parents(index))
+
+                    index = parents(index)
+
+                End While
+
+                Return index
+
+            End Function
+
+        ' Phase 1 - Establish endpoint connectivity.
+        For Each connection In connections
+
+            Dim entityA As GeoEntity =
+                endpoints(connection.EndpointA).Entity
+
+            Dim entityB As GeoEntity =
+                endpoints(connection.EndpointB).Entity
+
+            If Not members.Contains(entityA) OrElse
+               Not members.Contains(entityB) Then
+
+                Continue For
+
+            End If
+
+            Dim rootA As Integer =
+                findRoot(connection.EndpointA)
+
+            Dim rootB As Integer =
+                findRoot(connection.EndpointB)
+
+            If rootA <> rootB Then
+
+                parents(rootB) = rootA
+
+            End If
+
+        Next
+
+        ' Phase 2 - Add geometry edges and detect cycles.
+        For Each entity As GeoEntity In group
+
+            Dim indexes = entityLookup(entity)
+
+            Dim startRoot As Integer =
+                findRoot(indexes.StartIndex)
+
+            Dim endRoot As Integer =
+                findRoot(indexes.EndIndex)
+
+            If startRoot = endRoot Then
+
+                Return True
+
+            End If
+
+            parents(endRoot) = startRoot
+
+        Next
+
+        Return False
+
+    End Function
+
+    Private Function CollectRejectedBranchedProfiles(
+    endpoints As List(Of (
+        Entity As GeoEntity,
+        Point As GeoPoint,
+        IsStart As Boolean)),
+    connections As List(Of (
+        EndpointA As Integer,
+        EndpointB As Integer)),
+    entityLookup As Dictionary(Of GeoEntity, (
+        StartIndex As Integer,
+        EndIndex As Integer)),
+    branchedEntities As HashSet(Of GeoEntity)
+    ) As List(Of GeoProfile)
+
+        Dim rejectedProfiles As New List(Of GeoProfile)
+
+        If branchedEntities Is Nothing OrElse
+           branchedEntities.Count = 0 Then
+
+            Return rejectedProfiles
+
+        End If
+
+        Dim groups As List(Of List(Of GeoEntity)) =
+            BuildConnectedBranchedGroups(
+                endpoints,
+                connections,
+                branchedEntities)
+
+        For Each group As List(Of GeoEntity) In groups
+
+            If Not ConnectedBranchedGroupContainsLoop(
+                group,
+                endpoints,
+                connections,
+                entityLookup) Then
+
+                Continue For
+
+            End If
+
+            Dim rejectedBoundary As New GeoProfile With {
+                .IsClosed = False
+            }
+
+            rejectedBoundary.Entities.AddRange(group)
+
+            rejectedProfiles.Add(rejectedBoundary)
+
+        Next
+
+        Return rejectedProfiles
+
+    End Function
 
 End Module

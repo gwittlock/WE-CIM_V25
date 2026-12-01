@@ -61,8 +61,65 @@ Public Class frmOpenProject
 
     Private _loadingDefaults As Boolean = False
     Private _pendingMachineID As Integer = 0
+
+    Public ReadOnly Property AcceptedMaterial As MaterialSheet
+        Get
+            Return MatListTree1.SelectedMaterial
+        End Get
+    End Property
+
+    Public ReadOnly Property AcceptedToolSetup As ToolSetup
+        Get
+            Return _toolSetups.FirstOrDefault(
+            Function(ts) ts.ID = _pendingToolSetupID AndAlso
+                         ts.MachineID = _pendingMachineID)
+        End Get
+    End Property
+
+    Public ReadOnly Property AcceptedMaterialTypeID As Integer
+        Get
+            If MatListTree1.SelectedMaterial Is Nothing Then
+                Return 0
+            End If
+
+            Return MatListTree1.SelectedMaterial.TypeID
+        End Get
+    End Property
+
+
+    Public ReadOnly Property AcceptedLayerSetup As AppData.layersetup
+        Get
+            Return _layerSetups.FirstOrDefault(
+            Function(ls) ls.ID = _pendingLayerSetupID AndAlso
+                         ls.MachineID = _pendingMachineID)
+        End Get
+    End Property
+
+    Public ReadOnly Property AcceptedMachineID As Integer
+        Get
+            Return _pendingMachineID
+        End Get
+    End Property
     Private _pendingToolSetupID As Integer = 0
+
+    Public ReadOnly Property AcceptedToolSetupID As Integer
+        Get
+            Return _pendingToolSetupID
+        End Get
+    End Property
+
     Private _pendingLayerSetupID As Integer = 0
+    Public ReadOnly Property AcceptedLayerSetupID As Integer
+        Get
+            Return _pendingLayerSetupID
+        End Get
+    End Property
+
+    Public ReadOnly Property AcceptedMaterialID As Integer
+        Get
+            Return MatListTree1.SelectedMaterialID
+        End Get
+    End Property
 
     ' Stores the currently loaded DXF file path
     Private _currentDxfPath As String
@@ -326,6 +383,8 @@ Public Class frmOpenProject
 
             End If
 
+
+
             ' Validate Tool Setup
             Dim selectedToolSetup = _toolSetups.FirstOrDefault(
             Function(ts) ts.ID = _pendingToolSetupID AndAlso
@@ -395,38 +454,10 @@ Public Class frmOpenProject
             OrderPO = txtOrderPO.Text
             DueDate = dtDueDate.EditValue
 
-            ' Save accepted selections to Registry
-            RegPutString("Global", "Machine", cboMachine.Text)
-            RegPutString("Global", "MachineID",
-                     CStr(_pendingMachineID))
-
-            RegPutString("Global", "ToolSetup", cboToolSetup.Text)
-            RegPutString("Global", "ToolSetupID",
-                     CStr(_pendingToolSetupID))
-
-            RegPutString("Global", "Material",
-                     MatListTree1.SelectedMaterial.Description)
-            RegPutString("Global", "MaterialID",
-                     CStr(selectedMaterialID))
-
-            RegPutString("Global", "LayerSetup", cboLayerSetup.Text)
-            RegPutString("Global", "LayerSetupID",
-                     CStr(_pendingLayerSetupID))
-
-            ' Commit validated selections
-            SelectedMachineID = _pendingMachineID
-
-            SelectedToolSetupID = _pendingToolSetupID
-            _selectedToolSetup = selectedToolSetup
-
-            SelectedLayerSetupID = _pendingLayerSetupID
-            _selectedLayerSetup = selectedLayerSetup
-
-            _SelectedMaterialID = selectedMaterialID
-            _selectedMaterial = MatListTree1.SelectedMaterial
-
-            matWidth = selectedWidth
-            matLength = selectedLength
+            ' Save optional fields
+            CustomerName = txtCustomer.Text
+            OrderPO = txtOrderPO.Text
+            DueDate = dtDueDate.EditValue
 
             ' Accept and close dialog
             Me.DialogResult = DialogResult.OK
@@ -524,9 +555,28 @@ Public Class frmOpenProject
         e.DisplayText = If(e.EditValue IsNot Nothing, e.EditValue.ToString(), "")
     End Sub
 
-    Private Sub cboToolSetup_SelectedIndexChanged(sender As Object, e As EventArgs) Handles cboToolSetup.SelectedIndexChanged
+    Public Sub SaveAcceptedSelections()
+
+        RegPutString("Global", "Machine", cboMachine.Text)
+        RegPutString("Global", "MachineID",
+                 CStr(_pendingMachineID))
+
+        RegPutString("Global", "ToolSetup", cboToolSetup.Text)
+        RegPutString("Global", "ToolSetupID",
+                 CStr(_pendingToolSetupID))
+
+        RegPutString("Global", "Material",
+                 MatListTree1.SelectedMaterial.Description)
+        RegPutString("Global", "MaterialID",
+                 CStr(AcceptedMaterialID))
+
+        RegPutString("Global", "LayerSetup", cboLayerSetup.Text)
+        RegPutString("Global", "LayerSetupID",
+                 CStr(_pendingLayerSetupID))
 
     End Sub
+
+
 End Class
 
 
