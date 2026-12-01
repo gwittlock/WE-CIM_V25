@@ -236,22 +236,36 @@ Public Module PartGeometryBuilder
 
             If profile.IsClosed Then
 
+                Dim rejectionReason As String = Nothing
+
                 If HasOverlappingProfileLines(
-                profile,
-                geometry,
-                0.000001R) OrElse
-               HasCrossingProfileLines(
-                profile,
-                geometry,
-                0.000001R) OrElse
-               HasCrossingProfileLineArcs(
-                profile,
-                geometry,
-                0.000001R) OrElse
-               HasCrossingProfileArcs(
-                profile,
-                geometry,
-                0.000001R) Then
+        profile, geometry, 0.000001R) Then
+
+                    rejectionReason = "Overlapping Lines"
+
+                ElseIf HasCrossingProfileLines(
+        profile, geometry, 0.000001R) Then
+
+                    rejectionReason = "Crossing Lines"
+
+                ElseIf HasCrossingProfileLineArcs(
+        profile, geometry, 0.000001R) Then
+
+                    rejectionReason = "Crossing Line/Arc"
+
+                ElseIf HasCrossingProfileArcs(
+        profile, geometry, 0.000001R) Then
+
+                    rejectionReason = "Crossing Arcs"
+
+                End If
+
+                If rejectionReason IsNot Nothing Then
+
+                    Debug.WriteLine(
+            "REJECTED PROFILE " & profile.ID &
+            " | Entities=" & profile.Entities.Count &
+            " | Reason=" & rejectionReason)
 
                     profile.IsClosed = False
 
@@ -262,7 +276,7 @@ Public Module PartGeometryBuilder
                 End If
 
                 profile.SignedArea =
-                CalculateGeoProfileSignedArea(profile)
+        CalculateGeoProfileSignedArea(profile)
 
             End If
 
@@ -3568,11 +3582,13 @@ Public Module PartGeometryBuilder
         Return path
 
     End Function
-
     Private Function HasInvalidAdjacentIntersection(
     segmentA As ToolShapes.IPathSegment,
     segmentB As ToolShapes.IPathSegment,
-    tolerance As Double) As Boolean
+    tolerance As Double,
+    Optional sourceEntities As Dictionary(
+        Of ToolShapes.IPathSegment, GeoEntity) = Nothing
+    ) As Boolean
 
         Dim lineA As LineSegment2D =
         TryCast(segmentA, LineSegment2D)
@@ -3585,6 +3601,17 @@ Public Module PartGeometryBuilder
 
         Dim arcB As ArcSegment2D =
         TryCast(segmentB, ArcSegment2D)
+
+        ' Resolve original native geometry when available.
+        Dim nativeA As GeoEntity = Nothing
+        Dim nativeB As GeoEntity = Nothing
+
+        If sourceEntities IsNot Nothing Then
+
+            sourceEntities.TryGetValue(segmentA, nativeA)
+            sourceEntities.TryGetValue(segmentB, nativeB)
+
+        End If
 
         ' Line / Line
         If lineA IsNot Nothing AndAlso
@@ -3601,6 +3628,16 @@ Public Module PartGeometryBuilder
         If lineA IsNot Nothing AndAlso
        arcB IsNot Nothing Then
 
+            If TypeOf nativeA Is GeoLine AndAlso
+           TypeOf nativeB Is GeoArc Then
+
+                Return DoNativeLineArcSegmentsCross(
+                DirectCast(nativeA, GeoLine),
+                DirectCast(nativeB, GeoArc),
+                tolerance)
+
+            End If
+
             Return DoLineArcSegmentsCross(
             lineA, arcB, tolerance)
 
@@ -3609,6 +3646,16 @@ Public Module PartGeometryBuilder
         ' Arc / Line
         If arcA IsNot Nothing AndAlso
        lineB IsNot Nothing Then
+
+            If TypeOf nativeA Is GeoArc AndAlso
+           TypeOf nativeB Is GeoLine Then
+
+                Return DoNativeLineArcSegmentsCross(
+                DirectCast(nativeB, GeoLine),
+                DirectCast(nativeA, GeoArc),
+                tolerance)
+
+            End If
 
             Return DoLineArcSegmentsCross(
             lineB, arcA, tolerance)
@@ -3619,9 +3666,24 @@ Public Module PartGeometryBuilder
         If arcA IsNot Nothing AndAlso
        arcB IsNot Nothing Then
 
-            Return DoArcSegmentsOverlap(
-            arcA, arcB, tolerance) OrElse
-               DoArcSegmentsCross(
+            If DoArcSegmentsOverlap(
+            arcA, arcB, tolerance) Then
+
+                Return True
+
+            End If
+
+            If TypeOf nativeA Is GeoArc AndAlso
+           TypeOf nativeB Is GeoArc Then
+
+                Return DoNativeArcSegmentsCross(
+                DirectCast(nativeA, GeoArc),
+                DirectCast(nativeB, GeoArc),
+                tolerance)
+
+            End If
+
+            Return DoArcSegmentsCross(
             arcA, arcB, tolerance)
 
         End If
@@ -3633,7 +3695,10 @@ Public Module PartGeometryBuilder
 
     Private Function HasInvalidPathIntersections(
     path As ToolShapes.IPath2D,
-    tolerance As Double) As Boolean
+    tolerance As Double,
+    Optional sourceEntities As Dictionary(
+        Of ToolShapes.IPathSegment, GeoEntity) = Nothing
+    ) As Boolean
 
         If path Is Nothing Then Return True
 
@@ -3659,9 +3724,17 @@ Public Module PartGeometryBuilder
                 If adjacent Then
 
                     If HasInvalidAdjacentIntersection(
-                    segmentA,
-                    segmentB,
-                    tolerance) Then
+                        segmentA,
+                        segmentB,
+                        tolerance,
+                        sourceEntities) Then
+
+                        Debug.WriteLine(
+                            "INVALID ADJACENT INTERSECTION" &
+                            " | Segment A=" & i &
+                            " | Type A=" & segmentA.GetType().Name &
+                            " | Segment B=" & j &
+                            " | Type B=" & segmentB.GetType().Name)
 
                         Return True
 
@@ -3702,13 +3775,13 @@ Public Module PartGeometryBuilder
 
                         ' Reject coincident starts or coincident ends.
                         If PointsWithinTolerance(
-        segmentA.StartPoint,
-        segmentB.StartPoint,
-        tolerance) OrElse
-       PointsWithinTolerance(
-        segmentA.EndPoint,
-        segmentB.EndPoint,
-        tolerance) Then
+                            segmentA.StartPoint,
+                            segmentB.StartPoint,
+                            tolerance) OrElse
+                           PointsWithinTolerance(
+                            segmentA.EndPoint,
+                            segmentB.EndPoint,
+                            tolerance) Then
 
                             Return True
 
@@ -3719,9 +3792,16 @@ Public Module PartGeometryBuilder
                 Else
 
                     If ToolShapes.Geometry2D.SegmentsIntersect(
-                    segmentA,
-                    segmentB,
-                    tolerance) Then
+                        segmentA,
+                        segmentB,
+                        tolerance) Then
+
+                        Debug.WriteLine(
+                            "INVALID NONADJACENT INTERSECTION" &
+                            " | Segment A=" & i &
+                            " | Type A=" & segmentA.GetType().Name &
+                            " | Segment B=" & j &
+                            " | Type B=" & segmentB.GetType().Name)
 
                         Return True
 
@@ -3819,7 +3899,17 @@ Public Module PartGeometryBuilder
 
         Next
 
+        ' Each converted source segment must correspond
+        ' to exactly one original profile segment.
+        If segments.Count <> profile.Segments.Count Then
+            Return Nothing
+        End If
+
         Dim containmentPath As New ToolShapes.Path2D()
+
+        ' Preserve the relationship between analytical segments
+        ' and their original native geometry.
+        Dim sourceEntities As New Dictionary(Of ToolShapes.IPathSegment, GeoEntity)
 
         For i As Integer = 0 To segments.Count - 1
 
@@ -3830,6 +3920,8 @@ Public Module PartGeometryBuilder
             segments((i + 1) Mod segments.Count)
 
             containmentPath.Add(current)
+
+            sourceEntities.Add(current, profile.Segments(i).Entity)
 
             Dim endPoint As PointF = current.EndPoint
             Dim nextStart As PointF = following.StartPoint
@@ -3869,8 +3961,16 @@ Public Module PartGeometryBuilder
 
         ' Reject self-intersecting analytical boundaries.
         If HasInvalidPathIntersections(
-    containmentPath,
-    0.000001) Then
+                containmentPath,
+                0.000001,
+                sourceEntities) Then
+
+            Debug.WriteLine(
+        "CONTAINMENT PATH REJECTED" &
+        " | Profile ID=" & profile.ID &
+        " | Source Entities=" & profile.Entities.Count &
+        " | Analytical Segments=" & containmentPath.Segments.Count() &
+        " | Reason=Invalid Path Intersections")
 
             Return Nothing
 
@@ -4517,10 +4617,53 @@ Public Module PartGeometryBuilder
 
                 If arcB Is Nothing Then Continue For
 
+                Dim rejectionReason As String = Nothing
+
                 If DoArcSegmentsOverlap(
-                        arcA, arcB, tolerance) OrElse
-                       DoArcSegmentsCross(
-                        arcA, arcB, tolerance) Then
+    arcA, arcB, tolerance) Then
+
+                    rejectionReason = "Overlap"
+
+                ElseIf DoNativeArcSegmentsCross(
+                   profileArc, candidateArc, tolerance) Then
+
+                    rejectionReason = "Crossing"
+                End If
+
+                If rejectionReason IsNot Nothing Then
+
+                    Debug.WriteLine(
+        "ARC/ARC REJECTION | Profile=" & profile.ID &
+        " | Arc A ID=" & profileArc.ID &
+        " | Arc B ID=" & candidateArc.ID &
+        " | Reason=" & rejectionReason &
+        " | Same Profile=" &
+        profile.Entities.Contains(candidate))
+
+                    For Each nativeArc As GeoArc In
+        New GeoArc() {profileArc, candidateArc}
+
+                        Debug.WriteLine(
+            $"    Arc ID={nativeArc.ID}")
+
+                        Debug.WriteLine(
+            $"    Start=({nativeArc.StartPoint.X:F12}, {nativeArc.StartPoint.Y:F12})")
+
+                        Debug.WriteLine(
+            $"    End=({nativeArc.EndPoint.X:F12}, {nativeArc.EndPoint.Y:F12})")
+
+                        Debug.WriteLine(
+            $"    Center=({nativeArc.Center.X:F12}, {nativeArc.Center.Y:F12})")
+
+                        Debug.WriteLine(
+            $"    Radius={nativeArc.Radius:F12}")
+
+                        Debug.WriteLine(
+            $"    StartAngle={nativeArc.StartAngle:F12}" &
+            $" | EndAngle={nativeArc.EndAngle:F12}" &
+            $" | CW={nativeArc.IsClockwise}")
+
+                    Next
 
                     Return True
 
@@ -4661,7 +4804,6 @@ Public Module PartGeometryBuilder
 
     End Function
 
-
     Private Function HasCrossingProfileLineArcs(
     profile As GeoProfile,
     geometry As List(Of GeoEntity),
@@ -4675,7 +4817,9 @@ Public Module PartGeometryBuilder
 
             If Not TypeOf profileEntity Is GeoLine AndAlso
            Not TypeOf profileEntity Is GeoArc Then
+
                 Continue For
+
             End If
 
             For Each candidate As GeoEntity In geometry
@@ -4704,29 +4848,43 @@ Public Module PartGeometryBuilder
                     geoArc = DirectCast(profileEntity, GeoArc)
 
                 Else
+
                     Continue For
+
                 End If
 
-                If geoLine.StartPoint Is Nothing OrElse
-               geoLine.EndPoint Is Nothing Then
-                    Continue For
-                End If
+                If DoNativeLineArcSegmentsCross(
+                geoLine, geoArc, tolerance) Then
 
-                Dim line As New LineSegment2D(
-                New PointF(
-                    CSng(geoLine.StartPoint.X),
-                    CSng(geoLine.StartPoint.Y)),
-                New PointF(
-                    CSng(geoLine.EndPoint.X),
-                    CSng(geoLine.EndPoint.Y)))
+                    Debug.WriteLine(
+                    "NATIVE LINE/ARC CROSSING | Profile=" & profile.ID &
+                    " | Line ID=" & geoLine.ID &
+                    " | Arc ID=" & geoArc.ID &
+                    " | Same Profile=" &
+                    profile.Entities.Contains(candidate))
 
-                Dim arc As ArcSegment2D =
-                CreateArcSegment(geoArc)
+                    Debug.WriteLine(
+                    $"    Line Start=({geoLine.StartPoint.X:F12}, {geoLine.StartPoint.Y:F12})")
 
-                If arc Is Nothing Then Continue For
+                    Debug.WriteLine(
+                    $"    Line End=({geoLine.EndPoint.X:F12}, {geoLine.EndPoint.Y:F12})")
 
-                If DoLineArcSegmentsCross(
-                line, arc, tolerance) Then
+                    Debug.WriteLine(
+                    $"    Arc Start=({geoArc.StartPoint.X:F12}, {geoArc.StartPoint.Y:F12})")
+
+                    Debug.WriteLine(
+                    $"    Arc End=({geoArc.EndPoint.X:F12}, {geoArc.EndPoint.Y:F12})")
+
+                    Debug.WriteLine(
+                    $"    Arc Center=({geoArc.Center.X:F12}, {geoArc.Center.Y:F12})")
+
+                    Debug.WriteLine(
+                    $"    Arc Radius={geoArc.Radius:F12}")
+
+                    Debug.WriteLine(
+                    $"    Arc StartAngle={geoArc.StartAngle:F12}" &
+                    $" | EndAngle={geoArc.EndAngle:F12}" &
+                    $" | CW={geoArc.IsClockwise}")
 
                     Return True
 
@@ -15245,5 +15403,309 @@ Public Module PartGeometryBuilder
         Return rejectedProfiles
 
     End Function
+
+    Private Function DoNativeLineArcSegmentsCross(
+    line As GeoLine,
+    arc As GeoArc,
+    tolerance As Double) As Boolean
+
+        If line Is Nothing OrElse arc Is Nothing Then
+            Return False
+        End If
+
+        If line.StartPoint Is Nothing OrElse
+           line.EndPoint Is Nothing OrElse
+           arc.StartPoint Is Nothing OrElse
+           arc.EndPoint Is Nothing OrElse
+           arc.Center Is Nothing Then
+
+            Return False
+
+        End If
+
+        Dim intersections As List(Of (
+            X As Double,
+            Y As Double)) =
+            GetCleanLineArcIntersections(line, arc)
+
+        If intersections.Count = 0 Then
+            Return False
+        End If
+
+        Dim dx As Double =
+            line.EndPoint.X - line.StartPoint.X
+
+        Dim dy As Double =
+            line.EndPoint.Y - line.StartPoint.Y
+
+        Dim length As Double =
+            Math.Sqrt(dx * dx + dy * dy)
+
+        If length <= 0.000000000001R Then
+            Return False
+        End If
+
+        Dim ux As Double = dx / length
+        Dim uy As Double = dy / length
+
+        Dim startRadians As Double =
+            arc.StartAngle * Math.PI / 180.0
+
+        Dim endRadians As Double =
+            arc.EndAngle * Math.PI / 180.0
+
+        Dim sweep As Double =
+            ToolShapes.Geometry2D.GetDirectedArcSweep(
+                startRadians,
+                endRadians,
+                arc.IsClockwise)
+
+        If Double.IsNaN(sweep) OrElse
+           Double.IsInfinity(sweep) OrElse
+           sweep <= 0.0 Then
+
+            Return False
+
+        End If
+
+        Dim toleranceSquared As Double =
+            tolerance * tolerance
+
+        Dim twoPi As Double = 2.0 * Math.PI
+
+        For Each intersection In intersections
+
+            ' Distance along the finite line.
+            Dim linePosition As Double =
+                (intersection.X - line.StartPoint.X) * ux +
+                (intersection.Y - line.StartPoint.Y) * uy
+
+            If linePosition < 0.0 OrElse
+               linePosition > length Then
+
+                Continue For
+
+            End If
+
+            ' Determine the intersection angle.
+            Dim intersectionAngle As Double =
+                Math.Atan2(
+                    intersection.Y - arc.Center.Y,
+                    intersection.X - arc.Center.X)
+
+            ' Determine directed travel from arc start.
+            Dim angularPosition As Double
+
+            If arc.IsClockwise Then
+
+                angularPosition =
+                    startRadians - intersectionAngle
+
+            Else
+
+                angularPosition =
+                    intersectionAngle - startRadians
+
+            End If
+
+            angularPosition = angularPosition Mod twoPi
+
+            If angularPosition < 0.0 Then
+                angularPosition += twoPi
+            End If
+
+            ' Intersection must lie on the finite arc.
+            If angularPosition > sweep Then
+                Continue For
+            End If
+
+            ' Compare against native line endpoints.
+            Dim lsx As Double =
+                intersection.X - line.StartPoint.X
+
+            Dim lsy As Double =
+                intersection.Y - line.StartPoint.Y
+
+            Dim lex As Double =
+                intersection.X - line.EndPoint.X
+
+            Dim ley As Double =
+                intersection.Y - line.EndPoint.Y
+
+            Dim atLineEndpoint As Boolean =
+                (lsx * lsx + lsy * lsy <= toleranceSquared) OrElse
+                (lex * lex + ley * ley <= toleranceSquared)
+
+            ' Compare against native arc endpoints.
+            Dim asx As Double =
+                intersection.X - arc.StartPoint.X
+
+            Dim asy As Double =
+                intersection.Y - arc.StartPoint.Y
+
+            Dim aex As Double =
+                intersection.X - arc.EndPoint.X
+
+            Dim aey As Double =
+                intersection.Y - arc.EndPoint.Y
+
+            Dim atArcEndpoint As Boolean =
+                (asx * asx + asy * asy <= toleranceSquared) OrElse
+                (aex * aex + aey * aey <= toleranceSquared)
+
+            ' A shared endpoint is a valid connection.
+            ' Any other intersection within both finite
+            ' entities invalidates the boundary.
+            If Not (atLineEndpoint AndAlso atArcEndpoint) Then
+
+                Return True
+
+            End If
+
+        Next
+
+        Return False
+
+    End Function
+
+    Private Function DoNativeArcSegmentsCross(
+    arcA As GeoArc,
+    arcB As GeoArc,
+    tolerance As Double) As Boolean
+
+        If arcA Is Nothing OrElse arcB Is Nothing Then
+            Return False
+        End If
+
+        If arcA.StartPoint Is Nothing OrElse
+           arcA.EndPoint Is Nothing OrElse
+           arcA.Center Is Nothing OrElse
+           arcB.StartPoint Is Nothing OrElse
+           arcB.EndPoint Is Nothing OrElse
+           arcB.Center Is Nothing Then
+
+            Return False
+
+        End If
+
+        Dim intersections As List(Of (
+            X As Double,
+            Y As Double)) =
+            GetCleanArcArcIntersections(arcA, arcB)
+
+        If intersections.Count = 0 Then
+            Return False
+        End If
+
+        Dim twoPi As Double = 2.0 * Math.PI
+
+        Dim toleranceSquared As Double =
+            tolerance * tolerance
+
+        For Each intersection In intersections
+
+            Dim withinBothArcs As Boolean = True
+            Dim atBothEndpoints As Boolean = True
+
+            For Each arc As GeoArc In
+                New GeoArc() {arcA, arcB}
+
+                Dim startRadians As Double =
+                    arc.StartAngle * Math.PI / 180.0
+
+                Dim endRadians As Double =
+                    arc.EndAngle * Math.PI / 180.0
+
+                Dim sweep As Double =
+                    ToolShapes.Geometry2D.GetDirectedArcSweep(
+                        startRadians,
+                        endRadians,
+                        arc.IsClockwise)
+
+                If Double.IsNaN(sweep) OrElse
+                   Double.IsInfinity(sweep) OrElse
+                   sweep <= 0.0 Then
+
+                    withinBothArcs = False
+                    Exit For
+
+                End If
+
+                Dim intersectionAngle As Double =
+                    Math.Atan2(
+                        intersection.Y - arc.Center.Y,
+                        intersection.X - arc.Center.X)
+
+                Dim angularPosition As Double
+
+                If arc.IsClockwise Then
+
+                    angularPosition =
+                        startRadians - intersectionAngle
+
+                Else
+
+                    angularPosition =
+                        intersectionAngle - startRadians
+
+                End If
+
+                angularPosition =
+                    angularPosition Mod twoPi
+
+                If angularPosition < 0.0 Then
+                    angularPosition += twoPi
+                End If
+
+                ' Intersection must lie within the
+                ' actual finite arc sweep.
+                If angularPosition > sweep Then
+
+                    withinBothArcs = False
+                    Exit For
+
+                End If
+
+                ' Compare against native endpoints.
+                Dim sx As Double =
+                    intersection.X - arc.StartPoint.X
+
+                Dim sy As Double =
+                    intersection.Y - arc.StartPoint.Y
+
+                Dim ex As Double =
+                    intersection.X - arc.EndPoint.X
+
+                Dim ey As Double =
+                    intersection.Y - arc.EndPoint.Y
+
+                Dim atEndpoint As Boolean =
+                    (sx * sx + sy * sy <= toleranceSquared) OrElse
+                    (ex * ex + ey * ey <= toleranceSquared)
+
+                If Not atEndpoint Then
+                    atBothEndpoints = False
+                End If
+
+            Next
+
+            ' A genuine intersection within both arcs,
+            ' other than a shared endpoint.
+            If withinBothArcs AndAlso
+               Not atBothEndpoints Then
+
+                Return True
+
+            End If
+
+        Next
+
+        Return False
+
+    End Function
+
+
+
+
 
 End Module
