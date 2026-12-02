@@ -77,6 +77,8 @@ Namespace WE_ENG_V25_0.Core.Models
         Public Shared Property ToolSetupMembers As List(Of ToolSetupMember)
         Public Property PreferredHorizontalCuttingToolID As Integer = 0
         Public Property PreferredVerticalCuttingToolID As Integer = 0
+        Public Property OverHang As Double = 0.0
+        Public Property ScallopHeight As Double = 0.0
         '  Public Property ToolSignatures As New List(Of ToolSignature)
 
 

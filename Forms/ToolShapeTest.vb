@@ -375,11 +375,14 @@ Public Class ToolShapeTest
 
         Catch ex As Exception
 
+            _testToolShape = Nothing
+            pnlToolShape.Invalidate()
+
             MessageBox.Show(
-            ex.Message,
-            "ToolShape Test Error",
-            MessageBoxButtons.OK,
-            MessageBoxIcon.Error)
+        ex.Message,
+        "ToolShape Test Error",
+        MessageBoxButtons.OK,
+        MessageBoxIcon.Error)
 
         End Try
 

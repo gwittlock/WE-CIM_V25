@@ -30,18 +30,22 @@ Namespace ToolShapes
     fallbackLength As Double,
     fallbackWidth As Double) As CustomToolShape
 
-            Dim profile As IPath2D = Nothing
-
-            If Not String.IsNullOrWhiteSpace(fileName) AndAlso
-       File.Exists(fileName) Then
-
-                profile = LoadCtgProfile(fileName)
+            If String.IsNullOrWhiteSpace(fileName) Then
+                Throw New ArgumentException(
+            "CTG filename is empty.")
             End If
 
+            If Not File.Exists(fileName) Then
+                Throw New FileNotFoundException(
+            "CTG file not found: " & fileName,
+            fileName)
+            End If
+
+            Dim profile As IPath2D = LoadCtgProfile(fileName)
+
             If profile Is Nothing Then
-                profile = CreateFallbackRectangle(
-            fallbackLength,
-            fallbackWidth)
+                Throw New InvalidDataException(
+            "Unable to load CTG profile: " & fileName)
             End If
 
             Return New CustomToolShape(
@@ -49,6 +53,7 @@ Namespace ToolShapes
         fileName,
         fallbackLength,
         fallbackWidth)
+
         End Function
         Public Overrides ReadOnly Property DisplayName As String
         Get
@@ -320,58 +325,8 @@ Namespace ToolShapes
 
         End Function
 
-        Private Shared Function CreateFallbackRectangle(
-        length As Double,
-        width As Double) As IPath2D
 
-        If length <= 0.0 Then
-            Throw New ArgumentOutOfRangeException(
-                NameOf(length),
-                "Custom tool Length must be greater than zero.")
-        End If
-
-        If width <= 0.0 Then
-            Throw New ArgumentOutOfRangeException(
-                NameOf(width),
-                "Custom tool Width must be greater than zero.")
-        End If
-
-        Dim halfLength As Double = length / 2.0
-        Dim halfWidth As Double = width / 2.0
-
-        Dim p1 As New PointF(
-            CSng(-halfLength),
-            CSng(-halfWidth))
-
-        Dim p2 As New PointF(
-            CSng(halfLength),
-            CSng(-halfWidth))
-
-        Dim p3 As New PointF(
-            CSng(halfLength),
-            CSng(halfWidth))
-
-        Dim p4 As New PointF(
-            CSng(-halfLength),
-            CSng(halfWidth))
-
-        Dim segments As New List(Of IPathSegment) From {
-            New LineSegment2D(p1, p2),
-            New LineSegment2D(p2, p3),
-            New LineSegment2D(p3, p4),
-            New LineSegment2D(p4, p1)
-        }
-
-            Dim path As New Path2D()
-
-            For Each segment As IPathSegment In segments
-                path.Add(segment)
-            Next
-
-            Return path
-        End Function
-
-    Private Shared Function Distance(
+        Private Shared Function Distance(
         p1 As PointF,
         p2 As PointF) As Double
 

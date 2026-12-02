@@ -159,4 +159,174 @@ Public Class ManufacturingFeatureFactory
         Return CreateLinearContour(sx, sy, ex, ey)
 
     End Function
+
+    Public Function CreateRoundPunchLinearContour(
+    x1 As Double,
+    y1 As Double,
+    x2 As Double,
+    y2 As Double,
+    shape As RoundToolShape,
+    cutSide As AppData.Directive.CutSideEnum,
+    distance As Double) As ContourFeature
+
+        If shape Is Nothing Then
+            Throw New ArgumentNullException(NameOf(shape))
+        End If
+
+        If Double.IsNaN(distance) OrElse
+           Double.IsInfinity(distance) OrElse
+           distance < 0.0 Then
+
+            Throw New ArgumentOutOfRangeException(NameOf(distance))
+
+        End If
+
+        Dim dx As Double = x2 - x1
+        Dim dy As Double = y2 - y1
+
+        Dim lineLength As Double =
+            Math.Sqrt(dx * dx + dy * dy)
+
+        If Double.IsNaN(lineLength) OrElse
+           Double.IsInfinity(lineLength) OrElse
+           lineLength <= 0.000001 Then
+
+            Throw New ArgumentException(
+                "Invalid source line.")
+
+        End If
+
+        ' Unit vector perpendicular to the left.
+        Dim nx As Double = -dy / lineLength
+        Dim ny As Double = dx / lineLength
+
+        Dim offset As Double
+
+        Select Case cutSide
+
+            Case AppData.Directive.CutSideEnum.Left
+
+                offset = shape.EffectiveRadius + distance
+
+            Case AppData.Directive.CutSideEnum.Right
+
+                offset = -(shape.EffectiveRadius + distance)
+
+            Case AppData.Directive.CutSideEnum.None
+
+                offset = 0.0
+
+            Case Else
+
+                Throw New ArgumentException(
+                    "Cut Side must be resolved before compensation.")
+
+        End Select
+
+        Return CreateLinearContour(
+            x1 + nx * offset,
+            y1 + ny * offset,
+            x2 + nx * offset,
+            y2 + ny * offset)
+
+    End Function
+
+    Public Function GetRoundPunchCompensatedArcRadius(
+    sourceRadius As Double,
+    isClockwise As Boolean,
+    shape As RoundToolShape,
+    cutSide As AppData.Directive.CutSideEnum,
+    distance As Double) As Double
+
+        If shape Is Nothing Then
+            Throw New ArgumentNullException(NameOf(shape))
+        End If
+
+        If Double.IsNaN(sourceRadius) OrElse
+           Double.IsInfinity(sourceRadius) OrElse
+           sourceRadius <= 0.0 Then
+
+            Throw New ArgumentOutOfRangeException(
+                NameOf(sourceRadius))
+
+        End If
+
+        If Double.IsNaN(distance) OrElse
+           Double.IsInfinity(distance) OrElse
+           distance < 0.0 Then
+
+            Throw New ArgumentOutOfRangeException(
+                NameOf(distance))
+
+        End If
+
+        Dim offset As Double =
+            shape.EffectiveRadius + distance
+
+        Select Case cutSide
+
+            Case AppData.Directive.CutSideEnum.Left
+
+                Return If(isClockwise,
+                          sourceRadius + offset,
+                          sourceRadius - offset)
+
+            Case AppData.Directive.CutSideEnum.Right
+
+                Return If(isClockwise,
+                          sourceRadius - offset,
+                          sourceRadius + offset)
+
+            Case AppData.Directive.CutSideEnum.None
+
+                Return sourceRadius
+
+            Case Else
+
+                Throw New ArgumentException(
+                    "Cut Side must be resolved before compensation.")
+
+        End Select
+
+    End Function
+
+    Public Function GetRoundPunchOverlap(
+        shape As RoundToolShape,
+        scallopHeight As Double) As Double
+
+        If shape Is Nothing Then
+            Throw New ArgumentNullException(NameOf(shape))
+        End If
+
+        Dim radius As Double = shape.EffectiveRadius
+
+        If Double.IsNaN(radius) OrElse
+           Double.IsInfinity(radius) OrElse
+           radius <= 0.0 Then
+
+            Throw New ArgumentException("Invalid round punch radius.")
+
+        End If
+
+        If Double.IsNaN(scallopHeight) OrElse
+           Double.IsInfinity(scallopHeight) OrElse
+           scallopHeight <= 0.0 OrElse
+           scallopHeight >= radius Then
+
+            Throw New ArgumentOutOfRangeException(
+                NameOf(scallopHeight),
+                "Scallop Height must be greater than zero " &
+                "and less than the tool radius.")
+
+        End If
+
+        Dim maximumFeed As Double =
+            2.0 * Math.Sqrt(
+                scallopHeight * (2.0 * radius - scallopHeight))
+
+        Return (2.0 * radius) - maximumFeed
+
+    End Function
+
+
 End Class

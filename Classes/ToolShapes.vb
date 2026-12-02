@@ -1813,7 +1813,6 @@ Namespace ToolShapes
             Return ComputeBoundingBox(transformedSegments)
 
         End Function
-
         Public Shared Function GetLinearNibbleHitPositions(
     startPoint As PointF,
     endPoint As PointF,
@@ -1822,14 +1821,43 @@ Namespace ToolShapes
 
             Dim hits As New List(Of PointF)
 
-            If cuttingLength <= 0.0 Then
+            If Double.IsNaN(cuttingLength) OrElse
+       Double.IsInfinity(cuttingLength) OrElse
+       cuttingLength <= 0.0 Then
+
                 Throw New ArgumentOutOfRangeException(
             NameOf(cuttingLength))
+
             End If
 
-            If overlap < 0.0 OrElse overlap >= cuttingLength Then
+            If Double.IsNaN(overlap) OrElse
+       Double.IsInfinity(overlap) OrElse
+       overlap < 0.0 OrElse
+       overlap >= cuttingLength Then
+
                 Throw New ArgumentOutOfRangeException(
             NameOf(overlap))
+
+            End If
+
+            If Single.IsNaN(startPoint.X) OrElse
+       Single.IsInfinity(startPoint.X) OrElse
+       Single.IsNaN(startPoint.Y) OrElse
+       Single.IsInfinity(startPoint.Y) Then
+
+                Throw New ArgumentOutOfRangeException(
+            NameOf(startPoint))
+
+            End If
+
+            If Single.IsNaN(endPoint.X) OrElse
+       Single.IsInfinity(endPoint.X) OrElse
+       Single.IsNaN(endPoint.Y) OrElse
+       Single.IsInfinity(endPoint.Y) Then
+
+                Throw New ArgumentOutOfRangeException(
+            NameOf(endPoint))
+
             End If
 
             Dim dx As Double =
@@ -1842,17 +1870,36 @@ Namespace ToolShapes
         Math.Sqrt(dx * dx + dy * dy)
 
             If length = 0.0 Then
+
                 hits.Add(startPoint)
                 Return hits
+
             End If
 
             Dim maximumSpacing As Double =
         cuttingLength - overlap
 
-            Dim intervalCount As Integer =
-        CInt(Math.Ceiling(length / maximumSpacing))
+            Dim requiredIntervals As Double =
+        Math.Ceiling(length / maximumSpacing)
 
-            For i As Integer = 0 To intervalCount
+            If Double.IsNaN(requiredIntervals) OrElse
+       Double.IsInfinity(requiredIntervals) OrElse
+       requiredIntervals < 1.0 OrElse
+       requiredIntervals >= Integer.MaxValue Then
+
+                Throw New InvalidOperationException(
+            "Invalid linear nibble interval count.")
+
+            End If
+
+            Dim intervalCount As Integer =
+        CInt(requiredIntervals)
+
+            ' Preserve the exact starting endpoint.
+            hits.Add(startPoint)
+
+            ' Generate evenly distributed intermediate hits.
+            For i As Integer = 1 To intervalCount - 1
 
                 Dim fraction As Double =
             CDbl(i) / CDbl(intervalCount)
@@ -1863,6 +1910,9 @@ Namespace ToolShapes
                 CSng(startPoint.Y + dy * fraction)))
 
             Next
+
+            ' Preserve the exact ending endpoint.
+            hits.Add(endPoint)
 
             Return hits
 
@@ -2255,6 +2305,672 @@ Namespace ToolShapes
             Return ProfileContainmentResult.Outside
 
         End Function
+
+        Public Shared Function TryGetSupportingLineIntersection(
+    aStartX As Double,
+    aStartY As Double,
+    aEndX As Double,
+    aEndY As Double,
+    bStartX As Double,
+    bStartY As Double,
+    bEndX As Double,
+    bEndY As Double,
+    ByRef intersectionX As Double,
+    ByRef intersectionY As Double) As Boolean
+
+            intersectionX = 0.0
+            intersectionY = 0.0
+
+            Const minimumLength As Double = 0.000000000001
+            Const parallelTolerance As Double = 0.000000000001
+
+            Dim ax As Double = aEndX - aStartX
+            Dim ay As Double = aEndY - aStartY
+
+            Dim bx As Double = bEndX - bStartX
+            Dim by As Double = bEndY - bStartY
+
+            Dim lengthA As Double =
+        Math.Sqrt(ax * ax + ay * ay)
+
+            Dim lengthB As Double =
+        Math.Sqrt(bx * bx + by * by)
+
+            ' Reject invalid or degenerate lines.
+            If Double.IsNaN(lengthA) OrElse
+       Double.IsNaN(lengthB) OrElse
+       Double.IsInfinity(lengthA) OrElse
+       Double.IsInfinity(lengthB) OrElse
+       lengthA <= minimumLength OrElse
+       lengthB <= minimumLength Then
+
+                Return False
+
+            End If
+
+            ' Normalize the supporting line directions.
+            ax /= lengthA
+            ay /= lengthA
+
+            bx /= lengthB
+            by /= lengthB
+
+            Dim denominator As Double =
+        ax * by - ay * bx
+
+            ' Reject invalid, parallel or nearly
+            ' parallel supporting lines.
+            If Double.IsNaN(denominator) OrElse
+       Double.IsInfinity(denominator) OrElse
+       Math.Abs(denominator) <= parallelTolerance Then
+
+                Return False
+
+            End If
+
+            Dim dx As Double = bStartX - aStartX
+            Dim dy As Double = bStartY - aStartY
+
+            Dim distanceA As Double =
+        (dx * by - dy * bx) / denominator
+
+            If Double.IsNaN(distanceA) OrElse
+       Double.IsInfinity(distanceA) Then
+
+                Return False
+
+            End If
+
+            Dim candidateX As Double =
+        aStartX + distanceA * ax
+
+            Dim candidateY As Double =
+        aStartY + distanceA * ay
+
+            ' Reject invalid intersection coordinates.
+            If Double.IsNaN(candidateX) OrElse
+       Double.IsNaN(candidateY) OrElse
+       Double.IsInfinity(candidateX) OrElse
+       Double.IsInfinity(candidateY) Then
+
+                Return False
+
+            End If
+
+            intersectionX = candidateX
+            intersectionY = candidateY
+
+            Return True
+
+        End Function
+
+        Public Shared Function TryGetLineTrimLength(
+    movingPoint As PointF,
+    fixedPoint As PointF,
+    targetX As Double,
+    targetY As Double,
+    ByRef remainingLength As Double) As Boolean
+
+            remainingLength = 0.0
+
+            Const tolerance As Double = 0.000001
+
+            Dim dx As Double =
+        CDbl(movingPoint.X) - fixedPoint.X
+
+            Dim dy As Double =
+        CDbl(movingPoint.Y) - fixedPoint.Y
+
+            Dim originalLength As Double =
+        Math.Sqrt(dx * dx + dy * dy)
+
+            If Double.IsNaN(originalLength) OrElse
+       Double.IsInfinity(originalLength) OrElse
+       originalLength <= tolerance Then Return False
+
+            If Double.IsNaN(targetX) OrElse
+       Double.IsInfinity(targetX) OrElse
+       Double.IsNaN(targetY) OrElse
+       Double.IsInfinity(targetY) Then Return False
+
+            Dim ux As Double = dx / originalLength
+            Dim uy As Double = dy / originalLength
+
+            Dim tx As Double = targetX - fixedPoint.X
+            Dim ty As Double = targetY - fixedPoint.Y
+
+            Dim projectedLength As Double =
+        tx * ux + ty * uy
+
+            Dim perpendicularDistance As Double =
+        Math.Abs(tx * uy - ty * ux)
+
+            If perpendicularDistance > tolerance Then
+                Return False
+            End If
+
+            ' Reject collapse or reversal.
+            If projectedLength <= tolerance Then
+                Return False
+            End If
+
+            ' Reject extension.
+            If projectedLength > originalLength + tolerance Then
+                Return False
+            End If
+
+            remainingLength = projectedLength
+
+            Return True
+
+        End Function
+
+        Public Shared Function TryGetCombinedLineTrimLength(
+    originalStart As PointF,
+    originalEnd As PointF,
+    proposedStartX As Double,
+    proposedStartY As Double,
+    proposedEndX As Double,
+    proposedEndY As Double,
+    ByRef remainingLength As Double) As Boolean
+
+            remainingLength = 0.0
+
+            Const tolerance As Double = 0.000001
+
+            Dim startTrimLength As Double
+            Dim endTrimLength As Double
+
+            ' Validate the proposed Start correction.
+            If Not TryGetLineTrimLength(
+        originalStart,
+        originalEnd,
+        proposedStartX,
+        proposedStartY,
+        startTrimLength) Then
+
+                Return False
+
+            End If
+
+            ' Validate the proposed End correction.
+            If Not TryGetLineTrimLength(
+        originalEnd,
+        originalStart,
+        proposedEndX,
+        proposedEndY,
+        endTrimLength) Then
+
+                Return False
+
+            End If
+
+            Dim originalDX As Double =
+        CDbl(originalEnd.X) - originalStart.X
+
+            Dim originalDY As Double =
+        CDbl(originalEnd.Y) - originalStart.Y
+
+            Dim originalLength As Double =
+        Math.Sqrt(originalDX * originalDX +
+                  originalDY * originalDY)
+
+            Dim proposedDX As Double =
+        proposedEndX - proposedStartX
+
+            Dim proposedDY As Double =
+        proposedEndY - proposedStartY
+
+            Dim proposedLength As Double =
+        Math.Sqrt(proposedDX * proposedDX +
+                  proposedDY * proposedDY)
+
+            If Double.IsNaN(proposedLength) OrElse
+       Double.IsInfinity(proposedLength) Then
+
+                Return False
+
+            End If
+
+            If proposedLength <= tolerance Then Return False
+
+            If proposedLength > originalLength + tolerance Then
+                Return False
+            End If
+
+            Dim projectedLength As Double =
+        (originalDX * proposedDX +
+         originalDY * proposedDY) / originalLength
+
+            ' Reject combined collapse or reversal.
+            If projectedLength <= tolerance Then Return False
+
+            remainingLength = proposedLength
+
+            Return True
+
+        End Function
+
+        Public Shared Sub TestCombinedLineTrimLength()
+
+            Dim tests = {
+        (Name:="Unchanged Line",
+         SX:=0.0, SY:=0.0, EX:=1.0, EY:=0.0,
+         Expected:=True, Length:=1.0),
+        (Name:="Start Trim Only",
+         SX:=0.25, SY:=0.0, EX:=1.0, EY:=0.0,
+         Expected:=True, Length:=0.75),
+        (Name:="End Trim Only",
+         SX:=0.0, SY:=0.0, EX:=0.75, EY:=0.0,
+         Expected:=True, Length:=0.75),
+        (Name:="Valid Both-End Trim",
+         SX:=0.25, SY:=0.0, EX:=0.75, EY:=0.0,
+         Expected:=True, Length:=0.5),
+        (Name:="Combined Collapse",
+         SX:=0.5, SY:=0.0, EX:=0.5, EY:=0.0,
+         Expected:=False, Length:=0.0),
+        (Name:="Combined Reversal",
+         SX:=0.75, SY:=0.0, EX:=0.25, EY:=0.0,
+         Expected:=False, Length:=0.0),
+        (Name:="Combined Near Collapse",
+         SX:=0.5, SY:=0.0, EX:=0.5000001, EY:=0.0,
+         Expected:=False, Length:=0.0),
+        (Name:="Start Extension",
+         SX:=-0.1, SY:=0.0, EX:=0.75, EY:=0.0,
+         Expected:=False, Length:=0.0),
+        (Name:="End Extension",
+         SX:=0.25, SY:=0.0, EX:=1.1, EY:=0.0,
+         Expected:=False, Length:=0.0),
+        (Name:="Start Off Supporting Line",
+         SX:=0.25, SY:=0.01, EX:=0.75, EY:=0.0,
+         Expected:=False, Length:=0.0),
+        (Name:="End Off Supporting Line",
+         SX:=0.25, SY:=0.0, EX:=0.75, EY:=0.01,
+         Expected:=False, Length:=0.0),
+        (Name:="Invalid NaN",
+         SX:=Double.NaN, SY:=0.0, EX:=0.75, EY:=0.0,
+         Expected:=False, Length:=0.0),
+        (Name:="Invalid Infinity",
+         SX:=0.25, SY:=0.0,
+         EX:=Double.PositiveInfinity, EY:=0.0,
+         Expected:=False, Length:=0.0)
+    }
+
+            Dim passed As Integer = 0
+
+            Debug.WriteLine("===== COMBINED LINE TRIM TESTS =====")
+
+            For Each test In tests
+
+                Dim remainingLength As Double
+
+                Dim valid As Boolean =
+            TryGetCombinedLineTrimLength(
+                New PointF(0.0F, 0.0F),
+                New PointF(1.0F, 0.0F),
+                test.SX,
+                test.SY,
+                test.EX,
+                test.EY,
+                remainingLength)
+
+                Dim success As Boolean =
+            valid = test.Expected AndAlso
+            Math.Abs(remainingLength - test.Length) <= 0.000001
+
+                If success Then passed += 1
+
+                Debug.WriteLine(
+            $"{test.Name}: {If(success, "PASS", "FAIL")}" &
+            $" | Valid={valid}" &
+            $" | Length={remainingLength:F6}")
+
+            Next
+
+            Debug.WriteLine($"Passed: {passed}/{tests.Length}")
+            Debug.WriteLine($"Failed: {tests.Length - passed}")
+
+        End Sub
+
+        Public Shared Sub TestCombinedLineTrimDirections()
+
+            Dim tests = {
+        (Name:="Reversed Horizontal",
+         OriginalStart:=New PointF(1.0F, 0.0F),
+         OriginalEnd:=New PointF(0.0F, 0.0F),
+         SX:=0.75, SY:=0.0, EX:=0.25, EY:=0.0,
+         Expected:=True, Length:=0.5),
+        (Name:="Vertical",
+         OriginalStart:=New PointF(0.0F, 0.0F),
+         OriginalEnd:=New PointF(0.0F, 4.0F),
+         SX:=0.0, SY:=0.5, EX:=0.0, EY:=3.5,
+         Expected:=True, Length:=3.0),
+        (Name:="Reversed Vertical",
+         OriginalStart:=New PointF(0.0F, 4.0F),
+         OriginalEnd:=New PointF(0.0F, 0.0F),
+         SX:=0.0, SY:=3.5, EX:=0.0, EY:=0.5,
+         Expected:=True, Length:=3.0),
+        (Name:="Diagonal",
+         OriginalStart:=New PointF(0.0F, 0.0F),
+         OriginalEnd:=New PointF(3.0F, 4.0F),
+         SX:=0.75, SY:=1.0, EX:=2.25, EY:=3.0,
+         Expected:=True, Length:=2.5),
+        (Name:="Reversed Diagonal",
+         OriginalStart:=New PointF(3.0F, 4.0F),
+         OriginalEnd:=New PointF(0.0F, 0.0F),
+         SX:=2.25, SY:=3.0, EX:=0.75, EY:=1.0,
+         Expected:=True, Length:=2.5),
+        (Name:="Diagonal Combined Collapse",
+         OriginalStart:=New PointF(0.0F, 0.0F),
+         OriginalEnd:=New PointF(3.0F, 4.0F),
+         SX:=1.5, SY:=2.0, EX:=1.5, EY:=2.0,
+         Expected:=False, Length:=0.0),
+        (Name:="Diagonal Combined Reversal",
+         OriginalStart:=New PointF(0.0F, 0.0F),
+         OriginalEnd:=New PointF(3.0F, 4.0F),
+         SX:=2.25, SY:=3.0, EX:=0.75, EY:=1.0,
+         Expected:=False, Length:=0.0),
+        (Name:="Degenerate Original Line",
+         OriginalStart:=New PointF(1.0F, 1.0F),
+         OriginalEnd:=New PointF(1.0F, 1.0F),
+         SX:=1.0, SY:=1.0, EX:=1.0, EY:=1.0,
+         Expected:=False, Length:=0.0)
+    }
+
+            Dim passed As Integer = 0
+
+            Debug.WriteLine(
+        "===== DIRECTIONAL COMBINED TRIM TESTS =====")
+
+            For Each test In tests
+
+                Dim remainingLength As Double
+
+                Dim valid As Boolean =
+            TryGetCombinedLineTrimLength(
+                test.OriginalStart,
+                test.OriginalEnd,
+                test.SX,
+                test.SY,
+                test.EX,
+                test.EY,
+                remainingLength)
+
+                Dim success As Boolean =
+            valid = test.Expected AndAlso
+            Math.Abs(remainingLength - test.Length) <= 0.000001
+
+                If success Then passed += 1
+
+                Debug.WriteLine(
+            $"{test.Name}: {If(success, "PASS", "FAIL")}" &
+            $" | Valid={valid}" &
+            $" | Length={remainingLength:F6}")
+
+            Next
+
+            Debug.WriteLine($"Passed: {passed}/{tests.Length}")
+            Debug.WriteLine($"Failed: {tests.Length - passed}")
+
+        End Sub
+        Public Shared Sub TestLineTrimLength()
+
+            Dim fixedPoint As New PointF(0.0F, 0.0F)
+            Dim movingPoint As New PointF(1.0F, 0.0F)
+
+            Dim tests = {
+        New With {.Name = "Valid Trim",
+                  .X = 0.75R, .Y = 0.0R,
+                  .Expected = True, .Length = 0.75R},
+        New With {.Name = "Unchanged Endpoint",
+                  .X = 1.0R, .Y = 0.0R,
+                  .Expected = True, .Length = 1.0R},
+        New With {.Name = "Collapse",
+                  .X = 0.0R, .Y = 0.0R,
+                  .Expected = False, .Length = 0.0R},
+        New With {.Name = "Reversal",
+                  .X = -0.25R, .Y = 0.0R,
+                  .Expected = False, .Length = 0.0R},
+        New With {.Name = "Extension",
+                  .X = 1.25R, .Y = 0.0R,
+                  .Expected = False, .Length = 0.0R},
+        New With {.Name = "Off Supporting Line",
+                  .X = 0.75R, .Y = 0.01R,
+                  .Expected = False, .Length = 0.0R},
+        New With {.Name = "Invalid NaN",
+                  .X = Double.NaN, .Y = 0.0R,
+                  .Expected = False, .Length = 0.0R},
+        New With {.Name = "Invalid Infinity",
+                  .X = Double.PositiveInfinity, .Y = 0.0R,
+                  .Expected = False, .Length = 0.0R}
+    }
+
+            Dim passed As Integer = 0
+
+            Debug.WriteLine("===== LINE TRIM TESTS =====")
+
+            For Each test In tests
+
+                Dim remainingLength As Double
+
+                Dim result As Boolean =
+            TryGetLineTrimLength(
+                movingPoint,
+                fixedPoint,
+                test.X,
+                test.Y,
+                remainingLength)
+
+                Dim success As Boolean =
+            result = test.Expected AndAlso
+            Math.Abs(remainingLength - test.Length) <= 0.000001
+
+                If success Then passed += 1
+
+                Debug.WriteLine(
+            $"{test.Name}: {If(success, "PASS", "FAIL")}" &
+            $" | Valid={result}" &
+            $" | Length={remainingLength:F6}")
+
+            Next
+
+
+
+            Dim additionalTests = {
+    New With {
+        .Name = "Reversed Line",
+        .Fixed = New PointF(1.0F, 0.0F),
+        .Moving = New PointF(0.0F, 0.0F),
+        .X = 0.25R, .Y = 0.0R,
+        .Expected = True, .Length = 0.75R},
+    New With {
+        .Name = "Vertical Line",
+        .Fixed = New PointF(2.0F, 1.0F),
+        .Moving = New PointF(2.0F, 5.0F),
+        .X = 2.0R, .Y = 4.0R,
+        .Expected = True, .Length = 3.0R},
+    New With {
+        .Name = "Diagonal Line",
+        .Fixed = New PointF(1.0F, 1.0F),
+        .Moving = New PointF(4.0F, 5.0F),
+        .X = 2.5R, .Y = 3.0R,
+        .Expected = True, .Length = 2.5R},
+    New With {
+        .Name = "Degenerate Line",
+        .Fixed = New PointF(1.0F, 1.0F),
+        .Moving = New PointF(1.0F, 1.0F),
+        .X = 1.0R, .Y = 1.0R,
+        .Expected = False, .Length = 0.0R},
+    New With {
+        .Name = "Near Collapse",
+        .Fixed = New PointF(0.0F, 0.0F),
+        .Moving = New PointF(1.0F, 0.0F),
+        .X = 0.0000005R, .Y = 0.0R,
+        .Expected = False, .Length = 0.0R},
+    New With {
+        .Name = "Extension Beyond Tolerance",
+        .Fixed = New PointF(0.0F, 0.0F),
+        .Moving = New PointF(1.0F, 0.0F),
+        .X = 1.000002R, .Y = 0.0R,
+        .Expected = False, .Length = 0.0R}
+}
+
+            For Each test In additionalTests
+
+                Dim remainingLength As Double
+
+                Dim result As Boolean =
+        TryGetLineTrimLength(
+            test.Moving,
+            test.Fixed,
+            test.X,
+            test.Y,
+            remainingLength)
+
+                Dim success As Boolean =
+        result = test.Expected AndAlso
+        Math.Abs(remainingLength - test.Length) <= 0.000001
+
+                If success Then passed += 1
+
+                Debug.WriteLine(
+        $"{test.Name}: {If(success, "PASS", "FAIL")}" &
+        $" | Valid={result}" &
+        $" | Length={remainingLength:F6}")
+
+            Next
+
+            Dim totalTests As Integer =
+    tests.Length + additionalTests.Length
+
+            Debug.WriteLine($"Passed: {passed}/{totalTests}")
+            Debug.WriteLine($"Failed: {totalTests - passed}")
+
+        End Sub
+
+        Public Shared Sub TestSupportingLineIntersection()
+
+            Dim passed As Integer = 0
+            Dim failed As Integer = 0
+
+            Const tolerance As Double = 0.000000001
+
+            Dim check As Action(Of String,
+                           Double, Double, Double, Double,
+                           Double, Double, Double, Double,
+                           Boolean, Double, Double) =
+        Sub(description,
+            ax1, ay1, ax2, ay2,
+            bx1, by1, bx2, by2,
+            expected, expectedX, expectedY)
+
+            Dim x As Double
+            Dim y As Double
+
+            Dim actual As Boolean =
+                TryGetSupportingLineIntersection(
+                    ax1, ay1, ax2, ay2,
+                    bx1, by1, bx2, by2,
+                    x, y)
+
+            Dim success As Boolean = actual = expected
+
+            If success AndAlso expected Then
+
+                success =
+                    Math.Abs(x - expectedX) <= tolerance AndAlso
+                    Math.Abs(y - expectedY) <= tolerance
+
+            End If
+
+            If success Then
+                passed += 1
+            Else
+                failed += 1
+            End If
+
+            Debug.WriteLine(
+                $"{If(success, "PASS", "FAIL")} | " &
+                $"{description} | " &
+                $"Intersection={actual} | " &
+                $"X={x:F6} | Y={y:F6}")
+
+        End Sub
+
+            Debug.WriteLine("")
+            Debug.WriteLine("===== SUPPORTING LINE INTERSECTION TEST =====")
+
+            check("Perpendicular lines",
+          0, 0, 10, 0,
+          5, -5, 5, 5,
+          True, 5, 0)
+
+            check("Diagonal lines",
+          0, 0, 10, 10,
+          0, 10, 10, 0,
+          True, 5, 5)
+
+            check("Intersection beyond endpoints",
+          0, 0, 4, 0,
+          5, 1, 5, 4,
+          True, 5, 0)
+
+            check("Reversed line directions",
+          4, 0, 0, 0,
+          5, 4, 5, 1,
+          True, 5, 0)
+
+            check("Shared endpoint",
+          0, 0, 5, 0,
+          5, 0, 5, 5,
+          True, 5, 0)
+
+            check("Parallel lines",
+          0, 0, 10, 0,
+          0, 1, 10, 1,
+          False, 0, 0)
+
+            check("Collinear lines",
+          0, 0, 10, 0,
+          5, 0, 15, 0,
+          False, 0, 0)
+
+            check("Nearly parallel lines",
+          0, 0, 10, 0,
+          0, 1, 10, 1.000000000001,
+          False, 0, 0)
+
+            check("Degenerate line A",
+          0, 0, 0, 0,
+          5, 0, 5, 5,
+          False, 0, 0)
+
+            check("Degenerate line B",
+          0, 0, 10, 0,
+          5, 5, 5, 5,
+          False, 0, 0)
+
+            check("Invalid coordinate - NaN",
+          Double.NaN, 0, 10, 0,
+          5, 0, 5, 5,
+          False, 0, 0)
+
+            check("Invalid coordinate - Infinity",
+          0, 0, Double.PositiveInfinity, 0,
+          5, 0, 5, 5,
+          False, 0, 0)
+
+            check("Round punch concave corner 159 to 161",
+          7.855, 6.683, 7.855, 5.574,
+          7.73, 5.699, 8.125, 5.699,
+          True, 7.855, 5.699)
+
+            Debug.WriteLine("------------------------------------")
+            Debug.WriteLine($"Passed: {passed}")
+            Debug.WriteLine($"Failed: {failed}")
+            Debug.WriteLine("====================================")
+
+        End Sub
 
         Private Shared Function LineSegmentsIntersect(
             a As LineSegment2D,

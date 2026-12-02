@@ -333,6 +333,9 @@ Public Class frmMain
             Logging.Log("AppState loaded successfully.")
 
 
+
+
+
         Catch ex As Exception
             MessageBox.Show($"Error loading application data: {ex.Message}", "Startup Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
             Logging.Log($"Startup error: {ex.ToString()}")
@@ -4800,28 +4803,28 @@ Public Class frmMain
 
 
     Private Sub PrintCrossData_ItemClick(sender As Object, e As ItemClickEventArgs) Handles PrintCrossData.ItemClick
-        'TestSelectedCircles()
-        MachiningFeatureMapperTests.TestHoleFeatureRoundTrip()
-        MachiningFeatureMapperTests.TestHoleFeatureWithAssignedTool()
-        MachiningFeatureMapperTests.TestLineOfHolesRoundTrip()
-        MachiningFeatureMapperTests.TestLineOfHolesWithAssignedTool()
-        MachiningFeatureMapperTests.TestGridOfHolesRoundTrip()
-        MachiningFeatureMapperTests.TestGridOfHolesWithAssignedTool()
-        MachiningFeatureMapperTests.TestBoltHoleCircleRoundTrip()
-        MachiningFeatureMapperTests.TestBoltHoleCircleWithAssignedTool()
-        MachiningFeatureMapperTests.TestBarrierHoleRoundTrip()
-        MachiningFeatureMapperTests.TestBarrierHoleWithAssignedTool()
-        MachiningFeatureMapperTests.TestCommandFeatureRoundTrip()
-        MachiningFeatureMapperTests.TestCommandFeatureWithNullText()
-        MachiningFeatureMapperTests.TestContourFeatureRoundTrip()
-        MachiningFeatureMapperTests.TestContourFeatureWithEmptyPath()
-        MachiningFeatureMapperTests.TestContourFeatureWithNullPath()
-        MachiningFeatureMapperTests.TestLineOfHolesAtAngleNormalRoundTrip()
-        MachiningFeatureMapperTests.TestLineOfHolesAtAngleNormalWithAssignedTool()
-        MachiningFeatureMapperTests.TestLineOfHolesAtAngleParallelRoundTrip()
-        MachiningFeatureMapperTests.TestLineOfHolesAtAngleParallelWithAssignedTool()
-        MachiningFeatureMapperTests.TestRapidPointFeatureRoundTrip()
-        MachiningFeatureMapperTests.TestRapidPointFeatureWithAssignedTool()
+        ''TestSelectedCircles()
+        'MachiningFeatureMapperTests.TestHoleFeatureRoundTrip()
+        'MachiningFeatureMapperTests.TestHoleFeatureWithAssignedTool()
+        'MachiningFeatureMapperTests.TestLineOfHolesRoundTrip()
+        'MachiningFeatureMapperTests.TestLineOfHolesWithAssignedTool()
+        'MachiningFeatureMapperTests.TestGridOfHolesRoundTrip()
+        'MachiningFeatureMapperTests.TestGridOfHolesWithAssignedTool()
+        'MachiningFeatureMapperTests.TestBoltHoleCircleRoundTrip()
+        'MachiningFeatureMapperTests.TestBoltHoleCircleWithAssignedTool()
+        'MachiningFeatureMapperTests.TestBarrierHoleRoundTrip()
+        'MachiningFeatureMapperTests.TestBarrierHoleWithAssignedTool()
+        'MachiningFeatureMapperTests.TestCommandFeatureRoundTrip()
+        'MachiningFeatureMapperTests.TestCommandFeatureWithNullText()
+        'MachiningFeatureMapperTests.TestContourFeatureRoundTrip()
+        'MachiningFeatureMapperTests.TestContourFeatureWithEmptyPath()
+        'MachiningFeatureMapperTests.TestContourFeatureWithNullPath()
+        'MachiningFeatureMapperTests.TestLineOfHolesAtAngleNormalRoundTrip()
+        'MachiningFeatureMapperTests.TestLineOfHolesAtAngleNormalWithAssignedTool()
+        'MachiningFeatureMapperTests.TestLineOfHolesAtAngleParallelRoundTrip()
+        'MachiningFeatureMapperTests.TestLineOfHolesAtAngleParallelWithAssignedTool()
+        'MachiningFeatureMapperTests.TestRapidPointFeatureRoundTrip()
+        'MachiningFeatureMapperTests.TestRapidPointFeatureWithAssignedTool()
 
     End Sub
 
@@ -7700,7 +7703,27 @@ Public Class frmMain
     End Function
 
     Private Sub ProfileBlend_ItemClick(sender As Object, e As ItemClickEventArgs) Handles ProfileBlend.ItemClick
-        dockPanelEntityList.Show()
+        'dockPanelEntityList.Show()
+        PartGeometryBuilder.TestGeoCleanTolerance()
+        PartGeometryBuilder.TestGeoCleanTolerance02()
+        PartGeometryBuilder.TestGeoCleanTolerance03()
+        PartGeometryBuilder.TestGeoCleanTolerance04()
+        PartGeometryBuilder.TestGeoCleanTolerance05()
+        PartGeometryBuilder.TestGeoCleanTolerance06()
+        PartGeometryBuilder.TestGeoCleanTolerance07()
+        PartGeometryBuilder.TestGeoCleanTolerance08()
+        PartGeometryBuilder.TestGeoCleanTolerance09()
+        PartGeometryBuilder.TestGeoCleanTolerance10()
+        PartGeometryBuilder.TestGeoCleanTolerance11()
+        PartGeometryBuilder.TestGeoCleanTolerance12()
+        PartGeometryBuilder.TestGeoCleanTolerance13()
+        PartGeometryBuilder.TestGeoCleanTolerance14()
+        PartGeometryBuilder.TestGeoCleanTolerance15()
+        PartGeometryBuilder.TestGeoCleanTolerance16()
+        PartGeometryBuilder.TestGeoCleanTolerance17()
+        PartGeometryBuilder.TestGeoCleanTolerance18()
+
+
     End Sub
 
 

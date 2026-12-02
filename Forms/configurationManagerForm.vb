@@ -67,6 +67,7 @@ Public Class ConfigurationManagerForm
     Private newToolBeingAdded As Tool = Nothing
     Private currentEditingTool As Tool = Nothing
     Public Property MaterialDisplayColor As System.Drawing.Color
+    Private _loadingAutoToolHelpers As Boolean = False
 
 
 
@@ -5457,37 +5458,58 @@ Public Class ConfigurationManagerForm
         tabControlMain.SelectedTab = tabPageAutoToolHelpers
 
     End Sub
-
     Private Sub LoadAutoToolHelpers()
 
-        dgvAutoToolHelpers.Rows.Clear()
+        _loadingAutoToolHelpers = True
 
-        PopulateAutoToolHelperTools()
+        Try
 
-        dgvAutoToolHelpers.Rows.Add(
-        "Preferred Horizontal Cutting Tool")
+            dgvAutoToolHelpers.Rows.Clear()
 
-        dgvAutoToolHelpers.Rows.Add(
-        "Preferred Vertical Cutting Tool")
+            PopulateAutoToolHelperTools()
 
+            dgvAutoToolHelpers.Rows.Add(
+            "Preferred Horizontal Cutting Tool")
 
-        Dim setup As ToolSetup = GetCurrentToolSetup()
+            dgvAutoToolHelpers.Rows.Add(
+            "Preferred Vertical Cutting Tool")
 
-        If setup Is Nothing Then Return
+            dgvAutoToolHelpers.Rows.Add("OverHang")
+            dgvAutoToolHelpers.Rows.Add("Scallop Height")
 
-        If setup.PreferredHorizontalCuttingToolID > 0 Then
-            dgvAutoToolHelpers.Rows(0).Cells("colHelperTool").Value =
-        setup.PreferredHorizontalCuttingToolID
-        End If
+            dgvAutoToolHelpers.Rows(2).Cells("colHelperTool") =
+            New DataGridViewTextBoxCell()
 
-        If setup.PreferredVerticalCuttingToolID > 0 Then
-            dgvAutoToolHelpers.Rows(1).Cells("colHelperTool").Value =
-        setup.PreferredVerticalCuttingToolID
-        End If
+            dgvAutoToolHelpers.Rows(3).Cells("colHelperTool") =
+            New DataGridViewTextBoxCell()
 
+            Dim setup As ToolSetup = GetCurrentToolSetup()
+
+            If setup Is Nothing Then Return
+
+            If setup.PreferredHorizontalCuttingToolID > 0 Then
+                dgvAutoToolHelpers.Rows(0).Cells("colHelperTool").Value =
+                setup.PreferredHorizontalCuttingToolID
+            End If
+
+            If setup.PreferredVerticalCuttingToolID > 0 Then
+                dgvAutoToolHelpers.Rows(1).Cells("colHelperTool").Value =
+                setup.PreferredVerticalCuttingToolID
+            End If
+
+            dgvAutoToolHelpers.Rows(2).Cells("colHelperTool").Value =
+            setup.OverHang.ToString("F4")
+
+            dgvAutoToolHelpers.Rows(3).Cells("colHelperTool").Value =
+            setup.ScallopHeight.ToString("F4")
+
+        Finally
+
+            _loadingAutoToolHelpers = False
+
+        End Try
 
     End Sub
-
     Private Sub PopulateAutoToolHelperTools()
 
         Dim toolColumn As DataGridViewComboBoxColumn =
@@ -5539,51 +5561,95 @@ Public Class ConfigurationManagerForm
         Function(ts) ts.ID = currenttoolSetupID)
 
     End Function
-
-
     Private Sub dgvAutoToolHelpers_CellValueChanged(
-        sender As Object,
-        e As DataGridViewCellEventArgs
-    ) Handles dgvAutoToolHelpers.CellValueChanged
+    sender As Object,
+    e As DataGridViewCellEventArgs
+) Handles dgvAutoToolHelpers.CellValueChanged
 
-        If e.RowIndex < 0 Then Return
+        If _loadingAutoToolHelpers Then Return
+
+        If e.RowIndex < 0 OrElse e.ColumnIndex < 0 Then Return
 
         If dgvAutoToolHelpers.Columns(e.ColumnIndex).Name <>
-           "colHelperTool" Then Return
+        "colHelperTool" Then Return
 
         Dim setup As ToolSetup = GetCurrentToolSetup()
+
         If setup Is Nothing Then Return
 
-        Dim cellValue As Object =
-            dgvAutoToolHelpers.Rows(e.RowIndex).
-                Cells("colHelperTool").Value
-
-        Dim memberID As Integer = 0
-
-        If cellValue IsNot Nothing AndAlso
-           cellValue IsNot DBNull.Value Then
-
-            memberID = Convert.ToInt32(cellValue)
-
-        End If
+        Dim cell As DataGridViewCell =
+        dgvAutoToolHelpers.Rows(e.RowIndex).
+            Cells("colHelperTool")
 
         Select Case e.RowIndex
 
-            Case 0
-                setup.PreferredHorizontalCuttingToolID = memberID
+            Case 0, 1
 
-            Case 1
-                setup.PreferredVerticalCuttingToolID = memberID
+                Dim memberID As Integer = 0
+
+                If cell.Value IsNot Nothing AndAlso
+               cell.Value IsNot DBNull.Value Then
+
+                    If Not Integer.TryParse(
+                    cell.Value.ToString(), memberID) Then Return
+
+                End If
+
+                If e.RowIndex = 0 Then
+                    setup.PreferredHorizontalCuttingToolID = memberID
+                Else
+                    setup.PreferredVerticalCuttingToolID = memberID
+                End If
+
+            Case 2, 3
+
+                Dim parameterValue As Double
+
+                If Not Double.TryParse(
+                Convert.ToString(cell.Value), parameterValue) OrElse
+                Double.IsNaN(parameterValue) OrElse
+                Double.IsInfinity(parameterValue) OrElse
+                parameterValue < 0.0 Then
+
+                    MessageBox.Show(
+                    "Please enter a valid non-negative numeric value.",
+                    "AutoTool Helper",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning)
+
+                    _loadingAutoToolHelpers = True
+
+                    Try
+                        If e.RowIndex = 2 Then
+                            cell.Value = setup.OverHang.ToString("F4")
+                        Else
+                            cell.Value = setup.ScallopHeight.ToString("F4")
+                        End If
+                    Finally
+                        _loadingAutoToolHelpers = False
+                    End Try
+
+                    Return
+
+                End If
+
+                If e.RowIndex = 2 Then
+                    setup.OverHang = parameterValue
+                Else
+                    setup.ScallopHeight = parameterValue
+                End If
+
+            Case Else
+
+                Return
 
         End Select
 
         JsonSaver.SaveObjectToJsonFile(
-    AppData.ToolSetups,
-    Path.Combine(dataFolder, "ToolSetups.json"))
-
+        AppData.ToolSetups,
+        Path.Combine(dataFolder, "ToolSetups.json"))
 
     End Sub
-
     Private Sub btnMoveToolUp_Click(sender As Object, e As EventArgs) Handles btnMoveToolUp.Click
         If dgvToolSetup.CurrentRow Is Nothing Then Return
 

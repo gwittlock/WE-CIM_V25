@@ -3041,95 +3041,17 @@ Public Module PartGeometryBuilder
 
         End If
 
-        Const minimumLength As Double = 0.000000000001
-        Const parallelTolerance As Double = 0.000000000001
-
-        Dim ax As Double =
-        lineA.EndPoint.X - lineA.StartPoint.X
-
-        Dim ay As Double =
-        lineA.EndPoint.Y - lineA.StartPoint.Y
-
-        Dim bx As Double =
-        lineB.EndPoint.X - lineB.StartPoint.X
-
-        Dim by As Double =
-        lineB.EndPoint.Y - lineB.StartPoint.Y
-
-        Dim lengthA As Double =
-        Math.Sqrt(ax * ax + ay * ay)
-
-        Dim lengthB As Double =
-        Math.Sqrt(bx * bx + by * by)
-
-        ' Reject invalid or degenerate lines.
-        If Double.IsNaN(lengthA) OrElse
-       Double.IsNaN(lengthB) OrElse
-       Double.IsInfinity(lengthA) OrElse
-       Double.IsInfinity(lengthB) OrElse
-       lengthA <= minimumLength OrElse
-       lengthB <= minimumLength Then
-
-            Return False
-
-        End If
-
-        ' Normalize the supporting line directions.
-        ax /= lengthA
-        ay /= lengthA
-
-        bx /= lengthB
-        by /= lengthB
-
-        Dim denominator As Double =
-        ax * by - ay * bx
-
-        ' Reject invalid, parallel or nearly
-        ' parallel supporting lines.
-        If Double.IsNaN(denominator) OrElse
-       Double.IsInfinity(denominator) OrElse
-       Math.Abs(denominator) <= parallelTolerance Then
-
-            Return False
-
-        End If
-
-        Dim dx As Double =
-        lineB.StartPoint.X - lineA.StartPoint.X
-
-        Dim dy As Double =
-        lineB.StartPoint.Y - lineA.StartPoint.Y
-
-        Dim distanceA As Double =
-        (dx * by - dy * bx) / denominator
-
-        If Double.IsNaN(distanceA) OrElse
-       Double.IsInfinity(distanceA) Then
-
-            Return False
-
-        End If
-
-        Dim candidateX As Double =
-        lineA.StartPoint.X + distanceA * ax
-
-        Dim candidateY As Double =
-        lineA.StartPoint.Y + distanceA * ay
-
-        ' Reject invalid intersection coordinates.
-        If Double.IsNaN(candidateX) OrElse
-       Double.IsNaN(candidateY) OrElse
-       Double.IsInfinity(candidateX) OrElse
-       Double.IsInfinity(candidateY) Then
-
-            Return False
-
-        End If
-
-        intersectionX = candidateX
-        intersectionY = candidateY
-
-        Return True
+        Return ToolShapes.Geometry2D.TryGetSupportingLineIntersection(
+        lineA.StartPoint.X,
+        lineA.StartPoint.Y,
+        lineA.EndPoint.X,
+        lineA.EndPoint.Y,
+        lineB.StartPoint.X,
+        lineB.StartPoint.Y,
+        lineB.EndPoint.X,
+        lineB.EndPoint.Y,
+        intersectionX,
+        intersectionY)
 
     End Function
 
@@ -4041,6 +3963,283 @@ Public Module PartGeometryBuilder
             classification = GeoProfileClassification.Inside)
 
         Return True
+
+    End Function
+
+    Public Function TryResolveProfileDirection(
+    profile As GeoProfile,
+    classification As GeoProfileClassification,
+    directive As AppData.Directive,
+    ByRef reverseDirection As Boolean) As Boolean
+
+        reverseDirection = False
+
+        If directive Is Nothing Then Return False
+
+        ' Reuse existing profile validation and automatic direction.
+        If Not TryResolveProfileDirection(
+        profile,
+        classification,
+        reverseDirection) Then
+
+            Return False
+
+        End If
+
+        Dim currentlyClockwise As Boolean =
+        profile.SignedArea < 0.0
+
+        Select Case directive.CutDirection
+
+            Case AppData.Directive.CutDirectionEnum.CW
+
+                reverseDirection = Not currentlyClockwise
+
+            Case AppData.Directive.CutDirectionEnum.CCW
+
+                reverseDirection = currentlyClockwise
+
+            Case AppData.Directive.CutDirectionEnum.Auto
+
+            ' Retain the automatic direction already resolved.
+
+            Case AppData.Directive.CutDirectionEnum.AsSpecified
+
+                reverseDirection = False
+
+            Case Else
+
+                reverseDirection = False
+                Return False
+
+        End Select
+
+        Return True
+
+    End Function
+
+    Public Function TryResolveProfileCutSide(
+    profile As GeoProfile,
+    classification As GeoProfileClassification,
+    directive As AppData.Directive,
+    reverseDirection As Boolean,
+    ByRef resolvedCutSide As AppData.Directive.CutSideEnum) As Boolean
+
+        resolvedCutSide = AppData.Directive.CutSideEnum.None
+
+        If profile Is Nothing OrElse directive Is Nothing Then
+            Return False
+        End If
+
+        Select Case directive.CutSide
+
+            Case AppData.Directive.CutSideEnum.Left,
+             AppData.Directive.CutSideEnum.Right,
+             AppData.Directive.CutSideEnum.None
+
+                resolvedCutSide = directive.CutSide
+                Return True
+
+            Case AppData.Directive.CutSideEnum.Auto
+
+                If Not profile.IsClosed Then Return False
+
+                Dim signedArea As Double = profile.SignedArea
+
+                If Double.IsNaN(signedArea) OrElse
+               Double.IsInfinity(signedArea) OrElse
+               Math.Abs(signedArea) < 0.000001 Then
+
+                    Return False
+
+                End If
+
+                Dim machiningClockwise As Boolean =
+                (signedArea < 0.0) Xor reverseDirection
+
+                Select Case classification
+
+                    Case GeoProfileClassification.Outside
+
+                        resolvedCutSide =
+                        If(machiningClockwise,
+                           AppData.Directive.CutSideEnum.Left,
+                           AppData.Directive.CutSideEnum.Right)
+
+                    Case GeoProfileClassification.Inside
+
+                        resolvedCutSide =
+                        If(machiningClockwise,
+                           AppData.Directive.CutSideEnum.Right,
+                           AppData.Directive.CutSideEnum.Left)
+
+                    Case Else
+
+                        Return False
+
+                End Select
+
+                Return True
+
+            Case Else
+
+                Return False
+
+        End Select
+
+    End Function
+
+
+    Private Function TryGetSegmentTangents(
+    segment As GeoProfileSegment,
+    ByRef startTangent As Double,
+    ByRef endTangent As Double) As Boolean
+
+        startTangent = Double.NaN
+        endTangent = Double.NaN
+
+        If segment Is Nothing OrElse
+       segment.Entity Is Nothing Then
+
+            Return False
+
+        End If
+
+        Dim line As GeoLine =
+        TryCast(segment.Entity, GeoLine)
+
+        If line IsNot Nothing Then
+
+            If line.StartPoint Is Nothing OrElse
+           line.EndPoint Is Nothing Then
+
+                Return False
+
+            End If
+
+            Dim dx As Double =
+            line.EndPoint.X - line.StartPoint.X
+
+            Dim dy As Double =
+            line.EndPoint.Y - line.StartPoint.Y
+
+            If dx = 0.0 AndAlso dy = 0.0 Then
+                Return False
+            End If
+
+            startTangent = Math.Atan2(dy, dx)
+            endTangent = startTangent
+
+        Else
+
+            Dim arc As GeoArc =
+            TryCast(segment.Entity, GeoArc)
+
+            If arc Is Nothing Then Return False
+
+            If Double.IsNaN(arc.Radius) OrElse
+           Double.IsInfinity(arc.Radius) OrElse
+           arc.Radius <= 0.0 Then
+
+                Return False
+
+            End If
+
+            Dim tangentOffset As Double =
+            If(arc.IsClockwise,
+               -Math.PI / 2.0,
+               Math.PI / 2.0)
+
+            startTangent =
+            arc.StartAngle * Math.PI / 180.0 +
+            tangentOffset
+
+            endTangent =
+            arc.EndAngle * Math.PI / 180.0 +
+            tangentOffset
+
+        End If
+
+        If Double.IsNaN(startTangent) OrElse
+       Double.IsInfinity(startTangent) OrElse
+       Double.IsNaN(endTangent) OrElse
+       Double.IsInfinity(endTangent) Then
+
+            Return False
+
+        End If
+
+        If segment.Reversed Then
+
+            Dim originalStart As Double = startTangent
+
+            startTangent = endTangent + Math.PI
+            endTangent = originalStart + Math.PI
+
+        End If
+
+        startTangent =
+        ToolShapes.ConvexHullGeometry.NormalizeAngle(
+            startTangent)
+
+        endTangent =
+        ToolShapes.ConvexHullGeometry.NormalizeAngle(
+            endTangent)
+
+        Return True
+
+    End Function
+
+    Public Enum ProfileCornerType
+        Undefined = 0
+        Tangent = 1
+        Convex = 2
+        Concave = 3
+        Reversal = 4
+    End Enum
+
+    Private Function ClassifyProfileCorner(
+    incomingTangent As Double,
+    outgoingTangent As Double,
+    retainedMaterialOnRight As Boolean) As ProfileCornerType
+
+        Const angularTolerance As Double = 0.000001
+
+        If Double.IsNaN(incomingTangent) OrElse
+       Double.IsInfinity(incomingTangent) OrElse
+       Double.IsNaN(outgoingTangent) OrElse
+       Double.IsInfinity(outgoingTangent) Then
+
+            Return ProfileCornerType.Undefined
+
+        End If
+
+        Dim turn As Double =
+        ToolShapes.ConvexHullGeometry.NormalizeAngle(
+            outgoingTangent - incomingTangent)
+
+        If turn > Math.PI Then
+            turn -= 2.0 * Math.PI
+        End If
+
+        If Math.Abs(turn) <= angularTolerance Then
+            Return ProfileCornerType.Tangent
+        End If
+
+        If Math.Abs(Math.Abs(turn) - Math.PI) <=
+       angularTolerance Then
+
+            Return ProfileCornerType.Reversal
+
+        End If
+
+        Dim turnsRight As Boolean = turn < 0.0
+
+        If turnsRight = retainedMaterialOnRight Then
+            Return ProfileCornerType.Convex
+        End If
+
+        Return ProfileCornerType.Concave
 
     End Function
 
@@ -7413,9 +7612,344 @@ Public Module PartGeometryBuilder
 
         Next
 
+#If DEBUG Then
+
+        For Each profile As GeoProfile In validProfiles
+
+            If results(profile) <>
+               GeoProfileClassification.Outside Then
+
+                Continue For
+
+            End If
+
+            DiagnoseProfileCorners(
+                profile,
+                results(profile))
+
+        Next
+
+#End If
+
+
         Return results
 
     End Function
+
+    Public Sub TestProfileCornerClassification()
+
+        Debug.WriteLine("===== PROFILE CORNER CLASSIFICATION TEST =====")
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Dim check As Action(Of String,
+                          Double,
+                          Double,
+                          Boolean,
+                          ProfileCornerType) =
+        Sub(description,
+            incomingDegrees,
+            outgoingDegrees,
+            materialOnRight,
+            expected)
+
+            Dim actual As ProfileCornerType =
+                ClassifyProfileCorner(
+                    incomingDegrees * Math.PI / 180.0,
+                    outgoingDegrees * Math.PI / 180.0,
+                    materialOnRight)
+
+            Dim success As Boolean = actual = expected
+
+            If success Then
+                passed += 1
+            Else
+                failed += 1
+            End If
+
+            Debug.WriteLine(
+                $"{If(success, "PASS", "FAIL")} | " &
+                $"{description} | " &
+                $"Expected={expected} | Actual={actual}")
+
+        End Sub
+
+        ' Material on right.
+        check("Right turn", 0, 270, True,
+          ProfileCornerType.Convex)
+
+        check("Left turn", 0, 90, True,
+          ProfileCornerType.Concave)
+
+        ' Material on left.
+        check("Right turn", 0, 270, False,
+          ProfileCornerType.Concave)
+
+        check("Left turn", 0, 90, False,
+          ProfileCornerType.Convex)
+
+        ' Tangent connections.
+        check("Straight tangent", 90, 90, True,
+          ProfileCornerType.Tangent)
+
+        check("Tangent across zero", 0, 360, True,
+          ProfileCornerType.Tangent)
+
+        ' Angular wraparound.
+        check("CCW across zero", 350, 10, True,
+          ProfileCornerType.Concave)
+
+        check("CW across zero", 10, 350, True,
+          ProfileCornerType.Convex)
+
+        ' Direction reversals.
+        check("Positive reversal", 0, 180, True,
+          ProfileCornerType.Reversal)
+
+        check("Negative reversal", 0, -180, True,
+          ProfileCornerType.Reversal)
+
+        ' Reversed profile traversal.
+        check("Original convex", 0, 270, True,
+          ProfileCornerType.Convex)
+
+        check("Reversed convex", 90, 180, False,
+          ProfileCornerType.Convex)
+
+        check("Original concave", 0, 90, True,
+          ProfileCornerType.Concave)
+
+        check("Reversed concave", 270, 180, False,
+          ProfileCornerType.Concave)
+
+        ' Invalid tangent.
+        check("Invalid tangent", Double.NaN, 0, True,
+          ProfileCornerType.Undefined)
+
+        Debug.WriteLine("------------------------------------")
+        Debug.WriteLine($"Passed: {passed}")
+        Debug.WriteLine($"Failed: {failed}")
+        Debug.WriteLine("====================================")
+
+    End Sub
+
+
+    Public Function GetProfileJunctionCorner(
+    profile As GeoProfile,
+    classification As GeoProfileClassification,
+    incomingSegmentIndex As Integer) As ProfileCornerType
+
+        If profile Is Nothing Then Return ProfileCornerType.Undefined
+        If Not profile.IsClosed Then Return ProfileCornerType.Undefined
+
+        If classification <> GeoProfileClassification.Outside AndAlso
+       classification <> GeoProfileClassification.Inside Then
+
+            Return ProfileCornerType.Undefined
+
+        End If
+
+        If profile.Segments Is Nothing OrElse
+       profile.Segments.Count < 2 Then
+
+            Return ProfileCornerType.Undefined
+
+        End If
+
+        If incomingSegmentIndex < 0 OrElse
+       incomingSegmentIndex >= profile.Segments.Count Then
+
+            Return ProfileCornerType.Undefined
+
+        End If
+
+        Dim signedArea As Double = profile.SignedArea
+
+        If Double.IsNaN(signedArea) OrElse
+       Double.IsInfinity(signedArea) OrElse
+       Math.Abs(signedArea) < 0.000001 Then
+
+            Return ProfileCornerType.Undefined
+
+        End If
+
+        Dim isClockwise As Boolean = signedArea < 0.0
+
+        Dim retainedMaterialOnRight As Boolean =
+        If(classification = GeoProfileClassification.Outside,
+           isClockwise,
+           Not isClockwise)
+
+        Dim nextIndex As Integer =
+        (incomingSegmentIndex + 1) Mod profile.Segments.Count
+
+        Dim incomingSegment As GeoProfileSegment =
+        profile.Segments(incomingSegmentIndex)
+
+        Dim outgoingSegment As GeoProfileSegment =
+        profile.Segments(nextIndex)
+
+        Dim junctionEnd As GeoPoint =
+        GetSegmentEndPoint(incomingSegment)
+
+        Dim junctionStart As GeoPoint =
+        GetSegmentStartPoint(outgoingSegment)
+
+        If Not PointsWithinGap(
+        junctionEnd,
+        junctionStart,
+        0.000001R) Then
+
+            Return ProfileCornerType.Undefined
+
+        End If
+
+        Dim incomingStart As Double
+        Dim incomingEnd As Double
+        Dim outgoingStart As Double
+        Dim outgoingEnd As Double
+
+        If Not TryGetSegmentTangents(
+        incomingSegment,
+        incomingStart,
+        incomingEnd) OrElse
+       Not TryGetSegmentTangents(
+        outgoingSegment,
+        outgoingStart,
+        outgoingEnd) Then
+
+            Return ProfileCornerType.Undefined
+
+        End If
+
+        Return ClassifyProfileCorner(
+        incomingEnd,
+        outgoingStart,
+        retainedMaterialOnRight)
+
+    End Function
+
+
+    Private Sub DiagnoseProfileCorners(
+    profile As GeoProfile,
+    classification As GeoProfileClassification)
+
+        If profile Is Nothing Then Return
+        If Not profile.IsClosed Then Return
+
+        If classification <> GeoProfileClassification.Outside AndAlso
+       classification <> GeoProfileClassification.Inside Then
+
+            Return
+
+        End If
+
+        If profile.Segments Is Nothing OrElse
+       profile.Segments.Count < 2 Then
+
+            Return
+
+        End If
+
+        Dim signedArea As Double = profile.SignedArea
+
+        If Double.IsNaN(signedArea) OrElse
+       Double.IsInfinity(signedArea) OrElse
+       Math.Abs(signedArea) < 0.000001 Then
+
+            Return
+
+        End If
+
+        Dim isClockwise As Boolean = signedArea < 0.0
+
+        Dim retainedMaterialOnRight As Boolean =
+        If(classification = GeoProfileClassification.Outside,
+           isClockwise,
+           Not isClockwise)
+
+        Debug.WriteLine("===== PROFILE CORNER DIAGNOSTICS =====")
+
+        Debug.WriteLine(
+        $"Classification={classification}" &
+        $" | Direction={If(isClockwise, "CW", "CCW")}" &
+        $" | Segments={profile.Segments.Count}" &
+        $" | MaterialOnRight={retainedMaterialOnRight}")
+
+        For i As Integer = 0 To profile.Segments.Count - 1
+
+            Dim nextIndex As Integer =
+            (i + 1) Mod profile.Segments.Count
+
+            Dim incomingSegment As GeoProfileSegment =
+            profile.Segments(i)
+
+            Dim outgoingSegment As GeoProfileSegment =
+            profile.Segments(nextIndex)
+
+
+            Dim junctionEnd As GeoPoint =
+    GetSegmentEndPoint(incomingSegment)
+
+            Dim junctionStart As GeoPoint =
+    GetSegmentStartPoint(outgoingSegment)
+
+            If Not PointsWithinGap(
+    junctionEnd,
+    junctionStart,
+    0.000001R) Then
+
+                Debug.WriteLine(
+        $"Junction {i} -> {nextIndex}" &
+        " | Noncoincident endpoints")
+
+                Continue For
+
+            End If
+
+
+
+            Dim incomingStart As Double
+            Dim incomingEnd As Double
+            Dim outgoingStart As Double
+            Dim outgoingEnd As Double
+
+            If Not TryGetSegmentTangents(
+            incomingSegment,
+            incomingStart,
+            incomingEnd) OrElse
+           Not TryGetSegmentTangents(
+            outgoingSegment,
+            outgoingStart,
+            outgoingEnd) Then
+
+                Debug.WriteLine(
+                $"Junction {i} -> {nextIndex} | Undefined")
+
+                Continue For
+
+            End If
+
+            Dim corner As ProfileCornerType =
+                        GetProfileJunctionCorner(
+                        profile,
+                        classification,
+                        i)
+
+            Debug.WriteLine(
+            $"Junction {incomingSegment.Entity.ID}" &
+            $" -> {outgoingSegment.Entity.ID}" &
+            $" | Incoming={incomingEnd * 180.0 / Math.PI:F4}" &
+            $" | Outgoing={outgoingStart * 180.0 / Math.PI:F4}" &
+            $" | Corner={corner}")
+
+        Next
+
+        Debug.WriteLine("======================================")
+
+    End Sub
+
 
 
     Public Sub TestContainmentPath()

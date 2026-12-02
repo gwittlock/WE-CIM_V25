@@ -92,6 +92,7 @@ ByRef initialLayer As Layer) As Boolean
 
         End If
 
+
         Dim productionSheet As JobSheet = Nothing
         Dim candidateJob As Job = Nothing
         Dim candidateContext As JobContext = Nothing
@@ -105,6 +106,9 @@ ByRef initialLayer As Layer) As Boolean
         '============================================================
         ' Construct Candidate Production Job
         '============================================================
+
+
+
         Try
 
             If Not InitializeProductionJob(
@@ -194,6 +198,17 @@ ByRef initialLayer As Layer) As Boolean
                 End If
 
             End If
+
+            '============================================================
+            ' Classify Part Profiles
+            '============================================================
+            Dim profileClassifications As Dictionary(
+            Of GeoProfile, GeoProfileClassification) =
+            PartGeometryBuilder.ClassifyGeoProfiles(
+                importedPart.GeoProfiles,
+                candidateLayerSetup.GapTolerance,
+                rejectedClosedProfiles)
+
             '============================================================
             ' Round Punch AutoTool
             '============================================================
@@ -210,14 +225,12 @@ ByRef initialLayer As Layer) As Boolean
             InitializePreferredAutoTools(candidateToolSetupID)
 
             '============================================================
-            ' Classify Part Profiles
+            ' Track Successfully Tooled Exterior Geometry
             '============================================================
-            Dim profileClassifications As Dictionary(
-            Of GeoProfile, GeoProfileClassification) =
-            PartGeometryBuilder.ClassifyGeoProfiles(
-                importedPart.GeoProfiles,
-                candidateLayerSetup.GapTolerance,
-                rejectedClosedProfiles)
+            '============================================================
+            ' Track Successfully Tooled Exterior Geometry
+            '============================================================
+            Dim tooledExteriorEntityIDs As New HashSet(Of Integer)
 
             '============================================================
             ' Preferred Horizontal AutoTool
@@ -226,17 +239,1472 @@ ByRef initialLayer As Layer) As Boolean
             importedPart,
             preferredContext,
             profileClassifications,
-            candidateLayerSetup)
+            candidateLayerSetup,
+            tooledExteriorEntityIDs)
 
             '============================================================
             ' Preferred Vertical AutoTool
             '============================================================
             ProcessVerticalAutoTool(
-            importedPart,
-            preferredContext,
-            profileClassifications,
-            candidateLayerSetup)
+                importedPart,
+                preferredContext,
+                profileClassifications,
+                candidateLayerSetup,
+                tooledExteriorEntityIDs)
 
+            '============================================================
+            ' Report Successfully Tooled Exterior Geometry
+            '============================================================
+            Debug.WriteLine(
+                "Preferred AutoTool - Successfully Tooled Exterior Entities: " &
+                tooledExteriorEntityIDs.Count)
+
+            For Each entityID As Integer In tooledExteriorEntityIDs
+
+                Debug.WriteLine(
+        "    Tooled Exterior Entity ID=" & entityID)
+
+            Next
+
+            '============================================================
+            ' Identify Remaining Exterior Geometry
+            '============================================================
+            Dim remainingExteriorCount As Integer = 0
+
+            Dim roundLinearCandidates As New List(Of ContourFeature)
+
+            Dim effectiveRoundHits As New Dictionary(
+    Of ContourFeature, List(Of PointF))
+
+            Dim roundCandidateHits As New Dictionary(
+    Of ContourFeature, List(Of PointF))
+
+            Dim roundCandidateSourceIDs As New Dictionary(
+    Of ContourFeature, HashSet(Of Integer))
+
+            Dim roundCandidateDirectives As New Dictionary(
+    Of ContourFeature, AppData.Directive)
+
+            Dim roundCandidateReversed As New Dictionary(
+    Of ContourFeature, Boolean)
+
+            Dim roundSingleHitCandidates As New Dictionary(
+    Of Integer, (ToolSetupMemberID As Integer,
+                 DirectiveID As Integer,
+                 Location As PointF))
+
+            '============================================================
+            ' Retrieve AutoTool Helper Parameters
+            '============================================================
+
+            Dim activeAutoToolSetup As ToolSetup =
+    AppData.ToolSetups.FirstOrDefault(
+        Function(ts) ts.ID = candidateToolSetupID)
+
+            If activeAutoToolSetup IsNot Nothing Then
+
+                Debug.WriteLine(
+        $"AutoTool Helpers | " &
+        $"OverHang={activeAutoToolSetup.OverHang:F4} | " &
+        $"ScallopHeight={activeAutoToolSetup.ScallopHeight:F4}")
+
+            Else
+
+                Debug.WriteLine("AutoTool Helpers | Tool Setup not found")
+
+            End If
+
+            For Each profile As GeoProfile In importedPart.GeoProfiles
+
+                If profile Is Nothing OrElse
+        Not profile.IsClosed Then Continue For
+
+                Dim classification As GeoProfileClassification
+
+                If Not profileClassifications.TryGetValue(
+        profile, classification) Then Continue For
+
+                If classification <> GeoProfileClassification.Outside Then
+                    Continue For
+                End If
+
+
+                For Each segment As GeoProfileSegment In profile.Segments
+
+                    If segment.Entity Is Nothing Then Continue For
+
+                    If tooledExteriorEntityIDs.Contains(
+            segment.Entity.ID) Then Continue For
+
+                    remainingExteriorCount += 1
+
+                    Dim camLayer As Layer = TryCast(segment.Entity.Association, Layer)
+
+                    If camLayer Is Nothing Then Continue For
+
+                    Dim directive = PartGeometryBuilder.FindDirectiveByCAMLayer(camLayer.Name, candidateLayerSetup)
+
+                    If directive Is Nothing Then Continue For
+
+                    Dim fallbackMember As ToolSetupMember = ResolveDesignatedStationMember(directive.Station, candidateToolSetupID)
+
+                    If fallbackMember IsNot Nothing Then
+
+                        Dim fallbackTool As Tool = Nothing
+                        Dim fallbackShape As ToolShapes.ToolShape = Nothing
+
+                        If ToolShapeResolver.TryResolve(
+        fallbackMember.ID,
+        fallbackTool,
+        fallbackShape) Then
+
+                            Debug.WriteLine(
+            "Fallback Tool Resolved: " &
+            fallbackTool.Description &
+            " | TypeID=" & fallbackTool.TypeID &
+            " | Shape=" & fallbackShape.GetType().Name)
+
+
+                            ' Generate candidate round punch linear contour.
+                            Dim roundShape As ToolShapes.RoundToolShape =
+                                TryCast(fallbackShape, ToolShapes.RoundToolShape)
+
+                            Dim sourceLine As GeoLine =
+                                TryCast(segment.Entity, GeoLine)
+
+                            If roundShape IsNot Nothing AndAlso
+                               sourceLine IsNot Nothing Then
+
+                                Dim reverseProfileDirection As Boolean
+
+                                If Not PartGeometryBuilder.TryResolveProfileDirection(
+                                    profile,
+                                    classification,
+                                    directive,
+                                    reverseProfileDirection) Then
+
+                                    Debug.WriteLine(
+                                        "Fallback direction resolution failed: " &
+                                        sourceLine.ID)
+
+                                    Continue For
+
+                                End If
+
+                                Dim resolvedCutSide As AppData.Directive.CutSideEnum
+
+                                If Not PartGeometryBuilder.TryResolveProfileCutSide(
+                                    profile,
+                                    classification,
+                                    directive,
+                                    reverseProfileDirection,
+                                    resolvedCutSide) Then
+
+                                    Debug.WriteLine(
+                                        "Fallback cut side resolution failed: " &
+                                        sourceLine.ID)
+
+                                    Continue For
+
+                                End If
+
+                                Dim reverseSegment As Boolean =
+                                    segment.Reversed Xor reverseProfileDirection
+
+                                Dim startPoint As GeoPoint =
+                                    If(reverseSegment,
+                                       sourceLine.EndPoint,
+                                       sourceLine.StartPoint)
+
+                                Dim endPoint As GeoPoint =
+                                    If(reverseSegment,
+                                       sourceLine.StartPoint,
+                                       sourceLine.EndPoint)
+
+                                If startPoint Is Nothing OrElse
+                                   endPoint Is Nothing Then Continue For
+                                Try
+
+                                    Dim factory As New ManufacturingFeatureFactory()
+
+                                    Dim candidate As ContourFeature =
+        factory.CreateRoundPunchLinearContour(
+            startPoint.X,
+            startPoint.Y,
+            endPoint.X,
+            endPoint.Y,
+            roundShape,
+            resolvedCutSide,
+            directive.Distance)
+
+                                    candidate.ToolSetupMemberID = fallbackMember.ID
+
+                                    If activeAutoToolSetup Is Nothing Then
+
+                                        Debug.WriteLine(
+            "Round fallback skipped: Tool Setup not found.")
+
+                                        Continue For
+
+                                    End If
+
+                                    candidate.OverLap =
+        factory.GetRoundPunchOverlap(
+            roundShape,
+            activeAutoToolSetup.ScallopHeight)
+
+                                    Dim maximumAllowedFeed As Double =
+        roundShape.EffectiveDiameter - candidate.OverLap
+
+                                    Dim candidateSegment =
+        candidate.Path.Segments.First()
+
+                                    Dim hitPositions As List(Of PointF) =
+        ToolShapes.Geometry2D.GetLinearNibbleHitPositions(
+            candidateSegment.StartPoint,
+            candidateSegment.EndPoint,
+            roundShape.EffectiveDiameter,
+            candidate.OverLap)
+
+                                    If hitPositions.Count < 2 Then
+
+                                        Throw New InvalidOperationException(
+            "Linear round candidate requires multiple hits.")
+
+                                    End If
+
+                                    Dim maximumActualFeed As Double = 0.0
+
+                                    For hitIndex As Integer = 1 To hitPositions.Count - 1
+
+                                        Dim dx As Double =
+            CDbl(hitPositions(hitIndex).X) -
+            hitPositions(hitIndex - 1).X
+
+                                        Dim dy As Double =
+            CDbl(hitPositions(hitIndex).Y) -
+            hitPositions(hitIndex - 1).Y
+
+                                        Dim actualFeed As Double =
+            Math.Sqrt(dx * dx + dy * dy)
+
+                                        If Double.IsNaN(actualFeed) OrElse
+           Double.IsInfinity(actualFeed) OrElse
+           actualFeed <= 0.0 OrElse
+           actualFeed > maximumAllowedFeed + 0.000001 Then
+
+                                            Throw New InvalidOperationException(
+                "Invalid round candidate nibble hit spacing.")
+
+                                        End If
+
+                                        maximumActualFeed =
+            Math.Max(maximumActualFeed, actualFeed)
+
+                                    Next
+
+                                    '========================================================
+                                    ' Register candidate only after successful hit validation.
+                                    '========================================================
+
+                                    roundCandidateSourceIDs.Add(
+        candidate,
+        New HashSet(Of Integer) From {sourceLine.ID})
+
+                                    roundCandidateDirectives.Add(
+        candidate, directive)
+
+                                    roundCandidateReversed.Add(
+        candidate, reverseProfileDirection)
+
+                                    roundCandidateHits.Add(
+        candidate, hitPositions)
+
+                                    roundLinearCandidates.Add(candidate)
+
+                                    '========================================================
+                                    ' Candidate diagnostics
+                                    '========================================================
+
+                                    Debug.WriteLine(
+        $"    Scallop Height: {activeAutoToolSetup.ScallopHeight:F4}" &
+        $" | Maximum Feed: {maximumAllowedFeed:F4}" &
+        $" | OverLap: {candidate.OverLap:F4}")
+
+                                    Debug.WriteLine(
+        $"    Nibble Hit Count: {hitPositions.Count}")
+
+                                    Dim firstHit As PointF = hitPositions.First()
+                                    Dim lastHit As PointF = hitPositions.Last()
+
+                                    Debug.WriteLine(
+        $"    First Hit: ({firstHit.X:F6}, {firstHit.Y:F6})" &
+        $" | Last Hit: ({lastHit.X:F6}, {lastHit.Y:F6})")
+
+                                    Debug.WriteLine(
+        $"    Maximum Actual Feed: {maximumActualFeed:F6}")
+
+                                    Debug.WriteLine(
+        "ROUND FALLBACK CANDIDATE" &
+        " | EntityID=" & sourceLine.ID &
+        " | MemberID=" & fallbackMember.ID &
+        " | CutSide=" & resolvedCutSide.ToString() &
+        " | Distance=" & directive.Distance.ToString("F4"))
+
+                                    Debug.WriteLine(
+        $"    Source Start: ({startPoint.X:F4}, {startPoint.Y:F4})" &
+        $" End: ({endPoint.X:F4}, {endPoint.Y:F4})")
+
+                                    Debug.WriteLine(
+        $"    Tool Start: ({candidateSegment.StartPoint.X:F4}, " &
+        $"{candidateSegment.StartPoint.Y:F4})" &
+        $" End: ({candidateSegment.EndPoint.X:F4}, " &
+        $"{candidateSegment.EndPoint.Y:F4})")
+
+                                Catch ex As Exception
+
+                                    Debug.WriteLine(
+        "Round fallback candidate failed: " &
+        sourceLine.ID & " | " & ex.Message)
+
+                                End Try
+
+                            End If
+
+                            ' Evaluate round punch arc compensation.
+                            Dim sourceArc As GeoArc =
+                                TryCast(segment.Entity, GeoArc)
+
+                            If roundShape IsNot Nothing AndAlso
+                               sourceArc IsNot Nothing Then
+
+                                Dim reverseProfileDirection As Boolean
+
+                                If Not PartGeometryBuilder.TryResolveProfileDirection(
+                                    profile,
+                                    classification,
+                                    directive,
+                                    reverseProfileDirection) Then
+
+                                    Continue For
+
+                                End If
+
+                                Dim resolvedCutSide As AppData.Directive.CutSideEnum
+
+                                If Not PartGeometryBuilder.TryResolveProfileCutSide(
+                                    profile,
+                                    classification,
+                                    directive,
+                                    reverseProfileDirection,
+                                    resolvedCutSide) Then
+
+                                    Continue For
+
+                                End If
+
+                                Dim reverseSegment As Boolean =
+                                    segment.Reversed Xor reverseProfileDirection
+
+                                Dim machiningClockwise As Boolean =
+                                    sourceArc.IsClockwise Xor reverseSegment
+
+                                Try
+
+                                    Dim factory As New ManufacturingFeatureFactory()
+
+                                    Dim compensatedRadius As Double =
+                                        factory.GetRoundPunchCompensatedArcRadius(
+                                            sourceArc.Radius,
+                                            machiningClockwise,
+                                            roundShape,
+                                            resolvedCutSide,
+                                            directive.Distance)
+
+                                    Debug.WriteLine(
+                                        "ROUND FALLBACK ARC CANDIDATE" &
+                                        " | EntityID=" & sourceArc.ID &
+                                        " | MemberID=" & fallbackMember.ID &
+                                        " | Direction=" &
+                                        If(machiningClockwise, "CW", "CCW") &
+                                        " | CutSide=" & resolvedCutSide.ToString())
+
+                                    Debug.WriteLine(
+                                        $"    Source Radius: {sourceArc.Radius:F6}" &
+                                        $" | Compensated Radius: {compensatedRadius:F6}")
+
+                                    Const radiusTolerance As Double = 0.000001
+
+                                    If Math.Abs(compensatedRadius) <= radiusTolerance Then
+
+                                        roundSingleHitCandidates.Add(
+                                            sourceArc.ID,
+                                            (fallbackMember.ID,
+                                             directive.ID,
+                                             New PointF(
+                                                 CSng(sourceArc.Center.X),
+                                                 CSng(sourceArc.Center.Y))))
+
+                                        Debug.WriteLine(
+                                            $"    SINGLE HIT CANDIDATE: " &
+                                            $"({sourceArc.Center.X:F4}, " &
+                                            $"{sourceArc.Center.Y:F4})")
+
+                                    ElseIf compensatedRadius > radiusTolerance Then
+
+                                        Debug.WriteLine("    ARC CONTOUR CANDIDATE")
+
+                                    Else
+
+                                        Debug.WriteLine("    TOOL RADIUS TOO LARGE")
+
+                                    End If
+
+                                Catch ex As Exception
+
+                                    Debug.WriteLine(
+                                        "Round fallback arc candidate failed: " &
+                                        sourceArc.ID & " | " & ex.Message)
+
+                                End Try
+
+                            End If
+                        Else
+
+                            Debug.WriteLine(
+            "Fallback Tool Resolution Failed: " &
+            fallbackMember.ID)
+
+                        End If
+
+                    End If
+
+                    Debug.WriteLine(
+                        "Exterior Fallback: EntityID=" &
+                        segment.Entity.ID &
+                        " | Station=" & directive.Station &
+                        " | ToolSetupMemberID=" &
+                        If(fallbackMember Is Nothing,
+                           "None",
+                           fallbackMember?.ID.ToString()))
+
+
+                    Debug.WriteLine(
+                            "Remaining Exterior Entity: ID=" &
+                            segment.Entity.ID &
+                            " Type=" &
+                             segment.Entity.GetType().Name)
+
+                Next
+
+            Next
+
+            Debug.WriteLine(
+    "Remaining Exterior Entities: " &
+    remainingExteriorCount)
+
+            '============================================================
+            ' Identify Round-to-Round Concave Junctions
+            '============================================================
+
+            Dim roundEndpointCorrections As New Dictionary(
+    Of ContourFeature,
+    List(Of (UsesStart As Boolean,
+             X As Double,
+             Y As Double)))
+
+
+            Dim roundCorrectionJunctions As New List(Of (Incoming As ContourFeature, Outgoing As ContourFeature))
+            Dim failedRoundJunctionCandidates As New HashSet(Of ContourFeature)
+
+            Dim roundConcaveJunctionCount As Integer = 0
+
+            For Each cornerProfile As GeoProfile In importedPart.GeoProfiles
+
+                If cornerProfile Is Nothing OrElse
+       Not cornerProfile.IsClosed Then Continue For
+
+                Dim cornerClassification As GeoProfileClassification
+
+                If Not profileClassifications.TryGetValue(
+        cornerProfile,
+        cornerClassification) Then Continue For
+
+                If cornerClassification <>
+       GeoProfileClassification.Outside Then Continue For
+
+                If cornerProfile.Segments Is Nothing OrElse
+       cornerProfile.Segments.Count < 2 Then Continue For
+
+                For junctionIndex As Integer = 0 To cornerProfile.Segments.Count - 1
+
+                    Dim corner As PartGeometryBuilder.ProfileCornerType =
+                        PartGeometryBuilder.GetProfileJunctionCorner(
+                            cornerProfile,
+                            cornerClassification,
+                            junctionIndex)
+
+                    If corner <>
+           PartGeometryBuilder.ProfileCornerType.Concave Then
+
+                        Continue For
+
+                    End If
+
+                    Dim nextIndex As Integer =
+            (junctionIndex + 1) Mod cornerProfile.Segments.Count
+
+                    Dim incomingSegment As GeoProfileSegment =
+            cornerProfile.Segments(junctionIndex)
+
+                    Dim outgoingSegment As GeoProfileSegment =
+            cornerProfile.Segments(nextIndex)
+
+                    Dim incomingLine As GeoLine =
+            TryCast(incomingSegment.Entity, GeoLine)
+
+                    Dim outgoingLine As GeoLine =
+            TryCast(outgoingSegment.Entity, GeoLine)
+
+                    If incomingLine Is Nothing OrElse
+           outgoingLine Is Nothing Then Continue For
+
+                    Dim incomingCandidate As ContourFeature =
+            roundLinearCandidates.FirstOrDefault(
+                Function(c) roundCandidateSourceIDs(c).
+                    Contains(incomingLine.ID))
+
+                    Dim outgoingCandidate As ContourFeature =
+            roundLinearCandidates.FirstOrDefault(
+                Function(c) roundCandidateSourceIDs(c).
+                    Contains(outgoingLine.ID))
+
+                    If incomingCandidate Is Nothing OrElse
+           outgoingCandidate Is Nothing Then Continue For
+
+                    If Object.ReferenceEquals(
+            incomingCandidate,
+            outgoingCandidate) Then Continue For
+
+                    If incomingCandidate.ToolSetupMemberID <>
+           outgoingCandidate.ToolSetupMemberID Then Continue For
+
+                    If roundCandidateDirectives(incomingCandidate).ID <>
+           roundCandidateDirectives(outgoingCandidate).ID Then
+
+                        Continue For
+
+                    End If
+
+                    roundConcaveJunctionCount += 1
+
+                    Debug.WriteLine(
+            $"ROUND CONCAVE JUNCTION: " &
+            $"{incomingLine.ID} -> {outgoingLine.ID}" &
+            $" | MemberID={incomingCandidate.ToolSetupMemberID}")
+
+
+                    Dim incomingToolSegment =
+    incomingCandidate.Path.Segments.First()
+
+                    Dim outgoingToolSegment =
+                        outgoingCandidate.Path.Segments.First()
+
+                    Dim incomingUsesStart As Boolean =
+    roundCandidateReversed(incomingCandidate)
+
+                    Dim outgoingUsesStart As Boolean =
+    Not roundCandidateReversed(outgoingCandidate)
+
+                    Dim incomingJunctionPoint As PointF =
+    If(incomingUsesStart,
+       incomingToolSegment.StartPoint,
+       incomingToolSegment.EndPoint)
+
+                    Dim outgoingJunctionPoint As PointF =
+    If(outgoingUsesStart,
+       outgoingToolSegment.StartPoint,
+       outgoingToolSegment.EndPoint)
+
+                    Debug.WriteLine(
+    $"    Incoming Junction Endpoint: " &
+    $"{If(incomingUsesStart, "Start", "End")}" &
+    $" | ({incomingJunctionPoint.X:F6}, " &
+    $"{incomingJunctionPoint.Y:F6})")
+
+                    Debug.WriteLine(
+    $"    Outgoing Junction Endpoint: " &
+    $"{If(outgoingUsesStart, "Start", "End")}" &
+    $" | ({outgoingJunctionPoint.X:F6}, " &
+    $"{outgoingJunctionPoint.Y:F6})")
+
+                    Dim intersectionX As Double
+                    Dim intersectionY As Double
+
+                    If ToolShapes.Geometry2D.TryGetSupportingLineIntersection(
+                        incomingToolSegment.StartPoint.X,
+                        incomingToolSegment.StartPoint.Y,
+                        incomingToolSegment.EndPoint.X,
+                        incomingToolSegment.EndPoint.Y,
+                        outgoingToolSegment.StartPoint.X,
+                        outgoingToolSegment.StartPoint.Y,
+                        outgoingToolSegment.EndPoint.X,
+                        outgoingToolSegment.EndPoint.Y,
+                        intersectionX,
+                        intersectionY) Then
+
+                        Debug.WriteLine(
+                            $"    PROPOSED CORNER INTERSECTION: " &
+                            $"({intersectionX:F6}, {intersectionY:F6})")
+
+
+                        Dim incomingMoveX As Double =
+    intersectionX - incomingJunctionPoint.X
+
+                        Dim incomingMoveY As Double =
+                            intersectionY - incomingJunctionPoint.Y
+
+                        Dim outgoingMoveX As Double =
+                            intersectionX - outgoingJunctionPoint.X
+
+                        Dim outgoingMoveY As Double =
+                            intersectionY - outgoingJunctionPoint.Y
+
+                        Dim incomingMovement As Double =
+                            Math.Sqrt(incomingMoveX * incomingMoveX +
+                                      incomingMoveY * incomingMoveY)
+
+                        Dim outgoingMovement As Double =
+                            Math.Sqrt(outgoingMoveX * outgoingMoveX +
+                                      outgoingMoveY * outgoingMoveY)
+
+                        Debug.WriteLine(
+                            $"    Incoming Endpoint Movement: " &
+                            $"{incomingMovement:F6}" &
+                            $" | DX={incomingMoveX:F6}" &
+                            $" | DY={incomingMoveY:F6}")
+
+                        Debug.WriteLine(
+                            $"    Outgoing Endpoint Movement: " &
+                            $"{outgoingMovement:F6}" &
+                            $" | DX={outgoingMoveX:F6}" &
+                            $" | DY={outgoingMoveY:F6}")
+
+                        Dim incomingFixedPoint As PointF =
+    If(incomingUsesStart,
+       incomingToolSegment.EndPoint,
+       incomingToolSegment.StartPoint)
+
+                        Dim outgoingFixedPoint As PointF =
+                            If(outgoingUsesStart,
+                               outgoingToolSegment.EndPoint,
+                               outgoingToolSegment.StartPoint)
+
+                        Dim incomingRemainingLength As Double
+                        Dim outgoingRemainingLength As Double
+
+                        Dim incomingTrimValid As Boolean =
+                            ToolShapes.Geometry2D.TryGetLineTrimLength(
+                                incomingJunctionPoint,
+                                incomingFixedPoint,
+                                intersectionX,
+                                intersectionY,
+                                incomingRemainingLength)
+
+                        Dim outgoingTrimValid As Boolean =
+                            ToolShapes.Geometry2D.TryGetLineTrimLength(
+                                outgoingJunctionPoint,
+                                outgoingFixedPoint,
+                                intersectionX,
+                                intersectionY,
+                                outgoingRemainingLength)
+
+                        Debug.WriteLine(
+                            $"    Incoming Trim Valid: {incomingTrimValid}" &
+                            $" | Remaining Length={incomingRemainingLength:F6}")
+
+                        Debug.WriteLine(
+                            $"    Outgoing Trim Valid: {outgoingTrimValid}" &
+                            $" | Remaining Length={outgoingRemainingLength:F6}")
+
+                        Debug.WriteLine(
+                            $"    JUNCTION TRIM VALID: " &
+                            $"{incomingTrimValid AndAlso outgoingTrimValid}")
+
+                        If incomingTrimValid AndAlso outgoingTrimValid Then
+
+                            If Not roundEndpointCorrections.ContainsKey(
+                                incomingCandidate) Then
+
+                                roundEndpointCorrections.Add(
+                                    incomingCandidate,
+                                    New List(Of (UsesStart As Boolean,
+                                                 X As Double,
+                                                 Y As Double)))
+
+                            End If
+
+                            If Not roundEndpointCorrections.ContainsKey(
+                                outgoingCandidate) Then
+
+                                roundEndpointCorrections.Add(
+                                    outgoingCandidate,
+                                    New List(Of (UsesStart As Boolean,
+                                                 X As Double,
+                                                 Y As Double)))
+
+                            End If
+
+                            roundEndpointCorrections(incomingCandidate).Add(
+                                (incomingUsesStart, intersectionX, intersectionY))
+
+                            roundEndpointCorrections(outgoingCandidate).Add(
+                                (outgoingUsesStart, intersectionX, intersectionY))
+
+                            roundCorrectionJunctions.Add((incomingCandidate, outgoingCandidate))
+                            Debug.WriteLine("    ENDPOINT CORRECTIONS COLLECTED")
+
+                        Else
+                            failedRoundJunctionCandidates.Add(incomingCandidate)
+                            failedRoundJunctionCandidates.Add(outgoingCandidate)
+                        End If
+
+                    Else
+
+                        Debug.WriteLine(
+                            "    CORNER INTERSECTION FAILED")
+                        failedRoundJunctionCandidates.Add(incomingCandidate)
+                        failedRoundJunctionCandidates.Add(outgoingCandidate)
+
+                    End If
+
+                Next
+
+            Next
+
+            Debug.WriteLine(
+    "Round-to-Round Concave Junctions: " &
+    roundConcaveJunctionCount)
+
+            Debug.WriteLine(
+    "Round Candidates Requiring Correction: " &
+    roundEndpointCorrections.Count)
+
+            Debug.WriteLine(
+    "Total Proposed Endpoint Corrections: " &
+    roundEndpointCorrections.Values.Sum(
+        Function(corrections) corrections.Count))
+
+            ' Detect conflicting endpoint corrections.
+            Dim conflictingCorrectionCandidates As New HashSet(Of ContourFeature)
+
+            For Each entry In roundEndpointCorrections
+                Dim candidate As ContourFeature = entry.Key
+                For Each endpointGroup In entry.Value.GroupBy(Function(correction) correction.UsesStart)
+                    Dim corrections = endpointGroup.ToList()
+                    For i As Integer = 0 To corrections.Count - 2
+                        For j As Integer = i + 1 To corrections.Count - 1
+                            Dim firstCorrection = corrections(i)
+                            Dim secondCorrection = corrections(j)
+                            If firstCorrection.X <> secondCorrection.X OrElse
+                               firstCorrection.Y <> secondCorrection.Y Then
+                                conflictingCorrectionCandidates.Add(candidate)
+                                Dim dx As Double = secondCorrection.X - firstCorrection.X
+                                Dim dy As Double = secondCorrection.Y - firstCorrection.Y
+                                Dim separation As Double = Math.Sqrt(dx * dx + dy * dy)
+                                Debug.WriteLine($"CONFLICTING ENDPOINT CORRECTION" &
+                                    $" | SourceIDs=" & String.Join(",", roundCandidateSourceIDs(candidate)) &
+                                    $" | Endpoint={If(endpointGroup.Key, "Start", "End")}" &
+                                    $" | Separation={separation:G17}")
+                            End If
+                        Next
+                    Next
+                Next
+            Next
+
+            Debug.WriteLine("Candidates With Conflicting Corrections: " & conflictingCorrectionCandidates.Count)
+
+            Dim invalidCombinedCorrectionCandidates As New HashSet(
+    Of ContourFeature)
+
+            Dim validatedRoundEndpoints As New Dictionary(Of ContourFeature,
+                (StartX As Double, StartY As Double, EndX As Double, EndY As Double))
+
+            For Each entry In roundEndpointCorrections
+
+                Dim candidate As ContourFeature = entry.Key
+
+                If conflictingCorrectionCandidates.Contains(candidate) Then
+                    Continue For
+                End If
+
+                Dim originalSegment = candidate.Path.Segments.First()
+
+                Dim originalStart As PointF = originalSegment.StartPoint
+                Dim originalEnd As PointF = originalSegment.EndPoint
+
+                Dim proposedStartX As Double = originalStart.X
+                Dim proposedStartY As Double = originalStart.Y
+
+                Dim proposedEndX As Double = originalEnd.X
+                Dim proposedEndY As Double = originalEnd.Y
+
+                For Each endpointGroup In entry.Value.GroupBy(
+        Function(correction) correction.UsesStart)
+
+                    Dim correction = endpointGroup.First()
+
+                    If correction.UsesStart Then
+
+                        proposedStartX = correction.X
+                        proposedStartY = correction.Y
+
+                    Else
+
+                        proposedEndX = correction.X
+                        proposedEndY = correction.Y
+
+                    End If
+
+                Next
+
+                Dim originalDX As Double =
+        CDbl(originalEnd.X) - originalStart.X
+
+                Dim originalDY As Double =
+        CDbl(originalEnd.Y) - originalStart.Y
+
+                Dim originalLength As Double =
+        Math.Sqrt(originalDX * originalDX +
+                  originalDY * originalDY)
+
+                Dim proposedLength As Double
+
+                Dim combinedValid As Boolean =
+    ToolShapes.Geometry2D.TryGetCombinedLineTrimLength(
+        originalStart,
+        originalEnd,
+        proposedStartX,
+        proposedStartY,
+        proposedEndX,
+        proposedEndY,
+        proposedLength)
+
+                If combinedValid Then
+                    validatedRoundEndpoints.Add(candidate,
+                        (proposedStartX, proposedStartY, proposedEndX, proposedEndY))
+                Else
+                    invalidCombinedCorrectionCandidates.Add(candidate)
+                End If
+
+                Debug.WriteLine(
+        $"COMBINED CORRECTION" &
+        $" | SourceIDs=" &
+        String.Join(",", roundCandidateSourceIDs(candidate)) &
+        $" | Original Length={originalLength:F6}" &
+        $" | Proposed Length={proposedLength:F6}" &
+        $" | Valid={combinedValid}")
+
+            Next
+
+            Debug.WriteLine(
+    "Invalid Combined Corrections: " &
+    invalidCombinedCorrectionCandidates.Count)
+
+            ' Preserve junction-pair integrity.
+            Dim rejectedRoundCorrectionCandidates As New HashSet(Of ContourFeature)
+            rejectedRoundCorrectionCandidates.UnionWith(conflictingCorrectionCandidates)
+            rejectedRoundCorrectionCandidates.UnionWith(invalidCombinedCorrectionCandidates)
+            rejectedRoundCorrectionCandidates.UnionWith(failedRoundJunctionCandidates)
+
+            Dim rejectionChanged As Boolean
+            Do
+                rejectionChanged = False
+                For Each junction In roundCorrectionJunctions
+                    If rejectedRoundCorrectionCandidates.Contains(junction.Incoming) OrElse
+                       rejectedRoundCorrectionCandidates.Contains(junction.Outgoing) Then
+                        If rejectedRoundCorrectionCandidates.Add(junction.Incoming) Then
+                            rejectionChanged = True
+                        End If
+                        If rejectedRoundCorrectionCandidates.Add(junction.Outgoing) Then
+                            rejectionChanged = True
+                        End If
+                    End If
+                Next
+            Loop While rejectionChanged
+
+            For Each candidate In rejectedRoundCorrectionCandidates
+                validatedRoundEndpoints.Remove(candidate)
+            Next
+
+            Debug.WriteLine("Collected Correction Junctions: " & roundCorrectionJunctions.Count)
+            Debug.WriteLine("Failed Junction Candidates: " & failedRoundJunctionCandidates.Count)
+            Debug.WriteLine("Rejected Round Correction Candidates: " & rejectedRoundCorrectionCandidates.Count)
+            Debug.WriteLine("Validated Round Endpoint Corrections: " & validatedRoundEndpoints.Count)
+
+
+
+            '============================================================
+            ' Construct and Validate Corrected Round Candidate Paths
+            '============================================================
+
+            Dim correctedRoundPaths As New Dictionary(
+    Of ContourFeature, ToolShapes.IPath2D)
+
+            Dim correctedRoundHits As New Dictionary(
+    Of ContourFeature, List(Of PointF))
+
+            Dim failedCorrectedRoundCandidates As New HashSet(
+    Of ContourFeature)
+
+            For Each entry In validatedRoundEndpoints
+
+                Dim candidate As ContourFeature = entry.Key
+                Dim endpoints = entry.Value
+
+                Try
+
+                    Dim resolvedTool As Tool = Nothing
+                    Dim resolvedShape As ToolShapes.ToolShape = Nothing
+
+                    If Not ToolShapeResolver.TryResolve(
+            candidate.ToolSetupMemberID,
+            resolvedTool,
+            resolvedShape) Then
+
+                        Throw New InvalidOperationException(
+                "Unable to resolve corrected candidate tool.")
+
+                    End If
+
+                    Dim roundShape As ToolShapes.RoundToolShape =
+            TryCast(resolvedShape, ToolShapes.RoundToolShape)
+
+                    If roundShape Is Nothing Then
+
+                        Throw New InvalidOperationException(
+                "Corrected candidate requires a round tool.")
+
+                    End If
+
+                    Dim factory As New ManufacturingFeatureFactory()
+
+                    Dim correctedContour As ContourFeature =
+            factory.CreateLinearContour(
+                endpoints.StartX,
+                endpoints.StartY,
+                endpoints.EndX,
+                endpoints.EndY)
+
+                    Dim correctedSegment =
+            correctedContour.Path.Segments.First()
+
+                    Dim correctedStart As PointF =
+            correctedSegment.StartPoint
+
+                    Dim correctedEnd As PointF =
+            correctedSegment.EndPoint
+
+                    Dim correctedLength As Double
+
+                    Dim originalSegment =
+            candidate.Path.Segments.First()
+
+                    If Not ToolShapes.Geometry2D.TryGetCombinedLineTrimLength(
+            originalSegment.StartPoint,
+            originalSegment.EndPoint,
+            correctedStart.X,
+            correctedStart.Y,
+            correctedEnd.X,
+            correctedEnd.Y,
+            correctedLength) Then
+
+                        Throw New InvalidOperationException(
+                "Corrected path failed coordinate validation.")
+
+                    End If
+
+                    Dim hits As List(Of PointF) =
+            ToolShapes.Geometry2D.GetLinearNibbleHitPositions(
+                correctedStart,
+                correctedEnd,
+                roundShape.EffectiveDiameter,
+                candidate.OverLap)
+
+                    If hits.Count < 2 Then
+
+                        Throw New InvalidOperationException(
+                "Corrected linear path requires multiple hits.")
+
+                    End If
+
+                    Dim maximumAllowedFeed As Double =
+            roundShape.EffectiveDiameter - candidate.OverLap
+
+                    Dim maximumActualFeed As Double = 0.0
+
+                    For i As Integer = 1 To hits.Count - 1
+
+                        Dim dx As Double =
+                CDbl(hits(i).X) - hits(i - 1).X
+
+                        Dim dy As Double =
+                CDbl(hits(i).Y) - hits(i - 1).Y
+
+                        Dim actualFeed As Double =
+                Math.Sqrt(dx * dx + dy * dy)
+
+                        If actualFeed <= 0.0 OrElse
+               actualFeed > maximumAllowedFeed + 0.000001 Then
+
+                            Throw New InvalidOperationException(
+                    "Invalid corrected nibble hit spacing.")
+
+                        End If
+
+                        maximumActualFeed =
+                Math.Max(maximumActualFeed, actualFeed)
+
+                    Next
+
+                    correctedRoundPaths.Add(
+            candidate, correctedContour.Path)
+
+                    correctedRoundHits.Add(candidate, hits)
+
+                    Debug.WriteLine(
+            $"CORRECTED ROUND CANDIDATE" &
+            $" | SourceIDs=" &
+            String.Join(",", roundCandidateSourceIDs(candidate)))
+
+                    Debug.WriteLine(
+            $"    Corrected Start: " &
+            $"({correctedStart.X:F6}, {correctedStart.Y:F6})")
+
+                    Debug.WriteLine(
+            $"    Corrected End: " &
+            $"({correctedEnd.X:F6}, {correctedEnd.Y:F6})")
+
+                    Debug.WriteLine(
+            $"    Corrected Length: {correctedLength:F6}")
+
+                    Debug.WriteLine(
+            $"    Corrected Hit Count: {hits.Count}")
+
+                    Debug.WriteLine(
+            $"    Maximum Allowed Feed: {maximumAllowedFeed:F6}")
+
+                    Debug.WriteLine(
+            $"    Maximum Actual Feed: {maximumActualFeed:F6}")
+
+                Catch ex As Exception
+
+                    failedCorrectedRoundCandidates.Add(candidate)
+
+                    Debug.WriteLine(
+            "CORRECTED ROUND CANDIDATE FAILED: " &
+            String.Join(",", roundCandidateSourceIDs(candidate)) &
+            " | " & ex.Message)
+
+                End Try
+
+            Next
+
+            ' Preserve junction-pair integrity after path construction.
+            Dim correctedRejectionChanged As Boolean
+
+            Do
+
+                correctedRejectionChanged = False
+
+                For Each junction In roundCorrectionJunctions
+
+                    If failedCorrectedRoundCandidates.Contains(
+            junction.Incoming) OrElse
+           failedCorrectedRoundCandidates.Contains(
+            junction.Outgoing) Then
+
+                        If failedCorrectedRoundCandidates.Add(
+                junction.Incoming) Then
+
+                            correctedRejectionChanged = True
+
+                        End If
+
+                        If failedCorrectedRoundCandidates.Add(
+                junction.Outgoing) Then
+
+                            correctedRejectionChanged = True
+
+                        End If
+
+                    End If
+
+                Next
+
+            Loop While correctedRejectionChanged
+
+            For Each candidate In failedCorrectedRoundCandidates
+
+                correctedRoundPaths.Remove(candidate)
+                correctedRoundHits.Remove(candidate)
+
+            Next
+
+            rejectedRoundCorrectionCandidates.UnionWith(
+    failedCorrectedRoundCandidates)
+
+            Debug.WriteLine(
+    "Corrected Round Paths: " &
+    correctedRoundPaths.Count)
+
+            Debug.WriteLine(
+    "Failed Corrected Round Candidates: " &
+    failedCorrectedRoundCandidates.Count)
+
+            Debug.WriteLine(
+    "Total Corrected Round Hits: " &
+    correctedRoundHits.Values.Sum(
+        Function(hits) hits.Count))
+
+            'start here
+            '============================================================
+            ' Evaluate Effective Round Candidate Paths
+            '============================================================
+
+            Dim effectiveRoundPaths As New Dictionary(
+    Of ContourFeature, ToolShapes.IPath2D)
+
+            Dim eligibleRoundCandidates As New List(Of ContourFeature)
+
+            For Each candidate As ContourFeature In roundLinearCandidates
+
+                If rejectedRoundCorrectionCandidates.Contains(candidate) Then
+                    Continue For
+                End If
+
+                Dim effectivePath As ToolShapes.IPath2D = Nothing
+
+                If Not correctedRoundPaths.TryGetValue(
+        candidate, effectivePath) Then
+
+                    effectivePath = candidate.Path
+
+                End If
+
+                Dim effectiveHits As List(Of PointF) = Nothing
+
+                If Not correctedRoundHits.TryGetValue(
+    candidate, effectiveHits) Then
+
+                    If Not roundCandidateHits.TryGetValue(
+        candidate, effectiveHits) Then
+
+                        Continue For
+
+                    End If
+
+                End If
+
+                If effectiveHits Is Nothing OrElse
+   effectiveHits.Count < 2 Then
+
+                    Continue For
+
+                End If
+
+                effectiveRoundPaths.Add(candidate, effectivePath)
+                effectiveRoundHits.Add(candidate, effectiveHits)
+                eligibleRoundCandidates.Add(candidate)
+
+            Next
+
+            Debug.WriteLine(
+    "Round Linear Candidates Before Consolidation: " &
+    roundLinearCandidates.Count)
+
+            Debug.WriteLine(
+    "Round Single-Hit Candidates Retained: " &
+    roundSingleHitCandidates.Count)
+
+            Debug.WriteLine(
+    "Eligible Round Linear Candidates: " &
+    eligibleRoundCandidates.Count)
+
+            Debug.WriteLine(
+    "Excluded Round Linear Candidates: " &
+    (roundLinearCandidates.Count -
+     eligibleRoundCandidates.Count))
+
+
+            '============================================================
+            ' Identify Provisionally Redundant Linear Candidates
+            '============================================================
+
+            Const duplicateTolerance As Double = 0.000001
+
+            Dim redundantCandidates As New HashSet(Of ContourFeature)
+
+            For i As Integer = 0 To eligibleRoundCandidates.Count - 2
+
+                Dim firstCandidate As ContourFeature =
+        eligibleRoundCandidates(i)
+
+                If redundantCandidates.Contains(firstCandidate) Then
+                    Continue For
+                End If
+
+                Dim firstSegment =
+        effectiveRoundPaths(firstCandidate).Segments.First()
+
+                For j As Integer = i + 1 To eligibleRoundCandidates.Count - 1
+
+                    Dim secondCandidate As ContourFeature =
+            eligibleRoundCandidates(j)
+
+                    If redundantCandidates.Contains(secondCandidate) Then
+                        Continue For
+                    End If
+
+                    If firstCandidate.ToolSetupMemberID <>
+           secondCandidate.ToolSetupMemberID Then
+
+                        Continue For
+
+                    End If
+
+                    If roundCandidateDirectives(firstCandidate).ID <>
+           roundCandidateDirectives(secondCandidate).ID Then
+
+                        Continue For
+
+                    End If
+
+                    If firstCandidate.OverLap <> secondCandidate.OverLap OrElse
+           firstCandidate.DOff <> secondCandidate.DOff OrElse
+           Not Nullable.Equals(firstCandidate.ToolIndexAngle,
+                               secondCandidate.ToolIndexAngle) Then
+
+                        Continue For
+
+                    End If
+
+                    Dim secondSegment =
+            effectiveRoundPaths(secondCandidate).Segments.First()
+
+                    Dim sameDirection As Boolean =
+            Math.Abs(firstSegment.StartPoint.X -
+                     secondSegment.StartPoint.X) <= duplicateTolerance AndAlso
+            Math.Abs(firstSegment.StartPoint.Y -
+                     secondSegment.StartPoint.Y) <= duplicateTolerance AndAlso
+            Math.Abs(firstSegment.EndPoint.X -
+                     secondSegment.EndPoint.X) <= duplicateTolerance AndAlso
+            Math.Abs(firstSegment.EndPoint.Y -
+                     secondSegment.EndPoint.Y) <= duplicateTolerance
+
+                    Dim oppositeDirection As Boolean =
+            Math.Abs(firstSegment.StartPoint.X -
+                     secondSegment.EndPoint.X) <= duplicateTolerance AndAlso
+            Math.Abs(firstSegment.StartPoint.Y -
+                     secondSegment.EndPoint.Y) <= duplicateTolerance AndAlso
+            Math.Abs(firstSegment.EndPoint.X -
+                     secondSegment.StartPoint.X) <= duplicateTolerance AndAlso
+            Math.Abs(firstSegment.EndPoint.Y -
+                     secondSegment.StartPoint.Y) <= duplicateTolerance
+
+
+                    If Not sameDirection AndAlso
+   Not oppositeDirection Then
+
+                        Continue For
+
+                    End If
+
+                    Dim firstHits As List(Of PointF) =
+    effectiveRoundHits(firstCandidate)
+
+                    Dim secondHits As List(Of PointF) =
+    effectiveRoundHits(secondCandidate)
+
+                    If firstHits.Count <> secondHits.Count Then
+                        Continue For
+                    End If
+
+                    Dim matchingHits As Boolean = True
+
+                    For hitIndex As Integer = 0 To firstHits.Count - 1
+
+                        Dim comparisonIndex As Integer =
+        If(oppositeDirection,
+           secondHits.Count - 1 - hitIndex,
+           hitIndex)
+
+                        Dim firstHit As PointF =
+        firstHits(hitIndex)
+
+                        Dim secondHit As PointF =
+        secondHits(comparisonIndex)
+
+                        If Math.Abs(CDbl(firstHit.X) -
+                secondHit.X) > duplicateTolerance OrElse
+       Math.Abs(CDbl(firstHit.Y) -
+                secondHit.Y) > duplicateTolerance Then
+
+                            matchingHits = False
+                            Exit For
+
+                        End If
+
+                    Next
+
+                    If Not matchingHits Then
+                        Continue For
+                    End If
+
+
+                    If sameDirection OrElse oppositeDirection Then
+
+                        redundantCandidates.Add(secondCandidate)
+
+                        Debug.WriteLine(
+                $"PROVISIONALLY REDUNDANT ROUND CANDIDATES" &
+                $" | First SourceIDs=" &
+                String.Join(",", roundCandidateSourceIDs(firstCandidate)) &
+                $" | Second SourceIDs=" &
+                String.Join(",", roundCandidateSourceIDs(secondCandidate)) &
+                $" | MemberID={firstCandidate.ToolSetupMemberID}" &
+                $" | OppositeDirection={oppositeDirection}")
+
+                    End If
+
+                Next
+
+            Next
+
+            Debug.WriteLine(
+    "Provisionally Redundant Round Linear Candidates: " &
+    redundantCandidates.Count)
+
+            Debug.WriteLine(
+    "Round Linear Candidates After Provisional Consolidation: " &
+    (eligibleRoundCandidates.Count - redundantCandidates.Count))
+
+            Debug.WriteLine(
+    "Preserved Round Linear Candidate Records: " &
+    roundLinearCandidates.Count)
+
+
+            '============================================================
+            ' Collect Provisionally Represented Linear Source Entities
+            '============================================================
+
+            Dim representedSourceIDs As New HashSet(Of Integer)
+
+            For Each candidate As ContourFeature In eligibleRoundCandidates
+
+                representedSourceIDs.UnionWith(
+        roundCandidateSourceIDs(candidate))
+
+            Next
+
+            Debug.WriteLine(
+    "Linear Source Entities Represented: " &
+    representedSourceIDs.Count)
+
+
+            '============================================================
+            ' Identify Provisionally Redundant Single-Hit Candidates
+            '============================================================
+
+            Dim redundantSingleHitIDs As New HashSet(Of Integer)
+
+            For Each singleHit In roundSingleHitCandidates
+
+                Dim sourceArcID As Integer = singleHit.Key
+
+                Dim hitLocation As PointF =
+        singleHit.Value.Location
+
+                For Each candidate As ContourFeature In eligibleRoundCandidates
+
+                    ' Only compare against surviving linear candidates.
+                    If redundantCandidates.Contains(candidate) Then
+                        Continue For
+                    End If
+
+                    If candidate.ToolSetupMemberID <>
+           singleHit.Value.ToolSetupMemberID Then
+
+                        Continue For
+
+                    End If
+
+                    If roundCandidateDirectives(candidate).ID <>
+           singleHit.Value.DirectiveID Then
+
+                        Continue For
+
+                    End If
+                    Dim candidateHits As List(Of PointF) =
+                        effectiveRoundHits(candidate)
+
+                    Dim matchingHitIndex As Integer = -1
+
+                    For hitIndex As Integer = 0 To candidateHits.Count - 1
+
+                        Dim candidateHit As PointF =
+                            candidateHits(hitIndex)
+
+                        If Math.Abs(CDbl(candidateHit.X) -
+                                    hitLocation.X) <= duplicateTolerance AndAlso
+                           Math.Abs(CDbl(candidateHit.Y) -
+                                    hitLocation.Y) <= duplicateTolerance Then
+
+                            matchingHitIndex = hitIndex
+                            Exit For
+
+                        End If
+
+                    Next
+
+                    If matchingHitIndex >= 0 Then
+
+                        representedSourceIDs.Add(sourceArcID)
+
+                        redundantSingleHitIDs.Add(sourceArcID)
+
+                        Debug.WriteLine(
+                            $"PROVISIONALLY REDUNDANT ROUND SINGLE HIT" &
+                            $" | ArcID={sourceArcID}" &
+                            $" | Linear SourceIDs=" &
+                            String.Join(",", roundCandidateSourceIDs(candidate)) &
+                            $" | MemberID={candidate.ToolSetupMemberID}" &
+                            $" | Matching Hit Index={matchingHitIndex}")
+
+                        Exit For
+
+                    End If
+                Next
+
+            Next
+
+            Debug.WriteLine(
+    "Provisionally Redundant Single-Hit Candidates: " &
+    redundantSingleHitIDs.Count)
+
+            Debug.WriteLine(
+    "Remaining Single-Hit Candidates: " &
+    (roundSingleHitCandidates.Count -
+     redundantSingleHitIDs.Count))
+
+            Debug.WriteLine(
+    "Preserved Single-Hit Candidate Records: " &
+    roundSingleHitCandidates.Count)
+
+            Debug.WriteLine(
+    "Total Round Source Entities Represented: " &
+    representedSourceIDs.Count)
+            'stop here
             '============================================================
             ' Create Part
             '============================================================
@@ -319,152 +1787,83 @@ ByRef initialLayer As Layer) As Boolean
         Return True
 
     End Function
-
     Private Function ProcessRoundPunchAutoTool(
     importedPart As Part,
     machineDef As MachineDefinition,
     toolSetupID As Integer,
-    selectedLayerSetup As AppData.layersetup)
+    selectedLayerSetup As AppData.layersetup) As Boolean
 
+        For Each circle As GeoCircle In
+        importedPart.Geometry.OfType(Of GeoCircle)()
 
+            If circle.Center Is Nothing Then Continue For
 
-        '============================================================
-        ' TEST - Automatic Exact Round Punch Tooling
-        '============================================================
-        For Each circle As GeoCircle In importedPart.Geometry.OfType(Of GeoCircle)()
-
-
-            Dim camLayer As Layer = TryCast(circle.Association, Layer)
+            Dim camLayer As Layer =
+            TryCast(circle.Association, Layer)
 
             If camLayer Is Nothing Then Continue For
 
-            Dim directive = PartGeometryBuilder.FindDirectiveByCAMLayer(
-    camLayer.Name,
-    selectedLayerSetup)
+            Dim directive =
+            PartGeometryBuilder.FindDirectiveByCAMLayer(
+                camLayer.Name,
+                selectedLayerSetup)
 
             If directive Is Nothing Then Continue For
 
-            Dim selectedStation As String = directive.Station.Trim()
+            Dim selectedStation As String =
+            If(directive.Station, String.Empty).Trim()
 
-            Dim memberID As Integer = 0
+            If String.IsNullOrWhiteSpace(selectedStation) Then
+                Continue For
+            End If
 
-            Dim toolDiameter As Double = 0
-
-
-            If String.Equals(selectedStation, "None", StringComparison.OrdinalIgnoreCase) Then
+            ' None explicitly disables AutoTool.
+            If String.Equals(
+            selectedStation,
+            "None",
+            StringComparison.OrdinalIgnoreCase) Then
 
                 Continue For
 
             End If
 
-            If Not String.Equals(selectedStation, "**Auto**", StringComparison.OrdinalIgnoreCase) Then
-
-                Dim ncNumber As Integer
-
-                If Not Integer.TryParse(selectedStation, ncNumber) Then
-                    Continue For
-                End If
-
-                Dim stationRecord = AppData.StationsTable.Rows.
-                    FirstOrDefault(
-                        Function(s) CInt(s("MachineID")) = machineDef.ID AndAlso
-                                    CInt(s("NCCodeNumber")) = ncNumber)
-
-                If stationRecord Is Nothing Then
-                    Continue For
-                End If
-
-                Dim stationID As Integer = CInt(stationRecord("ID"))
-
-                Dim assignedMember = AppData.ToolSetupMembers.
-                    FirstOrDefault(
-                        Function(m) m.ToolSetupID = toolSetupID AndAlso
-                                    m.StationID = stationID)
-
-                If assignedMember Is Nothing Then
-                    Continue For
-                End If
-
-                memberID = assignedMember.ID
-
-                Dim assignedTool As Tool =
-                    AppData.ToolCrib.FirstOrDefault(
-                        Function(t) t.ID = assignedMember.ToolID)
-
-                If assignedTool Is Nothing OrElse
-                   assignedTool.Attributes Is Nothing Then
-                    Continue For
-                End If
-
-                Dim diameterValue As Object = Nothing
-
-                If Not assignedTool.Attributes.TryGetValue("DIAMETER", diameterValue) Then
-                    Continue For
-                End If
-
-                toolDiameter = Convert.ToDouble(diameterValue, Globalization.CultureInfo.InvariantCulture)
-
-            End If
-
-            If String.Equals(
-    selectedStation,
-    "**Auto**",
-    StringComparison.OrdinalIgnoreCase) Then
-
-                memberID = AutoPunchingEngine.FindExactRoundPunch(
-        circle,
-      toolSetupID,
-        machineDef)
-
-            End If
-
-
-            ' Temporary safeguard for the specific-station test.
-            ' Station 104 has a 1.000-inch round punch.
-            ' Only create single-hit holes for matching circles.
-
-            If Not String.Equals(
-    selectedStation,
-    "**Auto**",
-    StringComparison.OrdinalIgnoreCase) Then
-
-                If Math.Abs((circle.Radius * 2.0) - toolDiameter) > 0.0001 Then
-
-                    Continue For
-
-                End If
-
-            End If
-
+            ' Both Auto and a specified fallback station
+            ' participate in exact punch matching.
+            Dim memberID As Integer =
+            AutoPunchingEngine.FindExactRoundPunch(
+                circle,
+                toolSetupID,
+                machineDef)
 
             If memberID = 0 Then Continue For
-            If circle.Center Is Nothing Then Continue For
 
             Dim hole As New HoleFeature With {
-        .ID = importedPart.GetNextFeatureID(),
-        .FeatureType = MachiningFeatureType.Hole,
-        .Description = "Punch Hole",
-        .X = circle.Center.X,
-        .Y = circle.Center.Y,
-        .Angle = 0,
-        .SourceGeometryID = circle.ID,
-        .ToolSetupMemberID = memberID}
+            .ID = importedPart.GetNextFeatureID(),
+            .FeatureType = MachiningFeatureType.Hole,
+            .Description = "Punch Hole",
+            .X = circle.Center.X,
+            .Y = circle.Center.Y,
+            .Angle = 0,
+            .SourceGeometryID = circle.ID,
+            .ToolSetupMemberID = memberID
+        }
 
             importedPart.Features.Add(hole)
 
         Next
 
         Return True
+
     End Function
 
-
-
     Private Sub ProcessHorizontalAutoTool(
-     importedPart As Part,
-     preferredContext As PreferredAutoToolContext,
-     profileClassifications As Dictionary(
-         Of GeoProfile, GeoProfileClassification),
-     selectedLayerSetup As AppData.layersetup)
+        importedPart As Part,
+        preferredContext As PreferredAutoToolContext,
+        profileClassifications As Dictionary(
+            Of GeoProfile, GeoProfileClassification),
+        selectedLayerSetup As AppData.layersetup,
+        tooledExteriorEntityIDs As HashSet(Of Integer))
+
         Dim horizontalMember As ToolSetupMember = preferredContext.HorizontalMember
 
         Dim horizontalTool As Tool = preferredContext.HorizontalTool
@@ -485,10 +1884,15 @@ ByRef initialLayer As Layer) As Boolean
             Dim classification As GeoProfileClassification
 
             If Not profileClassifications.TryGetValue(
-        profile, classification) Then
+                profile, classification) Then
 
                 Continue For
 
+            End If
+
+            'Preferred Horizontal AutoTool applies only to exterior profiles.
+            If classification <> GeoProfileClassification.Outside Then
+                Continue For
             End If
 
             Dim reverseProfileDirection As Boolean = False
@@ -526,10 +1930,18 @@ ByRef initialLayer As Layer) As Boolean
 
                 If directive Is Nothing Then Continue For
 
-                If Not String.Equals(
-                    directive.Station.Trim(),
-                    "**Auto**",
-                    StringComparison.OrdinalIgnoreCase) Then
+                'Allow AutoTool and designated stations.
+                'None explicitly prohibits all tooling.
+                Dim selectedStation As String = If(directive.Station, String.Empty).Trim()
+
+                If String.IsNullOrWhiteSpace(selectedStation) Then
+                    Continue For
+                End If
+
+                If String.Equals(
+                        selectedStation,
+                        "None",
+                        StringComparison.OrdinalIgnoreCase) Then
 
                     Continue For
 
@@ -663,10 +2075,11 @@ ByRef initialLayer As Layer) As Boolean
 
                     importedPart.Features.Add(contour)
 
-                    Debug.WriteLine(
-                            "Created AutoTool Contour ID=" & contour.ID &
-                            " ToolMemberID=" & contour.ToolSetupMemberID)
+                    tooledExteriorEntityIDs.Add(line.ID)
 
+                    Debug.WriteLine(
+                    "Created AutoTool Contour ID=" & contour.ID &
+                    " ToolMemberID=" & contour.ToolSetupMemberID)
 
 
 
@@ -684,13 +2097,14 @@ ByRef initialLayer As Layer) As Boolean
         Debug.WriteLine("Eligible Horizontal Lines: " & eligibleHorizontalCount)
 
     End Sub
-
     Private Sub ProcessVerticalAutoTool(
-    importedPart As Part,
-    preferredContext As PreferredAutoToolContext,
-    profileClassifications As Dictionary(
-        Of GeoProfile, GeoProfileClassification),
-    selectedLayerSetup As AppData.layersetup)
+        importedPart As Part,
+        preferredContext As PreferredAutoToolContext,
+        profileClassifications As Dictionary(
+            Of GeoProfile, GeoProfileClassification),
+        selectedLayerSetup As AppData.layersetup,
+        tooledExteriorEntityIDs As HashSet(Of Integer))
+
 
         Dim verticalMember As ToolSetupMember =
     preferredContext.VerticalMember
@@ -719,6 +2133,11 @@ ByRef initialLayer As Layer) As Boolean
 
             End If
 
+
+            'Preferred Vertical AutoTool applies only to exterior profiles.
+            If classification <> GeoProfileClassification.Outside Then
+                Continue For
+            End If
             Dim reverseProfileDirection As Boolean = False
 
             If Not PartGeometryBuilder.TryResolveProfileDirection(
@@ -749,15 +2168,23 @@ ByRef initialLayer As Layer) As Boolean
 
                 If directive Is Nothing Then Continue For
 
-                If Not String.Equals(
-    directive.Station.Trim(),
-    "**Auto**",
-    StringComparison.OrdinalIgnoreCase) Then
+                'Allow AutoTool and designated stations.
+                'None explicitly prohibits all tooling.
+                Dim selectedStation As String =
+    If(directive.Station, String.Empty).Trim()
+
+                If String.IsNullOrWhiteSpace(selectedStation) Then
+                    Continue For
+                End If
+
+                If String.Equals(
+                    selectedStation,
+                    "None",
+                    StringComparison.OrdinalIgnoreCase) Then
 
                     Continue For
 
                 End If
-
                 If line.StartPoint Is Nothing OrElse
                 line.EndPoint Is Nothing Then Continue For
 
@@ -787,8 +2214,6 @@ ByRef initialLayer As Layer) As Boolean
 
                     Dim effectiveStartY As Double = line.StartPoint.Y
                     Dim effectiveEndY As Double = line.EndPoint.Y
-
-                    Dim isInsideProfile As Boolean = False
 
 
                     If segment.Reversed Xor reverseProfileDirection Then
@@ -866,6 +2291,8 @@ ByRef initialLayer As Layer) As Boolean
                 }
 
                     importedPart.Features.Add(contour)
+
+                    tooledExteriorEntityIDs.Add(line.ID)
 
                     Debug.WriteLine(
     "Created Vertical AutoTool Contour ID=" & contour.ID &
@@ -3053,5 +4480,78 @@ ByRef initialLayer As Layer) As Boolean
         myTransform = candidateTransform
 
     End Sub
+
+    Private Function ResolveDesignatedStationMember(
+    selectedStation As String,
+    toolSetupID As Integer) As ToolSetupMember
+
+        selectedStation = If(selectedStation, String.Empty).Trim()
+
+        If String.IsNullOrWhiteSpace(selectedStation) Then
+            Return Nothing
+        End If
+
+        If String.Equals(
+            selectedStation,
+            "None",
+            StringComparison.OrdinalIgnoreCase) Then
+
+            Return Nothing
+
+        End If
+
+        If String.Equals(
+            selectedStation,
+            "**Auto**",
+            StringComparison.OrdinalIgnoreCase) Then
+
+            Return Nothing
+
+        End If
+
+        Dim ncCodeNumber As Integer
+
+        If Not Integer.TryParse(
+            selectedStation, ncCodeNumber) Then
+
+            Return Nothing
+
+        End If
+
+        Dim resolvedMember As ToolSetupMember = Nothing
+
+        For Each member As ToolSetupMember In AppData.ToolSetupMembers
+
+            If member.ToolSetupID <> toolSetupID Then
+                Continue For
+            End If
+
+            Dim station = AppData.StationList.FirstOrDefault(
+                Function(s) s.ID = member.StationID)
+
+            If station Is Nothing Then Continue For
+
+            If station.NCCodeNumber <> ncCodeNumber Then
+                Continue For
+            End If
+
+            If resolvedMember IsNot Nothing Then
+
+                Debug.WriteLine(
+                    "Ambiguous designated station: " &
+                    selectedStation)
+
+                Return Nothing
+
+            End If
+
+            resolvedMember = member
+
+        Next
+
+        Return resolvedMember
+
+    End Function
+
 End Module
 
