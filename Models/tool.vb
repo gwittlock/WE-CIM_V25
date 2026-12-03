@@ -8,39 +8,79 @@ Namespace WE_ENG_V25_0.Core.Models
         Public Property ID As Integer Implements IGeoAssociation.ID
         Public Property TypeID As Integer
         Public Property Description As String
+        Private _attributes As New Dictionary(Of String, Object)(
+       StringComparer.OrdinalIgnoreCase)
+
+        <Newtonsoft.Json.JsonProperty(
+            ObjectCreationHandling:=Newtonsoft.Json.ObjectCreationHandling.Replace)>
         Public Property Attributes As Dictionary(Of String, Object)
 
+            Get
+                Return _attributes
+            End Get
+
+            Set(value As Dictionary(Of String, Object))
+
+                If value Is Nothing Then
+                    _attributes = Nothing
+                    Return
+                End If
+
+                Dim normalizedAttributes As New Dictionary(Of String, Object)(
+                    StringComparer.OrdinalIgnoreCase)
+
+                For Each attribute In value
+
+                    Dim existingValue As Object = Nothing
+
+                    If normalizedAttributes.TryGetValue(
+                        attribute.Key, existingValue) Then
+
+                        If Not Object.Equals(
+                            existingValue, attribute.Value) Then
+
+                            Throw New InvalidOperationException(
+                                $"Tool ID {ID}: Conflicting values for attribute '{attribute.Key}'.")
+
+                        End If
+
+                        Continue For
+
+                    End If
+
+                    normalizedAttributes.Add(
+                        attribute.Key,
+                        attribute.Value)
+
+                Next
+
+                _attributes = normalizedAttributes
+
+            End Set
+
+        End Property
 
         <Newtonsoft.Json.JsonIgnore>
         Public ReadOnly Property Color As System.Drawing.Color
             Get
+
                 If Attributes Is Nothing Then
                     Return System.Drawing.Color.White
                 End If
 
                 Dim colorValue As Object = Nothing
 
-                For Each attribute In Attributes
-                    If String.Equals(
-                attribute.Key,
-                "Color",
-                StringComparison.OrdinalIgnoreCase) Then
-
-                        colorValue = attribute.Value
-                        Exit For
-                    End If
-                Next
-
-                If colorValue Is Nothing Then
-                    Return System.Drawing.Color.White
+                If Attributes.TryGetValue("Color", colorValue) Then
+                    Try
+                        Return System.Drawing.ColorTranslator.FromOle(
+                            Convert.ToInt32(colorValue))
+                    Catch
+                        Return System.Drawing.Color.White
+                    End Try
                 End If
 
-                Try
-                    Return System.Drawing.ColorTranslator.FromOle(
-                Convert.ToInt32(colorValue))
-                Catch
-                    Return System.Drawing.Color.White
-                End Try
+                Return System.Drawing.Color.White
+
             End Get
         End Property
 
