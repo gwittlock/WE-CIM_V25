@@ -288,7 +288,7 @@ Public Class frmMain
             'ToolShapes.Geometry2D.TestArcAngularMembership()
             'ToolShapes.ConvexHullGeometry.TestArcParameterization()
 
-            'PartGeometryBuilder.TestGeoProfilePathConversion()
+            PartGeometryBuilder.TestGeoProfilePathConversion()
 
             '==================================================
             ' END GROUP 1 REGRESSION
