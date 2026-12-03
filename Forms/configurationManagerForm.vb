@@ -5487,15 +5487,11 @@ Public Class ConfigurationManagerForm
 
             If setup Is Nothing Then Return
 
-            If setup.PreferredHorizontalCuttingToolID > 0 Then
-                dgvAutoToolHelpers.Rows(0).Cells("colHelperTool").Value =
+            dgvAutoToolHelpers.Rows(0).Cells("colHelperTool").Value =
                 setup.PreferredHorizontalCuttingToolID
-            End If
 
-            If setup.PreferredVerticalCuttingToolID > 0 Then
-                dgvAutoToolHelpers.Rows(1).Cells("colHelperTool").Value =
+            dgvAutoToolHelpers.Rows(1).Cells("colHelperTool").Value =
                 setup.PreferredVerticalCuttingToolID
-            End If
 
             dgvAutoToolHelpers.Rows(2).Cells("colHelperTool").Value =
             setup.OverHang.ToString("F4")
@@ -5519,30 +5515,34 @@ Public Class ConfigurationManagerForm
         toolColumn.DataSource = Nothing
         toolColumn.Items.Clear()
 
-        If AppData.ToolSetupMembers Is Nothing OrElse
-           AppData.Stations Is Nothing OrElse
-           AppData.ToolCrib Is Nothing Then Return
+        toolColumn.Items.Add(New With {.ID = 0, .Description = "None"})
 
-        Dim members = AppData.ToolSetupMembers.
-            Where(Function(m) m.ToolSetupID = currenttoolSetupID).
-            ToList()
+        If AppData.ToolSetupMembers IsNot Nothing AndAlso
+           AppData.Stations IsNot Nothing AndAlso
+           AppData.ToolCrib IsNot Nothing Then
 
-        For Each member As ToolSetupMember In members
+            Dim members = AppData.ToolSetupMembers.
+                Where(Function(m) m.ToolSetupID = currenttoolSetupID).
+                ToList()
 
-            Dim station = AppData.Stations.FirstOrDefault(
-                Function(s) s.ID = member.StationID)
+            For Each member As ToolSetupMember In members
 
-            Dim tool = AppData.ToolCrib.FirstOrDefault(
-                Function(t) t.ID = member.ToolID)
+                Dim station = AppData.Stations.FirstOrDefault(
+                    Function(s) s.ID = member.StationID)
 
-            If station Is Nothing OrElse tool Is Nothing Then Continue For
+                Dim tool = AppData.ToolCrib.FirstOrDefault(
+                    Function(t) t.ID = member.ToolID)
 
-            Dim displayText As String =
-                station.NCCodeNumber.ToString() & " - " & tool.Description
+                If station Is Nothing OrElse tool Is Nothing Then Continue For
 
-            toolColumn.Items.Add(New With {.ID = member.ID, .Description = displayText})
+                Dim displayText As String =
+                    station.NCCodeNumber.ToString() & " - " & tool.Description
 
-        Next
+                toolColumn.Items.Add(New With {.ID = member.ID, .Description = displayText})
+
+            Next
+
+        End If
 
         toolColumn.DataSource = toolColumn.Items.Cast(Of Object)().ToList()
         toolColumn.DisplayMember = "Description"

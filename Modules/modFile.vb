@@ -266,6 +266,7 @@ ByRef initialLayer As Layer) As Boolean
 
             Next
 
+#If False Then
             '============================================================
             ' Identify Remaining Exterior Geometry
             '============================================================
@@ -1704,7 +1705,10 @@ ByRef initialLayer As Layer) As Boolean
             Debug.WriteLine(
     "Total Round Source Entities Represented: " &
     representedSourceIDs.Count)
-            'stop here
+
+                      'stop here
+#End If
+
             '============================================================
             ' Create Part
             '============================================================
