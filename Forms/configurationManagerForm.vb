@@ -5422,6 +5422,8 @@ Public Class ConfigurationManagerForm
 
     Private Sub ConfigurationManagerForm_ResizeEnd(sender As Object, e As EventArgs) Handles Me.ResizeEnd
         TreeViewMachines.Height = Me.Height - 100
+
+
     End Sub
 
     Private Sub propgrdLayer_Click(sender As Object, e As EventArgs) Handles propgrdLayer.Click

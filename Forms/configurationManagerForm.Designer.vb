@@ -204,6 +204,7 @@ Partial Class ConfigurationManagerForm
         '
         'tabMachine
         '
+        Me.tabMachine.AutoScroll = True
         Me.tabMachine.Controls.Add(Me.btmRemoveMachineParam)
         Me.tabMachine.Controls.Add(Me.btnAddMachineParam)
         Me.tabMachine.Controls.Add(Me.propgrdMachine)

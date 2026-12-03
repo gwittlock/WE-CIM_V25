@@ -219,6 +219,15 @@ ByRef initialLayer As Layer) As Boolean
             candidateLayerSetup)
 
             '============================================================
+            ' Non-Round Standard Shape Exact Match AutoTool
+            '============================================================
+            ProcessStandardShapeAutoTool(
+                importedPart,
+                profileClassifications,
+                candidateToolSetupID,
+                candidateLayerSetup, machineDef)
+
+            '============================================================
             ' Initialize Preferred AutoTool
             '============================================================
             Dim preferredContext As PreferredAutoToolContext =
@@ -1859,6 +1868,159 @@ ByRef initialLayer As Layer) As Boolean
         Return True
 
     End Function
+    Private Sub ProcessStandardShapeAutoTool(
+    importedPart As Part,
+    profileClassifications As Dictionary(Of GeoProfile, GeoProfileClassification),
+    toolSetupID As Integer,
+    selectedLayerSetup As AppData.layersetup,
+    machineDef As MachineDefinition)
+
+        If machineDef Is Nothing Then Return
+
+        Dim numericalTolerance As Double
+
+        Select Case machineDef.Units
+
+            Case 0  ' Imperial
+                numericalTolerance = 0.0001
+
+            Case 1  ' Metric
+                numericalTolerance = 0.00254
+
+            Case Else
+                Debug.WriteLine(
+                "Standard Exact Match - Unsupported machine units: " &
+                machineDef.Units)
+
+                Return
+
+        End Select
+
+        Debug.WriteLine(
+        $"Standard Exact Match | Units={machineDef.Units} | " &
+        $"NumericalTolerance={numericalTolerance:F8}")
+
+        Dim matchedCount As Integer = 0
+
+        Dim tooledEntityIDs As New HashSet(Of Integer)(
+        importedPart.Features.OfType(Of HoleFeature)().
+            Select(Function(h) h.SourceGeometryID))
+
+        For Each profile As GeoProfile In importedPart.GeoProfiles
+
+            If profile Is Nothing OrElse
+           Not profile.IsClosed Then Continue For
+
+            Dim classification As GeoProfileClassification
+
+            If Not profileClassifications.TryGetValue(
+            profile, classification) Then Continue For
+
+            If classification <> GeoProfileClassification.Inside Then
+                Continue For
+            End If
+
+            If profile.Segments Is Nothing OrElse
+           profile.Segments.Count = 0 Then Continue For
+
+            Dim camLayer As Layer = Nothing
+            Dim validProfile As Boolean = True
+
+            For Each segment As GeoProfileSegment In profile.Segments
+
+                If segment Is Nothing OrElse
+               segment.Entity Is Nothing Then
+
+                    validProfile = False
+                    Exit For
+
+                End If
+
+                If TypeOf segment.Entity Is GeoCircle OrElse
+               tooledEntityIDs.Contains(segment.Entity.ID) Then
+
+                    validProfile = False
+                    Exit For
+
+                End If
+
+                Dim segmentLayer As Layer =
+                TryCast(segment.Entity.Association, Layer)
+
+                If segmentLayer Is Nothing Then
+
+                    validProfile = False
+                    Exit For
+
+                End If
+
+                If camLayer Is Nothing Then camLayer = segmentLayer
+
+                If Not Object.ReferenceEquals(camLayer, segmentLayer) Then
+
+                    validProfile = False
+                    Exit For
+
+                End If
+
+            Next
+
+            If Not validProfile OrElse
+           camLayer Is Nothing Then Continue For
+
+            Dim directive = PartGeometryBuilder.FindDirectiveByCAMLayer(
+            camLayer.Name, selectedLayerSetup)
+
+            If directive Is Nothing Then Continue For
+
+            Dim selectedStation As String =
+            If(directive.Station, String.Empty).Trim()
+
+            If String.IsNullOrWhiteSpace(selectedStation) OrElse
+           String.Equals(
+               selectedStation,
+               "None",
+               StringComparison.OrdinalIgnoreCase) Then Continue For
+
+            Dim match As AutoPunchingEngine.StandardShapeMatchResult =
+            AutoPunchingEngine.FindExactStandardPunch(
+                profile,
+                toolSetupID,
+                numericalTolerance)
+
+            If match Is Nothing Then Continue For
+
+            Dim hole As New HoleFeature With {
+            .ID = importedPart.GetNextFeatureID(),
+            .FeatureType = MachiningFeatureType.Hole,
+            .Description = "Punch Hole",
+            .X = match.X,
+            .Y = match.Y,
+            .Angle = match.Angle,
+            .ToolSetupMemberID = match.ToolSetupMemberID
+        }
+
+            importedPart.Features.Add(hole)
+
+            For Each segment As GeoProfileSegment In profile.Segments
+                tooledEntityIDs.Add(segment.Entity.ID)
+            Next
+
+            matchedCount += 1
+
+            Debug.WriteLine(
+            $"Standard Exact Match | ProfileID={profile.ID} | " &
+            $"MemberID={match.ToolSetupMemberID} | " &
+            $"X={match.X:F6} | Y={match.Y:F6} | " &
+            $"Angle={match.Angle:F6}")
+
+        Next
+
+        Debug.WriteLine(
+        "Standard Exact Match - Successfully Tooled Profiles: " &
+        matchedCount)
+
+    End Sub
 
     Private Sub ProcessHorizontalAutoTool(
         importedPart As Part,
