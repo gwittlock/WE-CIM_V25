@@ -12,83 +12,79 @@ Namespace ToolShapes
         Inherits ToolShape
 
         Public Sub New(
-        diameter As Double,
-        width As Double)
+            diameter As Double,
+            width As Double)
 
             MyBase.New(
-            ToolShapeType.Single_D,
-            CreateSingleDProfile(
-                diameter,
-                width))
+                ToolShapeType.Single_D,
+                CreateSingleDProfile(
+                    diameter,
+                    width))
 
         End Sub
 
         Private Shared Function CreateSingleDProfile(
-        diameter As Double,
-        width As Double) As IPath2D
+            diameter As Double,
+            width As Double) As IPath2D
 
             If diameter <= 0 Then
-                Throw New ArgumentOutOfRangeException(NameOf(diameter))
+                Throw New ArgumentOutOfRangeException(
+                    NameOf(diameter))
             End If
 
             If width <= 0 OrElse width > diameter Then
                 Throw New ArgumentOutOfRangeException(
-                NameOf(width),
-                "Width must be greater than zero and cannot exceed the tool diameter.")
+                    NameOf(width),
+                    "Width must be greater than zero and cannot exceed the tool diameter.")
             End If
 
             Dim radius As Double = diameter / 2.0
 
-            ' Amount removed from the original diameter.
-            Dim removed As Double =
-            diameter - width
+            ' V24 convention:
+            ' At zero degrees the flat is on the bottom.
+            Dim flatY As Double = radius - width
 
-            ' Distance from the tool center to the flat.
-            Dim flatDistance As Double =
-            radius - removed
+            Dim halfChord As Double =
+                Math.Sqrt(
+                    Math.Max(
+                        0.0,
+                        radius * radius -
+                        flatY * flatY))
 
-            If flatDistance < -radius OrElse flatDistance > radius Then
-                Throw New ArgumentException(
-                "Width produces an invalid Single-D profile.",
-                NameOf(width))
+            Dim startAngle As Double =
+                Math.Atan2(flatY, halfChord)
+
+            Dim endAngle As Double =
+                Math.Atan2(flatY, -halfChord)
+
+            If endAngle <= startAngle Then
+                endAngle += 2.0 * Math.PI
             End If
 
-            ' Half the length of the flat.
-            Dim halfChord As Double =
-            Math.Sqrt(
-                Math.Max(
-                    0.0,
-                    radius * radius -
-                    flatDistance * flatDistance))
-
-            ' Angle of the upper flat endpoint.
-            Dim angle As Double =
-            Math.Acos(flatDistance / radius)
-
             Dim startPoint As New PointF(
-            CSng(flatDistance),
-            CSng(halfChord))
+                CSng(halfChord),
+                CSng(flatY))
 
             Dim endPoint As New PointF(
-            CSng(flatDistance),
-            CSng(-halfChord))
+                CSng(-halfChord),
+                CSng(flatY))
 
             Dim path As New Path2D()
 
-            ' Major circular arc.
+            ' Circular portion, counterclockwise.
             path.Add(
-            New ArcSegment2D(
-                New PointF(0.0F, 0.0F),
-                radius,
-                angle,
-                (2.0 * Math.PI) - angle,
-                False))
+                New ArcSegment2D(
+                    New PointF(0.0F, 0.0F),
+                    radius,
+                    startAngle,
+                    endAngle,
+                    False))
 
-            ' Flat side.
+            ' Bottom flat.
             path.Add(
-            New LineSegment2D(
-                endPoint,
-                startPoint))
+                New LineSegment2D(
+                    endPoint,
+                    startPoint))
 
             Return path
 
@@ -97,9 +93,9 @@ Namespace ToolShapes
         Public ReadOnly Property Diameter As Double
             Get
                 Dim arc As ArcSegment2D =
-                CuttingProfile.Segments.
-                OfType(Of ArcSegment2D)().
-                FirstOrDefault()
+                    CuttingProfile.Segments.
+                    OfType(Of ArcSegment2D)().
+                    FirstOrDefault()
 
                 If arc Is Nothing Then Return 0.0
 
@@ -110,9 +106,9 @@ Namespace ToolShapes
         Public ReadOnly Property Width As Double
             Get
                 Dim box As RectangleF =
-                CuttingProfile.BoundingBox
+                    CuttingProfile.BoundingBox
 
-                Return box.Width
+                Return box.Height
             End Get
         End Property
 
@@ -129,7 +125,7 @@ Namespace ToolShapes
         End Property
 
         Public Overrides Function IsCompatibleWithFeature(
-        feature As IGeometricFeature) As Boolean
+            feature As IGeometricFeature) As Boolean
 
             If feature Is Nothing Then Return False
 
@@ -142,14 +138,14 @@ Namespace ToolShapes
         End Function
 
         Public Overrides Function CanCutInternalCorner(
-        radius As Double) As Boolean
+            radius As Double) As Boolean
 
             Return radius >= EffectiveRadius
 
         End Function
 
         Public Overrides Function CanSlot(
-        width As Double) As Boolean
+            width As Double) As Boolean
 
             Return width >= EffectiveDiameter
 
@@ -162,11 +158,11 @@ Namespace ToolShapes
         End Function
 
         Public Overrides Function DecomposePath(
-        inputPath As IPath2D) As IEnumerable(Of IToolMotion)
+            inputPath As IPath2D) As IEnumerable(Of IToolMotion)
 
             Return ToolpathGenerator.OffsetPath(
-            inputPath,
-            GetProfileOffset())
+                inputPath,
+                GetProfileOffset())
 
         End Function
 

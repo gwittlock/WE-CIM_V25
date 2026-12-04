@@ -1,4 +1,5 @@
-﻿Imports System.Drawing
+﻿
+Imports System.Drawing
 Imports System.Linq
 Imports FabV25_WIN8.ToolShapes
 
@@ -36,7 +37,7 @@ Namespace ToolShapes
             Dim radius As Double =
                 diameter / 2.0
 
-            ' Distance from the center to each flat.
+            ' Distance from the center to each horizontal flat.
             Dim flatDistance As Double =
                 width / 2.0
 
@@ -48,56 +49,55 @@ Namespace ToolShapes
                         radius * radius -
                         flatDistance * flatDistance))
 
-            ' Angle of the upper arc endpoint.
             Dim angle As Double =
-                Math.Acos(flatDistance / radius)
+                Math.Asin(flatDistance / radius)
 
             Dim rightTop As New PointF(
-                CSng(flatDistance),
-                CSng(halfChord))
-
-            Dim rightBottom As New PointF(
-                CSng(flatDistance),
-                CSng(-halfChord))
+                CSng(halfChord),
+                CSng(flatDistance))
 
             Dim leftTop As New PointF(
-                CSng(-flatDistance),
-                CSng(halfChord))
+                CSng(-halfChord),
+                CSng(flatDistance))
 
             Dim leftBottom As New PointF(
-                CSng(-flatDistance),
-                CSng(-halfChord))
+                CSng(-halfChord),
+                CSng(-flatDistance))
+
+            Dim rightBottom As New PointF(
+                CSng(halfChord),
+                CSng(-flatDistance))
 
             Dim path As New Path2D()
 
-            ' Right vertical flat.
+            ' Top horizontal flat.
             path.Add(
                 New LineSegment2D(
-                    rightBottom,
-                    rightTop))
+                    rightTop,
+                    leftTop))
 
-            ' Major circular arc across the top.
+            ' Left circular arc.
             path.Add(
                 New ArcSegment2D(
                     New PointF(0.0F, 0.0F),
                     radius,
-                    angle,
                     Math.PI - angle,
+                    Math.PI + angle,
                     False))
 
-            ' Left vertical flat.
+            ' Bottom horizontal flat.
             path.Add(
                 New LineSegment2D(
-                    leftTop,
-                    leftBottom))
+                    leftBottom,
+                    rightBottom))
 
-            ' Major circular arc across the bottom.
+            ' Right circular arc.
             path.Add(
                 New ArcSegment2D(
                     New PointF(0.0F, 0.0F),
                     radius,
-                    Math.PI + angle,
                     (2.0 * Math.PI) - angle,
+                    (2.0 * Math.PI) + angle,
                     False))
 
             Return path
@@ -119,7 +119,7 @@ Namespace ToolShapes
 
         Public ReadOnly Property Width As Double
             Get
-                Return CuttingProfile.BoundingBox.Width
+                Return CuttingProfile.BoundingBox.Height
             End Get
         End Property
 

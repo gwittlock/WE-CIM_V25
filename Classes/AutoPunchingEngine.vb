@@ -269,106 +269,41 @@ Public Class AutoPunchingEngine
                 Return False
         End Select
     End Function
-
-    Private Shared Function IsClosedStandardShapePath(
-    path As ToolShapes.IPath2D,
-    tolerance As Double) As Boolean
-
-        If path Is Nothing Then Return False
-
-        If Not IsFinite(tolerance) OrElse
-        tolerance <= 0.0 Then Return False
-
-        Dim segments = path.Segments.ToList()
-
-        If segments.Count = 0 Then Return False
-
-        Dim toleranceSquared As Double =
-        tolerance * tolerance
-
-        For index As Integer = 0 To segments.Count - 1
-
-            Dim current = segments(index)
-
-            Dim following =
-            segments((index + 1) Mod segments.Count)
-
-            If current Is Nothing OrElse
-            following Is Nothing Then Return False
-
-            Dim dx As Double =
-            CDbl(current.EndPoint.X) -
-            CDbl(following.StartPoint.X)
-
-            Dim dy As Double =
-            CDbl(current.EndPoint.Y) -
-            CDbl(following.StartPoint.Y)
-
-            If Not IsFinite(dx) OrElse
-            Not IsFinite(dy) Then Return False
-
-            If dx * dx + dy * dy > toleranceSquared Then
-                Return False
-            End If
-
-        Next
-
-        Return True
-
-    End Function
     Private Shared Function GetStandardShapeComparisonPath(
     profile As GeoProfile,
     tolerance As Double) As ToolShapes.IPath2D
 
-        If profile Is Nothing Then
-            Debug.WriteLine("STD PATH | Profile is Nothing")
-            Return Nothing
-        End If
-
-        If Not profile.IsClosed Then
-            Debug.WriteLine(
-            $"STD PATH | Profile={profile.ID} | GeoProfile not closed")
-            Return Nothing
-        End If
+        If profile Is Nothing OrElse Not profile.IsClosed Then Return Nothing
 
         Dim path = PartGeometryBuilder.ConvertGeoProfileToPath(
         profile, requireClosed:=True)
 
-        If path Is Nothing Then
-            Debug.WriteLine(
-            $"STD PATH | Profile={profile.ID} | Conversion returned Nothing")
-            Return Nothing
-        End If
+        If path Is Nothing Then Return Nothing
 
-        If Not IsClosedStandardShapePath(path, tolerance) Then
-            Debug.WriteLine(
-            $"STD PATH | Profile={profile.ID} | Converted path not closed within tolerance")
-            Return Nothing
-        End If
+        Dim segments = path.Segments.ToList()
+
+        If segments.Count = 0 Then Return Nothing
+
+        If Not IsSingleContinuousPath(segments, tolerance) Then Return Nothing
 
         Return path
 
     End Function
+
     Private Shared Function HasMatchingSegmentStructure(
     partPath As ToolShapes.IPath2D,
     toolPath As ToolShapes.IPath2D,
     tolerance As Double) As Boolean
 
-        If partPath Is Nothing OrElse
-        toolPath Is Nothing Then Return False
-
-        If Not IsClosedStandardShapePath(partPath, tolerance) OrElse
-        Not IsClosedStandardShapePath(toolPath, tolerance) Then
-
-            Return False
-
-        End If
+        If partPath Is Nothing OrElse toolPath Is Nothing Then Return False
 
         Dim p = partPath.Segments.ToList()
         Dim t = toolPath.Segments.ToList()
 
-        If p.Count = 0 OrElse
-        p.Count <> t.Count Then Return False
+        If p.Count = 0 OrElse p.Count <> t.Count Then Return False
+
+        If Not IsSingleContinuousPath(p, tolerance) Then Return False
+        If Not IsSingleContinuousPath(t, tolerance) Then Return False
 
         Dim pl = p.OfType(Of ToolShapes.LineSegment2D)().Count()
         Dim tl = t.OfType(Of ToolShapes.LineSegment2D)().Count()
@@ -384,69 +319,59 @@ Public Class AutoPunchingEngine
     End Function
     ' Caller is responsible for profile classification and layer directives.
     ' Tolerance is a numerical comparison allowance, not a machining offset.
-    Public Shared Function FindExactStandardPunch(profile As GeoProfile,
-                                                  toolSetupID As Integer,
-                                                  Optional tolerance As Double = 0.000001) As StandardShapeMatchResult
-        Debug.WriteLine($"STD182 | Profile={If(profile Is Nothing, -1, profile.ID)} Setup={toolSetupID} Tolerance={tolerance:G17}")
+    Public Shared Function FindExactStandardPunch(
+    profile As GeoProfile,
+    toolSetupID As Integer,
+    Optional tolerance As Double = 0.000001) As StandardShapeMatchResult
+
         If Not IsFinite(tolerance) OrElse tolerance <= 0 Then Return Nothing
+
         Dim partPath = GetStandardShapeComparisonPath(profile, tolerance)
-        If partPath Is Nothing Then
-            Debug.WriteLine("STD182 | Part path rejected")
-            Return Nothing
-        End If
+
+        If partPath Is Nothing Then Return Nothing
+
         For Each member As ToolSetupMember In AppData.ToolSetupMembers
+
             If member.ToolSetupID <> toolSetupID Then Continue For
-            Dim trace As Boolean = member.ToolID = 182
-            If trace Then Debug.WriteLine($"STD182 | Candidate Member={member.ID} Station={member.StationID} LoadedAngle={member.IndexAngle:G17}")
+
             Dim station = AppData.StationsTable.Rows.FirstOrDefault(
-                Function(s) CInt(s("ID")) = member.StationID)
-            If station Is Nothing Then
-                If trace Then Debug.WriteLine("STD182 | Station missing")
-                Continue For
-            End If
-            Dim tool As Tool = AppData.ToolCrib.FirstOrDefault(Function(t) t.ID = member.ToolID)
-            If Not IsNonRoundStandardTool(tool) Then
-                If trace Then Debug.WriteLine("STD182 | Tool missing or not standard")
-                Continue For
-            End If
+            Function(s) CInt(s("ID")) = member.StationID)
+
+            If station Is Nothing Then Continue For
+
+            Dim tool As Tool = AppData.ToolCrib.FirstOrDefault(
+            Function(t) t.ID = member.ToolID)
+
+            If Not IsNonRoundStandardTool(tool) Then Continue For
+
             Dim shape As ToolShapes.ToolShape = Nothing
-            If Not ToolShapeResolver.TryResolve(member.ID, tool, shape) Then
-                If trace Then Debug.WriteLine("STD182 | Resolver failed")
-                Continue For
-            End If
-            If trace Then
-                Debug.WriteLine($"STD182 | Resolved AutoIndex={IsAutoIndexStation(member)}")
-                TraceStandardPath("PART", partPath)
-                TraceStandardPath("TOOL", shape.CuttingProfile)
-            End If
-            If Not HasMatchingSegmentStructure(partPath, shape.CuttingProfile, tolerance) Then
-                If trace Then Debug.WriteLine("STD182 | Segment structure rejected")
-                Continue For
-            End If
-            Dim result = MatchStandardPaths(partPath, shape.CuttingProfile,
-                                            IsAutoIndexStation(member), member.IndexAngle, tolerance, trace)
-            If trace Then Debug.WriteLine($"STD182 | Geometric match={result IsNot Nothing}")
+
+            If Not ToolShapeResolver.TryResolve(
+            member.ID, tool, shape) Then Continue For
+
+            If Not HasMatchingSegmentStructure(
+            partPath, shape.CuttingProfile, tolerance) Then Continue For
+
+            Dim result = MatchStandardPaths(
+            partPath,
+            shape.CuttingProfile,
+            IsAutoIndexStation(member),
+            member.IndexAngle,
+            tolerance)
+
             If result IsNot Nothing Then
+
                 result.ToolSetupMemberID = member.ID
+
                 Return result
+
             End If
+
         Next
+
         Return Nothing
+
     End Function
-
-    Private Shared Sub TraceStandardPath(label As String, path As ToolShapes.IPath2D)
-        If path Is Nothing Then
-            Debug.WriteLine($"STD182 | {label} path missing")
-            Return
-        End If
-        Debug.WriteLine($"STD182 | {label} Closed={path.IsClosed}")
-        Dim i As Integer = 0
-        For Each seg In path.Segments
-            Debug.WriteLine($"STD182 | {label}[{i}] {seg.SegmentType} Start=({seg.StartPoint.X:G9},{seg.StartPoint.Y:G9}) End=({seg.EndPoint.X:G9},{seg.EndPoint.Y:G9}) Length={seg.Length:G17}")
-            i += 1
-        Next
-    End Sub
-
     Private Shared Function IsFinite(value As Double) As Boolean
         Return Not Double.IsNaN(value) AndAlso Not Double.IsInfinity(value)
     End Function
@@ -480,13 +405,10 @@ Public Class AutoPunchingEngine
     Private Shared Function MatchStandardPaths(partPath As ToolShapes.IPath2D,
                                                toolPath As ToolShapes.IPath2D,
                                                autoIndex As Boolean, loadedAngle As Double,
-                                               tolerance As Double, Optional trace As Boolean = False) As StandardShapeMatchResult
+                                               tolerance As Double) As StandardShapeMatchResult
         Dim p = partPath.Segments.ToList()
         Dim t = toolPath.Segments.ToList()
-        If Not IsSingleContinuousPath(p, tolerance) OrElse Not IsSingleContinuousPath(t, tolerance) Then
-            If trace Then Debug.WriteLine("STD182 | Continuity rejected")
-            Return Nothing
-        End If
+        If Not IsSingleContinuousPath(p, tolerance) OrElse Not IsSingleContinuousPath(t, tolerance) Then Return Nothing
         If Not autoIndex AndAlso Not IsFinite(loadedAngle) Then Return Nothing
         ' Use a nonzero chord to establish the rotation. Full-circle-only
         ' paths are not handled by this non-round matcher.
@@ -525,13 +447,6 @@ Public Class AutoPunchingEngine
                     Dim ts = t(i)
                     Dim ps = p((offset + direction * i + p.Count) Mod p.Count)
                     If Not SegmentsMatch(ts, ps, reverse, c, s, x, y, tolerance) Then
-                        If trace Then
-                            Dim targetStart = If(reverse, ps.EndPoint, ps.StartPoint)
-                            Dim targetEnd = If(reverse, ps.StartPoint, ps.EndPoint)
-                            Dim startError As Double = Math.Sqrt((c * ts.StartPoint.X - s * ts.StartPoint.Y + x - targetStart.X) ^ 2 + (s * ts.StartPoint.X + c * ts.StartPoint.Y + y - targetStart.Y) ^ 2)
-                            Dim endError As Double = Math.Sqrt((c * ts.EndPoint.X - s * ts.EndPoint.Y + x - targetEnd.X) ^ 2 + (s * ts.EndPoint.X + c * ts.EndPoint.Y + y - targetEnd.Y) ^ 2)
-                            Debug.WriteLine($"STD182 | Reject Reverse={reverse} Offset={offset} Segment={i} Angle={angle * 180.0 / Math.PI:G17} StartError={startError:G17} EndError={endError:G17}")
-                        End If
                         matched = False
                         Exit For
                     End If
