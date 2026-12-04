@@ -95,6 +95,8 @@ Public Class AutoPunchingEngine
 
         Dim circleDiameter As Double = circle.Radius * 2.0
 
+        If Not IsFinite(circleDiameter) OrElse circleDiameter <= 0 Then Return 0
+
         Const diameterTolerance As Double = 0.000001
 
         ' Machine-specific allowable hole tolerances.
@@ -110,9 +112,10 @@ Public Class AutoPunchingEngine
         Dim maximumDiameter As Double =
     circleDiameter + plusTolerance
 
-        ' Remember the closest acceptable tolerance match.
-        Dim bestToleranceMemberID As Integer = 0
-        Dim bestToleranceDifference As Double = Double.MaxValue
+        Dim bestOversizeMemberID As Integer = 0
+        Dim bestOversizeDifference As Double = Double.MaxValue
+        Dim bestUndersizeMemberID As Integer = 0
+        Dim bestUndersizeDifference As Double = Double.MaxValue
 
         For Each member As ToolSetupMember In AppData.ToolSetupMembers
 
@@ -125,30 +128,8 @@ Public Class AutoPunchingEngine
 
             If tool Is Nothing Then Continue For
 
-            '        Debug.WriteLine(
-            '"ROUND PUNCH CANDIDATE | MemberID=" & member.ID &
-            '" | ToolID=" & tool.ID &
-            '" | TypeID=" & tool.TypeID &
-            '" | Description=" & tool.Description)
-
-            ' Round punch only
+            ' Round punch only.
             If tool.TypeID <> 15 Then Continue For
-
-            If tool.ID = 144 Then
-
-                'Debug.WriteLine("TOOL 144 ATTRIBUTES:")
-
-                If tool.Attributes Is Nothing Then
-                    Debug.WriteLine("Attributes = Nothing")
-                Else
-                    For Each attribute In tool.Attributes
-                        '        Debug.WriteLine(
-                        '"Key=[" & attribute.Key &
-                        '"] Value=[" & Convert.ToString(attribute.Value) & "]")
-                    Next
-                End If
-
-            End If
 
             If tool.Attributes Is Nothing OrElse
            Not tool.Attributes.ContainsKey("DIAMETER") Then
@@ -165,30 +146,36 @@ Public Class AutoPunchingEngine
                 Continue For
             End Try
 
-            Dim diameterDifference As Double =
-    Math.Abs(circleDiameter - toolDiameter)
+            If Not IsFinite(toolDiameter) OrElse toolDiameter <= 0 Then Continue For
 
-            ' Exact matches always take priority.
-            If diameterDifference <= diameterTolerance Then
-                Return member.ID
-            End If
+            Dim diameterDifference As Double = Math.Abs(circleDiameter - toolDiameter)
 
-            ' Check the machine's allowable hole tolerance.
-            If toolDiameter >= minimumDiameter AndAlso
-   toolDiameter <= maximumDiameter Then
+            ' Priority 1: Exact match.
+            If diameterDifference <= diameterTolerance Then Return member.ID
 
-                If diameterDifference < bestToleranceDifference Then
+            If toolDiameter < minimumDiameter OrElse
+               toolDiameter > maximumDiameter Then Continue For
 
-                    bestToleranceDifference = diameterDifference
-                    bestToleranceMemberID = member.ID
-
+            If toolDiameter > circleDiameter Then
+                ' Priority 2: Closest oversized punch.
+                If diameterDifference < bestOversizeDifference Then
+                    bestOversizeDifference = diameterDifference
+                    bestOversizeMemberID = member.ID
                 End If
-
+            Else
+                ' Priority 3: Closest undersized punch.
+                If diameterDifference < bestUndersizeDifference Then
+                    bestUndersizeDifference = diameterDifference
+                    bestUndersizeMemberID = member.ID
+                End If
             End If
 
         Next
 
-        Return bestToleranceMemberID
+        If bestOversizeMemberID <> 0 Then Return bestOversizeMemberID
+        If bestUndersizeMemberID <> 0 Then Return bestUndersizeMemberID
+
+        Return 0
 
     End Function
 
