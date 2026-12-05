@@ -61,20 +61,20 @@ Namespace ToolShapes
                 endAngle += 2.0 * Math.PI
             End If
 
-            Dim startPoint As New PointF(
-                CSng(halfChord),
-                CSng(flatY))
+            Dim startPoint As New PointD(
+                halfChord,
+                flatY)
 
-            Dim endPoint As New PointF(
-                CSng(-halfChord),
-                CSng(flatY))
+            Dim endPoint As New PointD(
+                -halfChord,
+                flatY)
 
             Dim path As New Path2D()
 
             ' Circular portion, counterclockwise.
             path.Add(
                 New ArcSegment2D(
-                    New PointF(0.0F, 0.0F),
+                    New PointD(0.0, 0.0),
                     radius,
                     startAngle,
                     endAngle,
@@ -105,8 +105,8 @@ Namespace ToolShapes
 
         Public ReadOnly Property Width As Double
             Get
-                Dim box As RectangleF =
-                    CuttingProfile.BoundingBox
+                Dim box As RectangleD =
+                    CuttingProfile.BoundingBoxD
 
                 Return box.Height
             End Get

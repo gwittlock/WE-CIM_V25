@@ -1,7 +1,6 @@
-﻿Imports FabV25_WIN8.DxfGeometryHelpers.ImportedEntity
-' =============================
-' CadEntity base class
-' =============================
+﻿Imports System.Drawing
+Imports FabV25_WIN8.DxfGeometryHelpers.ImportedEntity
+
 Public MustInherit Class CadEntity
     Implements isSelectable
 
@@ -12,11 +11,8 @@ Public MustInherit Class CadEntity
     Public Property IsSelected As Boolean Implements isSelectable.IsSelected
     Public Property IsHovered As Boolean Implements isSelectable.IsHovered
 
-    Public MustOverride Sub Translate(dx As Single, dy As Single)
+    Public MustOverride Sub Translate(dx As Double, dy As Double)
 
-    ' =============================
-    ' Entity type enum
-    ' =============================
     Public Enum EntityType
         Line = 0
         Circle = 1
@@ -30,50 +26,82 @@ Public MustInherit Class CadEntity
     Public Class CadLine
         Inherits CadEntity
 
-        Public Property StartPoint As PointF
-        Public Property EndPoint As PointF
-
-        Public Overrides Sub Translate(dx As Single, dy As Single)
-            StartPoint = New PointF(StartPoint.X + dx, StartPoint.Y + dy)
-            EndPoint = New PointF(EndPoint.X + dx, EndPoint.Y + dy)
-        End Sub
+        Public Property StartPoint As PointD
+        Public Property EndPoint As PointD
 
         Public Sub New()
+
             GeometryType = GeometryTypeEnum.Line
+
         End Sub
+
+        Public Overrides Sub Translate(
+            dx As Double,
+            dy As Double)
+
+            StartPoint = New PointD(
+                StartPoint.X + dx,
+                StartPoint.Y + dy)
+
+            EndPoint = New PointD(
+                EndPoint.X + dx,
+                EndPoint.Y + dy)
+
+        End Sub
+
     End Class
+
 
     Public Class CadCircle
         Inherits CadEntity
 
-        Public Property Center As PointF
-        Public Property Radius As Single
+        Public Property Center As PointD
+        Public Property Radius As Double
 
         Public Sub New()
+
             GeometryType = GeometryTypeEnum.Circle
+
         End Sub
-        Public Overrides Sub Translate(dx As Single, dy As Single)
-            Center = New PointF(Center.X + dx, Center.Y + dy)
+
+        Public Overrides Sub Translate(
+            dx As Double,
+            dy As Double)
+
+            Center = New PointD(
+                Center.X + dx,
+                Center.Y + dy)
+
         End Sub
+
     End Class
+
 
     Public Class CadArc
         Inherits CadEntity
 
-        Public Property Center As PointF
-        Public Property Radius As Single
-        Public Property StartAngle As Single
-        Public Property EndAngle As Single
+        Public Property Center As PointD
+        Public Property Radius As Double
+        Public Property StartAngle As Double
+        Public Property EndAngle As Double
         Public Property IsClockwise As Boolean
 
-
-        Public Overrides Sub Translate(dx As Single, dy As Single)
-            Center = New PointF(Center.X + dx, Center.Y + dy)
-        End Sub
-
         Public Sub New()
+
             GeometryType = GeometryTypeEnum.Arc
+
         End Sub
+
+        Public Overrides Sub Translate(
+            dx As Double,
+            dy As Double)
+
+            Center = New PointD(
+                Center.X + dx,
+                Center.Y + dy)
+
+        End Sub
+
     End Class
 
 End Class

@@ -695,6 +695,22 @@ Namespace ToolShapes
 
         End Function
 
+        Public Function PointsWithinTolerance(
+            firstPoint As PointD,
+            secondPoint As PointD,
+            tolerance As Double) As Boolean
+
+            Dim dx As Double =
+                firstPoint.X - secondPoint.X
+
+            Dim dy As Double =
+                firstPoint.Y - secondPoint.Y
+
+            Return (dx * dx) + (dy * dy) <=
+                   (tolerance * tolerance)
+
+        End Function
+
         Public Function ConvolutionOfOverlap(
     classification As ArcOverlapClassification,
     offsetDirection As Integer,
@@ -1412,7 +1428,7 @@ Namespace ToolShapes
         End Function
         Private Function ArcUParam(
     arc As ArcSegment2D,
-    point As PointF) As Double
+    point As PointD) As Double
 
             If arc Is Nothing OrElse
        arc.Radius <= 0.0 Then
@@ -1444,10 +1460,10 @@ Namespace ToolShapes
 
             ' Calculate the candidate point's polar angle.
             Dim dx As Double =
-        CDbl(point.X) - CDbl(arc.Center.X)
+        CDbl(point.X) - CDbl(arc.CenterD.X)
 
             Dim dy As Double =
-        CDbl(point.Y) - CDbl(arc.Center.Y)
+        CDbl(point.Y) - CDbl(arc.CenterD.Y)
 
             If dx = 0.0 AndAlso dy = 0.0 Then
                 Return Double.NaN
@@ -1469,7 +1485,7 @@ Namespace ToolShapes
             ' Account for numerical precision at the endpoints.
             If PointsWithinTolerance(
         point,
-        arc.StartPoint,
+        arc.StartPointD,
         SmallTolerance) Then
 
                 Return 0.0
@@ -1479,7 +1495,7 @@ Namespace ToolShapes
             If Not isFullCircle AndAlso
        PointsWithinTolerance(
            point,
-           arc.EndPoint,
+           arc.EndPointD,
            SmallTolerance) Then
 
                 Return 1.0
@@ -1500,7 +1516,7 @@ Namespace ToolShapes
             Const tolerance As Double = 0.000001
             Const radius As Double = 5.0
 
-            Dim center As New PointF(10.0F, 20.0F)
+            Dim center As New PointD(10.0, 20.0)
 
             Dim check As Action(Of String, Double, Double) =
         Sub(description, expected, actual)
@@ -1549,9 +1565,9 @@ Namespace ToolShapes
                                 Double) =
         Sub(description, arc, pointDegrees, expected)
 
-            Dim point As PointF =
-                Geometry2D.PointOnCircle(
-                    arc.Center,
+            Dim point As PointD =
+                Geometry2D.PointOnCircleD(
+                    arc.CenterD,
                     arc.Radius,
                     pointDegrees * Math.PI / 180.0)
 
@@ -1585,7 +1601,7 @@ Namespace ToolShapes
             check(
                 description & " - Start",
                 0.0,
-                ArcUParam(arc, arc.StartPoint))
+                ArcUParam(arc, arc.StartPointD))
 
             checkPoint(
                 description & " - Quarter",
@@ -1611,7 +1627,7 @@ Namespace ToolShapes
             check(
                 description & " - End",
                 If(expectedSweep = 360.0, 0.0, 1.0),
-                ArcUParam(arc, arc.EndPoint))
+                ArcUParam(arc, arc.EndPointD))
 
         End Sub
 
@@ -1697,7 +1713,7 @@ Namespace ToolShapes
             check(
         "CCW zero sweep",
         Double.NaN,
-        ArcUParam(zeroSweep, zeroSweep.StartPoint))
+        ArcUParam(zeroSweep, zeroSweep.StartPointD))
 
             Dim zeroSweepCW As ArcSegment2D =
         createArc(90, 90, True)
@@ -1705,7 +1721,7 @@ Namespace ToolShapes
             check(
         "CW zero sweep",
         Double.NaN,
-        ArcUParam(zeroSweepCW, zeroSweepCW.StartPoint))
+        ArcUParam(zeroSweepCW, zeroSweepCW.StartPointD))
 
             Dim zeroRadius As New ArcSegment2D(
         center,
@@ -1739,13 +1755,13 @@ Namespace ToolShapes
         End Sub
         Private Function LineUParam(
     line As LineSegment2D,
-    point As PointF) As Double
+    point As PointD) As Double
 
             Dim dx As Double =
-                CDbl(line.EndPoint.X) - line.StartPoint.X
+                CDbl(line.EndPointD.X) - line.StartPointD.X
 
             Dim dy As Double =
-                CDbl(line.EndPoint.Y) - line.StartPoint.Y
+                CDbl(line.EndPointD.Y) - line.StartPointD.Y
 
             Dim magnitudeSquared As Double =
                 (dx * dx) + (dy * dy)
@@ -1759,10 +1775,10 @@ Namespace ToolShapes
             End If
 
             Dim px As Double =
-                CDbl(point.X) - line.StartPoint.X
+                CDbl(point.X) - line.StartPointD.X
 
             Dim py As Double =
-                CDbl(point.Y) - line.StartPoint.Y
+                CDbl(point.Y) - line.StartPointD.Y
 
             Dim dotProduct As Double =
                 (dx * px) + (dy * py)
@@ -1773,15 +1789,15 @@ Namespace ToolShapes
 
         Private Function LinePointClosest(
     line As LineSegment2D,
-    point As PointF,
-    ByRef closestPoint As PointF,
+    point As PointD,
+    ByRef closestPoint As PointD,
     ByRef uParam As Double) As Double
 
             Dim dx As Double =
-        CDbl(line.EndPoint.X) - line.StartPoint.X
+        CDbl(line.EndPointD.X) - line.StartPointD.X
 
             Dim dy As Double =
-        CDbl(line.EndPoint.Y) - line.StartPoint.Y
+        CDbl(line.EndPointD.Y) - line.StartPointD.Y
 
             Dim magnitudeSquared As Double =
         (dx * dx) + (dy * dy)
@@ -1789,7 +1805,7 @@ Namespace ToolShapes
             If magnitudeSquared <=
        (SmallTolerance * SmallTolerance) Then
 
-                closestPoint = line.StartPoint
+                closestPoint = line.StartPointD
                 uParam = Double.NaN
 
                 Return Double.PositiveInfinity
@@ -1797,10 +1813,10 @@ Namespace ToolShapes
             End If
 
             Dim px As Double =
-        CDbl(point.X) - line.StartPoint.X
+        CDbl(point.X) - line.StartPointD.X
 
             Dim py As Double =
-        CDbl(point.Y) - line.StartPoint.Y
+        CDbl(point.Y) - line.StartPointD.Y
 
             Dim dotProduct As Double =
         (dx * px) + (dy * py)
@@ -1808,14 +1824,14 @@ Namespace ToolShapes
             uParam = dotProduct / magnitudeSquared
 
             Dim closestX As Double =
-        CDbl(line.StartPoint.X) + (dx * uParam)
+        CDbl(line.StartPointD.X) + (dx * uParam)
 
             Dim closestY As Double =
-        CDbl(line.StartPoint.Y) + (dy * uParam)
+        CDbl(line.StartPointD.Y) + (dy * uParam)
 
-            closestPoint = New PointF(
-        CSng(closestX),
-        CSng(closestY))
+            closestPoint = New PointD(
+        closestX,
+        closestY)
 
             Dim distanceX As Double =
         closestX - point.X
@@ -1833,11 +1849,11 @@ Namespace ToolShapes
     arc As ArcSegment2D,
     line As LineSegment2D,
     tolerance As Double,
-    ByRef points As List(Of PointF),
+    ByRef points As List(Of PointD),
     ByRef uArc As List(Of Double),
     ByRef uLine As List(Of Double)) As Boolean
 
-            points = New List(Of PointF)()
+            points = New List(Of PointD)()
             uArc = New List(Of Double)()
             uLine = New List(Of Double)()
 
@@ -1845,13 +1861,13 @@ Namespace ToolShapes
                 Return False
             End If
 
-            Dim closestPoint As PointF
+            Dim closestPoint As PointD
             Dim lineU As Double
 
             Dim distance As Double =
         LinePointClosest(
             line,
-            arc.Center,
+            arc.CenterD,
             closestPoint,
             lineU)
 
@@ -1884,10 +1900,10 @@ Namespace ToolShapes
 
             ' Unit tangent along the line.
             Dim dx As Double =
-        CDbl(line.EndPoint.X) - line.StartPoint.X
+        CDbl(line.EndPointD.X) - line.StartPointD.X
 
             Dim dy As Double =
-        CDbl(line.EndPoint.Y) - line.StartPoint.Y
+        CDbl(line.EndPointD.Y) - line.StartPointD.Y
 
             Dim magnitude As Double =
         Math.Sqrt((dx * dx) + (dy * dy))
@@ -1899,23 +1915,23 @@ Namespace ToolShapes
             Dim unitX As Double = dx / magnitude
             Dim unitY As Double = dy / magnitude
 
-            Dim candidatePoints As New List(Of PointF)
+            Dim candidatePoints As New List(Of PointD)
 
             candidatePoints.Add(
-    New PointF(
-        CSng(closestPoint.X + (unitX * length)),
-        CSng(closestPoint.Y + (unitY * length))))
+    New PointD(
+        closestPoint.X + (unitX * length),
+        closestPoint.Y + (unitY * length)))
 
             candidatePoints.Add(
-    New PointF(
-        CSng(closestPoint.X - (unitX * length)),
-        CSng(closestPoint.Y - (unitY * length))))
+    New PointD(
+        closestPoint.X - (unitX * length),
+        closestPoint.Y - (unitY * length)))
 
 
 
             For index As Integer = 0 To 1
 
-                Dim candidate As PointF =
+                Dim candidate As PointD =
             candidatePoints(index)
 
                 Dim arcParam As Double =
@@ -1937,15 +1953,15 @@ Namespace ToolShapes
 
                 Dim okayArc As Boolean =
             ResultCheck(
-                arc.StartPoint,
-                arc.EndPoint,
+                arc.StartPointD,
+                arc.EndPointD,
                 candidate,
                 arcParam)
 
                 Dim okayLine As Boolean =
             ResultCheck(
-                line.StartPoint,
-                line.EndPoint,
+                line.StartPointD,
+                line.EndPointD,
                 candidate,
                 lineParam)
 
@@ -1953,7 +1969,7 @@ Namespace ToolShapes
 
                     Dim duplicate As Boolean = False
 
-                    For Each existing As PointF In points
+                    For Each existing As PointD In points
 
                         If PointsWithinTolerance(
                     candidate,
@@ -1991,6 +2007,26 @@ Namespace ToolShapes
     ByRef uArc As List(Of Double),
     ByRef uLine As List(Of Double)) As Boolean
 
+            Dim precisePoints As List(Of PointD) = Nothing
+            Dim found As Boolean = TestIntersectArcLineD(
+                arc, line, tolerance, precisePoints, uArc, uLine)
+
+            points = New List(Of PointF)()
+            For Each point As PointD In precisePoints
+                points.Add(point.ToPointF())
+            Next
+
+            Return found
+        End Function
+
+        Friend Function TestIntersectArcLineD(
+    arc As ArcSegment2D,
+    line As LineSegment2D,
+    tolerance As Double,
+    ByRef points As List(Of PointD),
+    ByRef uArc As List(Of Double),
+    ByRef uLine As List(Of Double)) As Boolean
+
             Return IntersectArcLine(
         arc,
         line,
@@ -2010,7 +2046,7 @@ Namespace ToolShapes
     curveRecords As List(Of WmCurveRecord),
     segments As IReadOnlyList(Of IPathSegment)) As Boolean
 
-            Dim points As List(Of PointF)
+            Dim points As List(Of PointD)
             Dim uArc As List(Of Double)
             Dim uLine As List(Of Double)
 
@@ -2070,7 +2106,7 @@ Namespace ToolShapes
     curveRecords As List(Of WmCurveRecord),
     segments As IReadOnlyList(Of IPathSegment)) As Boolean
 
-            Dim points As List(Of PointF)
+            Dim points As List(Of PointD)
             Dim uA As List(Of Double)
             Dim uB As List(Of Double)
 
@@ -2120,9 +2156,9 @@ Namespace ToolShapes
         End Function
 
         Private Function ResultCheck(
-    startPoint As PointF,
-    endPoint As PointF,
-    point As PointF,
+    startPoint As PointD,
+    endPoint As PointD,
+    point As PointD,
     ByRef uParam As Double) As Boolean
 
             ' Legacy VECTOR_SMALL check.
@@ -2172,15 +2208,15 @@ Namespace ToolShapes
         Private Function IntersectLineLine(
     lineA As LineSegment2D,
     lineB As LineSegment2D,
-    ByRef intersection As PointF,
+    ByRef intersection As PointD,
     ByRef uA As Double,
     ByRef uB As Double) As Boolean
 
-            Dim psA As PointF = lineA.StartPoint
-            Dim peA As PointF = lineA.EndPoint
+            Dim psA As PointD = lineA.StartPointD
+            Dim peA As PointD = lineA.EndPointD
 
-            Dim psB As PointF = lineB.StartPoint
-            Dim peB As PointF = lineB.EndPoint
+            Dim psB As PointD = lineB.StartPointD
+            Dim peB As PointD = lineB.EndPointD
 
             ' Equivalent to:
             '
@@ -2244,9 +2280,9 @@ Namespace ToolShapes
             Dim iy As Double =
                 CDbl(psA.Y) + (vecAY * paramA)
 
-            intersection = New PointF(
-                CSng(ix),
-                CSng(iy))
+            intersection = New PointD(
+                ix,
+                iy)
 
             uA = paramA
             uB = paramB
@@ -2257,7 +2293,7 @@ Namespace ToolShapes
 
         Private Function FindOrCreateIntersection(
     intersections As List(Of WmIntersectionRecord),
-    point As PointF,
+    point As PointD,
     tolerance As Double) As WmIntersectionRecord
 
             ' Legacy CWmChainIntsctor::FindCreate()
@@ -2271,7 +2307,7 @@ Namespace ToolShapes
 
                 If PointsWithinTolerance(
                     point,
-                    record.Point,
+                    record.PointD,
                     tolerance) Then
 
                     Return record
@@ -2344,7 +2380,7 @@ Namespace ToolShapes
     curveRecords As List(Of WmCurveRecord),
     segments As IReadOnlyList(Of IPathSegment)) As Boolean
 
-            Dim intersectionPoint As PointF
+            Dim intersectionPoint As PointD
             Dim uA As Double
             Dim uB As Double
 
@@ -2411,11 +2447,11 @@ Namespace ToolShapes
 
             If segmentIndexB = segmentIndexA + 1 Then
 
-                Dim pointA As PointF =
-                    segments(segmentIndexA).EndPoint
+                Dim pointA As PointD =
+                    segments(segmentIndexA).EndPointD
 
-                Dim pointB As PointF =
-                    segments(segmentIndexB).StartPoint
+                Dim pointB As PointD =
+                    segments(segmentIndexB).StartPointD
 
                 ' Normal shared endpoint:
                 ' don't treat it as an intersection.
@@ -2431,11 +2467,11 @@ Namespace ToolShapes
 
             If segmentIndexB = segmentIndexA - 1 Then
 
-                Dim pointA As PointF =
-                    segments(segmentIndexA).StartPoint
+                Dim pointA As PointD =
+                    segments(segmentIndexA).StartPointD
 
-                Dim pointB As PointF =
-                    segments(segmentIndexB).EndPoint
+                Dim pointB As PointD =
+                    segments(segmentIndexB).EndPointD
 
                 Return Not PointsWithinTolerance(
                     pointA,
@@ -2591,11 +2627,11 @@ Namespace ToolShapes
     arcA As ArcSegment2D,
     arcB As ArcSegment2D,
     tolerance As Double,
-    ByRef points As List(Of PointF),
+    ByRef points As List(Of PointD),
     ByRef uA As List(Of Double),
     ByRef uB As List(Of Double)) As Boolean
 
-            points = New List(Of PointF)()
+            points = New List(Of PointD)()
             uA = New List(Of Double)()
             uB = New List(Of Double)()
 
@@ -2611,10 +2647,10 @@ Namespace ToolShapes
             End If
 
             Dim dx As Double =
-        CDbl(arcB.Center.X) - arcA.Center.X
+        CDbl(arcB.CenterD.X) - arcA.CenterD.X
 
             Dim dy As Double =
-        CDbl(arcB.Center.Y) - arcA.Center.Y
+        CDbl(arcB.CenterD.Y) - arcA.CenterD.Y
 
             Dim centerDistance As Double =
         Math.Sqrt(
@@ -2642,9 +2678,9 @@ Namespace ToolShapes
                 Dim ux As Double = dx / centerDistance
                 Dim uy As Double = dy / centerDistance
 
-                Dim tangentPoint As New PointF(
-            CSng(arcA.Center.X + (ux * radiusA)),
-            CSng(arcA.Center.Y + (uy * radiusA)))
+                Dim tangentPoint As New PointD(
+            arcA.CenterD.X + (ux * radiusA),
+            arcA.CenterD.Y + (uy * radiusA))
 
                 Dim paramA As Double =
             ArcUParam(
@@ -2664,8 +2700,8 @@ Namespace ToolShapes
                 End If
 
                 If Not ResultCheck(
-            arcA.StartPoint,
-            arcA.EndPoint,
+            arcA.StartPointD,
+            arcA.EndPointD,
             tangentPoint,
             paramA) Then
 
@@ -2674,8 +2710,8 @@ Namespace ToolShapes
                 End If
 
                 If Not ResultCheck(
-            arcB.StartPoint,
-            arcB.EndPoint,
+            arcB.StartPointD,
+            arcB.EndPointD,
             tangentPoint,
             paramB) Then
 
@@ -2711,21 +2747,21 @@ Namespace ToolShapes
                 Dim ux As Double = dx / centerDistance
                 Dim uy As Double = dy / centerDistance
 
-                Dim tangentPoint As PointF
+                Dim tangentPoint As PointD
 
                 If radiusB < radiusA Then
 
                     tangentPoint =
-                New PointF(
-                    CSng(arcA.Center.X + (ux * radiusA)),
-                    CSng(arcA.Center.Y + (uy * radiusA)))
+                New PointD(
+                    arcA.CenterD.X + (ux * radiusA),
+                    arcA.CenterD.Y + (uy * radiusA))
 
                 Else
 
                     tangentPoint =
-                New PointF(
-                    CSng(arcA.Center.X - (ux * radiusA)),
-                    CSng(arcA.Center.Y - (uy * radiusA)))
+                New PointD(
+                    arcA.CenterD.X - (ux * radiusA),
+                    arcA.CenterD.Y - (uy * radiusA))
 
                 End If
 
@@ -2747,8 +2783,8 @@ Namespace ToolShapes
                 End If
 
                 If Not ResultCheck(
-            arcA.StartPoint,
-            arcA.EndPoint,
+            arcA.StartPointD,
+            arcA.EndPointD,
             tangentPoint,
             paramA) Then
 
@@ -2757,8 +2793,8 @@ Namespace ToolShapes
                 End If
 
                 If Not ResultCheck(
-            arcB.StartPoint,
-            arcB.EndPoint,
+            arcB.StartPointD,
+            arcB.EndPointD,
             tangentPoint,
             paramB) Then
 
@@ -2796,11 +2832,11 @@ Namespace ToolShapes
         Math.Sqrt(hSquared)
 
             Dim baseX As Double =
-        CDbl(arcA.Center.X) +
+        CDbl(arcA.CenterD.X) +
         (a * dx / centerDistance)
 
             Dim baseY As Double =
-        CDbl(arcA.Center.Y) +
+        CDbl(arcA.CenterD.Y) +
         (a * dy / centerDistance)
 
             Dim offsetX As Double =
@@ -2809,19 +2845,19 @@ Namespace ToolShapes
             Dim offsetY As Double =
         dx * h / centerDistance
 
-            Dim candidatePoints As New List(Of PointF)
+            Dim candidatePoints As New List(Of PointD)
 
             candidatePoints.Add(
-        New PointF(
-            CSng(baseX + offsetX),
-            CSng(baseY + offsetY)))
+        New PointD(
+            baseX + offsetX,
+            baseY + offsetY))
 
             candidatePoints.Add(
-        New PointF(
-            CSng(baseX - offsetX),
-            CSng(baseY - offsetY)))
+        New PointD(
+            baseX - offsetX,
+            baseY - offsetY))
 
-            For Each candidate As PointF In candidatePoints
+            For Each candidate As PointD In candidatePoints
 
                 Dim paramA As Double =
             ArcUParam(
@@ -2841,8 +2877,8 @@ Namespace ToolShapes
                 End If
 
                 If Not ResultCheck(
-            arcA.StartPoint,
-            arcA.EndPoint,
+            arcA.StartPointD,
+            arcA.EndPointD,
             candidate,
             paramA) Then
 
@@ -2851,8 +2887,8 @@ Namespace ToolShapes
                 End If
 
                 If Not ResultCheck(
-            arcB.StartPoint,
-            arcB.EndPoint,
+            arcB.StartPointD,
+            arcB.EndPointD,
             candidate,
             paramB) Then
 
@@ -2862,7 +2898,7 @@ Namespace ToolShapes
 
                 Dim duplicate As Boolean = False
 
-                For Each existing As PointF In points
+                For Each existing As PointD In points
 
                     If PointsWithinTolerance(
                 candidate,
@@ -2896,6 +2932,26 @@ Namespace ToolShapes
     arcB As ArcSegment2D,
     tolerance As Double,
     ByRef points As List(Of PointF),
+    ByRef uA As List(Of Double),
+    ByRef uB As List(Of Double)) As Boolean
+
+            Dim precisePoints As List(Of PointD) = Nothing
+            Dim found As Boolean = TestIntersectArcArcD(
+                arcA, arcB, tolerance, precisePoints, uA, uB)
+
+            points = New List(Of PointF)()
+            For Each point As PointD In precisePoints
+                points.Add(point.ToPointF())
+            Next
+
+            Return found
+        End Function
+
+        Friend Function TestIntersectArcArcD(
+    arcA As ArcSegment2D,
+    arcB As ArcSegment2D,
+    tolerance As Double,
+    ByRef points As List(Of PointD),
     ByRef uA As List(Of Double),
     ByRef uB As List(Of Double)) As Boolean
 
@@ -3245,7 +3301,7 @@ Namespace ToolShapes
                     If lineA IsNot Nothing AndAlso
                lineB IsNot Nothing Then
 
-                        Dim intersectionPoint As PointF
+                        Dim intersectionPoint As PointD
                         Dim uA As Double
                         Dim uB As Double
 
@@ -3300,7 +3356,7 @@ Namespace ToolShapes
                         If lineA IsNot Nothing AndAlso
                    arcB IsNot Nothing Then
 
-                            Dim points As List(Of PointF)
+                            Dim points As List(Of PointD)
                             Dim uArc As List(Of Double)
                             Dim uLine As List(Of Double)
 
@@ -3355,7 +3411,7 @@ Namespace ToolShapes
                             ' and the line parameter second.
                             '==================================================
 
-                            Dim points As List(Of PointF)
+                            Dim points As List(Of PointD)
                             Dim uArc As List(Of Double)
                             Dim uLine As List(Of Double)
 
@@ -3407,7 +3463,7 @@ Namespace ToolShapes
                             ' Arc / Arc
                             '==================================================
 
-                            Dim points As List(Of PointF)
+                            Dim points As List(Of PointD)
                             Dim uA As List(Of Double)
                             Dim uB As List(Of Double)
 
@@ -3476,6 +3532,128 @@ Namespace ToolShapes
 
         End Function
 
+        ' Regression: intersections must not depend on distance from the origin.
+        ' At 1,000,000 a Single coordinate has a spacing of 0.0625.
+        ' The test geometry is deliberately smaller than that spacing.
+        Public Sub TestDoublePrecisionIntersections()
+
+            Const tolerance As Double = 0.000001
+            Const radius As Double = 0.02
+            Dim passed As Integer = 0
+            Dim failed As Integer = 0
+
+            Debug.WriteLine("===== DOUBLE PRECISION INTERSECTION TEST =====")
+
+            Dim check As Action(Of String, Boolean) =
+                Sub(description, success)
+                    If success Then
+                        passed += 1
+                    Else
+                        failed += 1
+                    End If
+                    Debug.WriteLine($"{If(success, "PASS", "FAIL")} | {description}")
+                End Sub
+
+            For Each origin As Double In New Double() {0.0, 1000000.0}
+
+                Dim label As String = $"Origin={origin:F0} | "
+                Dim center As New PointD(origin, origin)
+                Dim circle As New ArcSegment2D(center, radius, 0.0, 2.0 * Math.PI, False)
+
+                Dim horizontal As New LineSegment2D(
+                    New PointD(origin - 0.04, origin),
+                    New PointD(origin + 0.04, origin))
+
+                Dim tangent As New LineSegment2D(
+                    New PointD(origin - 0.04, origin + radius),
+                    New PointD(origin + 0.04, origin + radius))
+
+                Dim miss As New LineSegment2D(
+                    New PointD(origin - 0.04, origin + 0.03),
+                    New PointD(origin + 0.04, origin + 0.03))
+
+                Dim points As List(Of PointD) = Nothing
+                Dim uA As List(Of Double) = Nothing
+                Dim uB As List(Of Double) = Nothing
+
+                Dim found As Boolean =
+                    TestIntersectArcLineD(circle, horizontal, tolerance, points, uA, uB)
+
+                check(label & "Circle / line secant returns two points",
+                    found AndAlso points.Count = 2 AndAlso uA.Count = 2 AndAlso uB.Count = 2)
+
+                check(label & "Secant positions and parameters",
+                    found AndAlso points.Count = 2 AndAlso
+                    PointsWithinTolerance(points(0), New PointD(origin + radius, origin), tolerance) AndAlso
+                    PointsWithinTolerance(points(1), New PointD(origin - radius, origin), tolerance) AndAlso
+                    Math.Abs(uA(0)) <= tolerance AndAlso Math.Abs(uA(1) - 0.5) <= tolerance AndAlso
+                    Math.Abs(uB(0) - 0.75) <= tolerance AndAlso Math.Abs(uB(1) - 0.25) <= tolerance)
+
+                found = TestIntersectArcLineD(circle, tangent, tolerance, points, uA, uB)
+                check(label & "Circle / line tangent returns one point",
+                    found AndAlso points.Count = 1 AndAlso
+                    PointsWithinTolerance(points(0), New PointD(origin, origin + radius), tolerance))
+
+                found = TestIntersectArcLineD(circle, miss, tolerance, points, uA, uB)
+                check(label & "Separated circle / line rejected", Not found AndAlso points.Count = 0)
+
+                Dim quarter As New ArcSegment2D(center, radius, 0.0, Math.PI / 2.0, False)
+                found = TestIntersectArcLineD(quarter, horizontal, tolerance, points, uA, uB)
+                check(label & "Partial arc excludes other circle intersection",
+                    found AndAlso points.Count = 1 AndAlso
+                    PointsWithinTolerance(points(0), quarter.StartPointD, tolerance) AndAlso
+                    Math.Abs(uA(0)) <= tolerance)
+
+                Dim other As New ArcSegment2D(
+                    New PointD(origin + radius, origin), radius, 0.0, 2.0 * Math.PI, False)
+                found = TestIntersectArcArcD(circle, other, tolerance, points, uA, uB)
+                Dim halfChord As Double = radius * Math.Sqrt(3.0) / 2.0
+                check(label & "Circle / circle secant returns both positions",
+                    found AndAlso points.Count = 2 AndAlso
+                    PointsWithinTolerance(points(0), New PointD(origin + radius / 2.0, origin + halfChord), tolerance) AndAlso
+                    PointsWithinTolerance(points(1), New PointD(origin + radius / 2.0, origin - halfChord), tolerance))
+
+                Dim touching As New ArcSegment2D(
+                    New PointD(origin + 2.0 * radius, origin), radius, 0.0, 2.0 * Math.PI, False)
+                found = TestIntersectArcArcD(circle, touching, tolerance, points, uA, uB)
+                check(label & "Circle / circle external tangent",
+                    found AndAlso points.Count = 1 AndAlso
+                    PointsWithinTolerance(points(0), New PointD(origin + radius, origin), tolerance))
+
+                Dim separated As New ArcSegment2D(
+                    New PointD(origin + 3.0 * radius, origin), radius, 0.0, 2.0 * Math.PI, False)
+                found = TestIntersectArcArcD(circle, separated, tolerance, points, uA, uB)
+                check(label & "Separated circles rejected", Not found AndAlso points.Count = 0)
+
+                Dim vertical As New LineSegment2D(
+                    New PointD(origin, origin - 0.04), New PointD(origin, origin + 0.04))
+                Dim intersectionPoint As PointD
+                Dim paramA As Double
+                Dim paramB As Double
+                found = IntersectLineLine(horizontal, vertical, intersectionPoint, paramA, paramB)
+                check(label & "Line / line intersection and parameters",
+                    found AndAlso PointsWithinTolerance(intersectionPoint, center, tolerance) AndAlso
+                    Math.Abs(paramA - 0.5) <= tolerance AndAlso Math.Abs(paramB - 0.5) <= tolerance)
+
+                Dim records As List(Of WmIntersectionRecord) = Nothing
+                Dim curvesA As List(Of WmCurveRecord) = Nothing
+                Dim curvesB As List(Of WmCurveRecord) = Nothing
+                found = BuildIntersectionRecords(
+                    New IPathSegment() {circle}, New IPathSegment() {horizontal},
+                    tolerance, records, curvesA, curvesB)
+                check(label & "Intersection records preserve distinct precise points",
+                    found AndAlso records.Count = 2 AndAlso
+                    Not PointsWithinTolerance(records(0).PointD, records(1).PointD, tolerance))
+
+            Next
+
+            Debug.WriteLine("------------------------------------")
+            Debug.WriteLine($"Passed: {passed}")
+            Debug.WriteLine($"Failed: {failed}")
+            Debug.WriteLine("====================================")
+
+        End Sub
+
         Private Sub FinalizeCurveRecords(
     curveRecords As List(Of WmCurveRecord))
 
@@ -3524,7 +3702,13 @@ Namespace ToolShapes
     '==========================================================
     Friend Class WmIntersectionRecord
 
+        Public ReadOnly Property PointD As PointD
+
         Public ReadOnly Property Point As PointF
+            Get
+                Return PointD.ToPointF()
+            End Get
+        End Property
 
         Private ReadOnly _curveRecords As New List(Of WmCurveRecordExtData)
 
@@ -3535,7 +3719,11 @@ Namespace ToolShapes
         End Property
 
         Public Sub New(point As PointF)
-            Me.Point = point
+            Me.New(New PointD(point.X, point.Y))
+        End Sub
+
+        Public Sub New(point As PointD)
+            Me.PointD = point
         End Sub
 
         Public Function ExtData(index As Integer) As WmCurveRecordExtData
@@ -3700,23 +3888,29 @@ Namespace ToolShapes
 
         Public ReadOnly Property Point As PointF
             Get
+                Return PointD.ToPointF()
+            End Get
+        End Property
+
+        Public ReadOnly Property PointD As PointD
+            Get
 
                 If Intersection IsNot Nothing Then
-                    Return Intersection.Point
+                    Return Intersection.PointD
                 End If
 
                 If Owner Is Nothing OrElse
            Owner.Segment Is Nothing Then
 
-                    Return PointF.Empty
+                    Return New PointD(0.0, 0.0)
 
                 End If
 
                 If Math.Abs(UParam) < 0.000001 Then
-                    Return Owner.Segment.StartPoint
+                    Return Owner.Segment.StartPointD
                 End If
 
-                Return Owner.Segment.EndPoint
+                Return Owner.Segment.EndPointD
 
             End Get
         End Property

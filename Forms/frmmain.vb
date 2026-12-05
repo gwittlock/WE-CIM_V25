@@ -2180,6 +2180,33 @@ Public Class frmMain
         Return Distance(p, proj)
     End Function
 
+    Private Function DistancePointToLineWorld(
+    p As PointF,
+    a As PointD,
+    b As PointD) As Double
+
+        Dim dx As Double = b.X - a.X
+        Dim dy As Double = b.Y - a.Y
+
+        If dx = 0 AndAlso dy = 0 Then
+            Return Distance(p, a)
+        End If
+
+        Dim t As Double =
+        ((CDbl(p.X) - a.X) * dx +
+         (CDbl(p.Y) - a.Y) * dy) /
+        (dx * dx + dy * dy)
+
+        t = Math.Max(0.0, Math.Min(1.0, t))
+
+        Dim proj As New PointD(
+        a.X + t * dx,
+        a.Y + t * dy)
+
+        Return Distance(p, proj)
+
+    End Function
+
     '------------------------------------------
     ' Convert Double() array to PointF
     '------------------------------------------
@@ -3086,6 +3113,17 @@ Public Class frmMain
             Next
         Next
     End Sub
+
+    Private Function Distance(
+    p1 As PointF,
+    p2 As PointD) As Double
+
+        Dim dx As Double = CDbl(p1.X) - p2.X
+        Dim dy As Double = CDbl(p1.Y) - p2.Y
+
+        Return Math.Sqrt(dx * dx + dy * dy)
+
+    End Function
 
     Private Function Distance(p1 As DxfPoint, p2 As DxfPoint) As Double
         Dim dx = p2.X - p1.X
@@ -6337,7 +6375,15 @@ Public Class frmMain
     End Sub
 
     Private Sub bbiForm1_ItemClick(sender As Object, e As ItemClickEventArgs) Handles bbiForm1.ItemClick
+        PartGeometryBuilder.TestGeoProfilePathConversion()
+        PartGeometryBuilder.TestContainmentPath()
 
+        ToolShapes.Geometry2D.TestArcProperties()
+        ToolShapes.Geometry2D.TestPointContainment()
+        ToolShapes.Geometry2D.TestProfileContainment()
+        ToolShapes.ConvexHullGeometry.TestArcParameterization()
+        ToolShapes.ConvexHullGeometry.TestDoublePrecisionIntersections()
+        ToolShapes.ToolShapePrecisionTests.TestStage3ToolShapes()
 
     End Sub
 

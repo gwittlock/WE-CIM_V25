@@ -70,17 +70,17 @@ Namespace ToolShapes
             ' Travel clockwise around the plus profile.
             ' -------------------------------------------------
 
-            Dim p1 As New PointF(
-                CSng(-halfWeb),
-                CSng(halfWidth))
+            Dim p1 As New PointD(
+                -halfWeb,
+                halfWidth)
 
-            Dim p2 As New PointF(
-                CSng(halfWeb),
-                CSng(halfWidth))
+            Dim p2 As New PointD(
+                halfWeb,
+                halfWidth)
 
-            Dim p3 As New PointF(
-                CSng(halfWeb),
-                CSng(halfWeb + radius))
+            Dim p3 As New PointD(
+                halfWeb,
+                halfWeb + radius)
 
             path.Add(
                 New LineSegment2D(
@@ -93,9 +93,9 @@ Namespace ToolShapes
                     p3))
 
             ' Top-right inside radius.
-            Dim center1 As New PointF(
-                CSng(halfWeb + radius),
-                CSng(halfWeb + radius))
+            Dim center1 As New PointD(
+                halfWeb + radius,
+                halfWeb + radius)
 
             path.Add(
                 New ArcSegment2D(
@@ -105,41 +105,41 @@ Namespace ToolShapes
                     3.0 * Math.PI / 2.0,
                     False))
 
-            Dim p4 As New PointF(
-                CSng(halfWeb + radius),
-                CSng(halfWeb))
+            Dim p4 As New PointD(
+                halfWeb + radius,
+                halfWeb)
 
-            Dim p5 As New PointF(
-                CSng(halfWidth),
-                CSng(halfWeb))
+            Dim p5 As New PointD(
+                halfWidth,
+                halfWeb)
 
             path.Add(
                 New LineSegment2D(
-                    New PointF(
-                        CSng(halfWeb + radius),
-                        CSng(halfWeb)),
+                    New PointD(
+                        halfWeb + radius,
+                        halfWeb),
                     p5))
 
             path.Add(
                 New LineSegment2D(
                     p5,
-                    New PointF(
-                        CSng(halfWidth),
-                        CSng(-halfWeb))))
+                    New PointD(
+                        halfWidth,
+                        -halfWeb)))
 
             path.Add(
                 New LineSegment2D(
-                    New PointF(
-                        CSng(halfWidth),
-                        CSng(-halfWeb)),
-                    New PointF(
-                        CSng(halfWeb + radius),
-                        CSng(-halfWeb))))
+                    New PointD(
+                        halfWidth,
+                        -halfWeb),
+                    New PointD(
+                        halfWeb + radius,
+                        -halfWeb)))
 
             ' Bottom-right inside radius.
-            Dim center2 As New PointF(
-                CSng(halfWeb + radius),
-                CSng(-halfWeb - radius))
+            Dim center2 As New PointD(
+                halfWeb + radius,
+                -halfWeb - radius)
 
             path.Add(
                 New ArcSegment2D(
@@ -151,35 +151,35 @@ Namespace ToolShapes
 
             path.Add(
                 New LineSegment2D(
-                    New PointF(
-                        CSng(halfWeb),
-                        CSng(-halfWeb - radius)),
-                    New PointF(
-                        CSng(halfWeb),
-                        CSng(-halfWidth))))
+                    New PointD(
+                        halfWeb,
+                        -halfWeb - radius),
+                    New PointD(
+                        halfWeb,
+                        -halfWidth)))
 
             path.Add(
                 New LineSegment2D(
-                    New PointF(
-                        CSng(halfWeb),
-                        CSng(-halfWidth)),
-                    New PointF(
-                        CSng(-halfWeb),
-                        CSng(-halfWidth))))
+                    New PointD(
+                        halfWeb,
+                        -halfWidth),
+                    New PointD(
+                        -halfWeb,
+                        -halfWidth)))
 
             path.Add(
                 New LineSegment2D(
-                    New PointF(
-                        CSng(-halfWeb),
-                        CSng(-halfWidth)),
-                    New PointF(
-                        CSng(-halfWeb),
-                        CSng(-halfWeb - radius))))
+                    New PointD(
+                        -halfWeb,
+                        -halfWidth),
+                    New PointD(
+                        -halfWeb,
+                        -halfWeb - radius)))
 
             ' Bottom-left inside radius.
-            Dim center3 As New PointF(
-                CSng(-halfWeb - radius),
-                CSng(-halfWeb - radius))
+            Dim center3 As New PointD(
+                -halfWeb - radius,
+                -halfWeb - radius)
 
             path.Add(
                 New ArcSegment2D(
@@ -191,35 +191,35 @@ Namespace ToolShapes
 
             path.Add(
                 New LineSegment2D(
-                    New PointF(
-                        CSng(-halfWeb - radius),
-                        CSng(-halfWeb)),
-                    New PointF(
-                        CSng(-halfWidth),
-                        CSng(-halfWeb))))
+                    New PointD(
+                        -halfWeb - radius,
+                        -halfWeb),
+                    New PointD(
+                        -halfWidth,
+                        -halfWeb)))
 
             path.Add(
                 New LineSegment2D(
-                    New PointF(
-                        CSng(-halfWidth),
-                        CSng(-halfWeb)),
-                    New PointF(
-                        CSng(-halfWidth),
-                        CSng(halfWeb))))
+                    New PointD(
+                        -halfWidth,
+                        -halfWeb),
+                    New PointD(
+                        -halfWidth,
+                        halfWeb)))
 
             path.Add(
                 New LineSegment2D(
-                    New PointF(
-                        CSng(-halfWidth),
-                        CSng(halfWeb)),
-                    New PointF(
-                        CSng(-halfWeb - radius),
-                        CSng(halfWeb))))
+                    New PointD(
+                        -halfWidth,
+                        halfWeb),
+                    New PointD(
+                        -halfWeb - radius,
+                        halfWeb)))
 
             ' Top-left inside radius.
-            Dim center4 As New PointF(
-                CSng(-halfWeb - radius),
-                CSng(halfWeb + radius))
+            Dim center4 As New PointD(
+                -halfWeb - radius,
+                halfWeb + radius)
 
             path.Add(
                 New ArcSegment2D(
@@ -231,9 +231,9 @@ Namespace ToolShapes
 
             path.Add(
                 New LineSegment2D(
-                    New PointF(
-                        CSng(-halfWeb),
-                        CSng(halfWeb + radius)),
+                    New PointD(
+                        -halfWeb,
+                        halfWeb + radius),
                     p1))
 
             Return path
@@ -257,13 +257,13 @@ Namespace ToolShapes
 
         Public ReadOnly Property Web As Double
             Get
-                Return CuttingProfile.BoundingBox.Width
+                Return CuttingProfile.BoundingBoxD.Width
             End Get
         End Property
 
         Public ReadOnly Property Width As Double
             Get
-                Return CuttingProfile.BoundingBox.Width
+                Return CuttingProfile.BoundingBoxD.Width
             End Get
         End Property
 

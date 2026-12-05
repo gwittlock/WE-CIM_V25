@@ -71,23 +71,23 @@ Namespace ToolShapes
             Dim halfWidth As Double =
         width / 2.0
 
-            Dim vertices(3) As PointF
+            Dim vertices(3) As PointD
 
-            vertices(0) = New PointF(
-        CSng(-halfLength),
-        CSng(-halfWidth))
+            vertices(0) = New PointD(
+        -halfLength,
+        -halfWidth)
 
-            vertices(1) = New PointF(
-        CSng(halfLength),
-        CSng(-halfWidth))
+            vertices(1) = New PointD(
+        halfLength,
+        -halfWidth)
 
-            vertices(2) = New PointF(
-        CSng(halfTopLength),
-        CSng(halfWidth))
+            vertices(2) = New PointD(
+        halfTopLength,
+        halfWidth)
 
-            vertices(3) = New PointF(
-        CSng(-halfTopLength),
-        CSng(halfWidth))
+            vertices(3) = New PointD(
+        -halfTopLength,
+        halfWidth)
 
             Dim path As New Path2D()
 
@@ -118,9 +118,9 @@ Namespace ToolShapes
 
             End If
 
-            Dim tangentBefore(3) As PointF
-            Dim tangentAfter(3) As PointF
-            Dim arcCenters(3) As PointF
+            Dim tangentBefore(3) As PointD
+            Dim tangentAfter(3) As PointD
+            Dim arcCenters(3) As PointD
 
             For i As Integer = 0 To 3
 
@@ -199,22 +199,14 @@ Namespace ToolShapes
                 End If
 
                 tangentBefore(i) =
-            New PointF(
-                CSng(
-                    vx +
-                    v1x * tangentDistance),
-                CSng(
-                    vy +
-                    v1y * tangentDistance))
+            New PointD(
+                vx + v1x * tangentDistance,
+                vy + v1y * tangentDistance)
 
                 tangentAfter(i) =
-            New PointF(
-                CSng(
-                    vx +
-                    v2x * tangentDistance),
-                CSng(
-                    vy +
-                    v2y * tangentDistance))
+            New PointD(
+                vx + v2x * tangentDistance,
+                vy + v2y * tangentDistance)
 
                 ' Internal angle bisector.
                 Dim bx As Double =
@@ -236,13 +228,9 @@ Namespace ToolShapes
             Math.Sin(cornerAngle / 2.0)
 
                 arcCenters(i) =
-            New PointF(
-                CSng(
-                    vx +
-                    bx * centerDistance),
-                CSng(
-                    vy +
-                    by * centerDistance))
+            New PointD(
+                vx + bx * centerDistance,
+                vy + by * centerDistance)
 
             Next
 
@@ -262,7 +250,7 @@ Namespace ToolShapes
                 tangentAfter(previousCorner),
                 tangentBefore(i)))
 
-                Dim center As PointF =
+                Dim center As PointD =
             arcCenters(i)
 
                 Dim startAngle As Double =
@@ -305,13 +293,13 @@ Namespace ToolShapes
         End Function
         Public ReadOnly Property Length As Double
             Get
-                Return CuttingProfile.BoundingBox.Width
+                Return CuttingProfile.BoundingBoxD.Width
             End Get
         End Property
 
         Public ReadOnly Property Width As Double
             Get
-                Return CuttingProfile.BoundingBox.Height
+                Return CuttingProfile.BoundingBoxD.Height
             End Get
         End Property
 
@@ -320,7 +308,7 @@ Namespace ToolShapes
                 Dim slopedLine As LineSegment2D =
             CuttingProfile.Segments.
             OfType(Of LineSegment2D)().
-            FirstOrDefault(Function(s) Math.Abs(s.EndPoint.X - s.StartPoint.X) > 0.0 AndAlso Math.Abs(s.EndPoint.Y - s.StartPoint.Y) > 0.0)
+            FirstOrDefault(Function(s) Math.Abs(s.EndPointD.X - s.StartPointD.X) > 0.0 AndAlso Math.Abs(s.EndPointD.Y - s.StartPointD.Y) > 0.0)
 
                 If slopedLine Is Nothing Then
                     Return 0.0
@@ -328,13 +316,13 @@ Namespace ToolShapes
 
                 Dim dx As Double =
             Math.Abs(
-                slopedLine.EndPoint.X -
-                slopedLine.StartPoint.X)
+                slopedLine.EndPointD.X -
+                slopedLine.StartPointD.X)
 
                 Dim dy As Double =
             Math.Abs(
-                slopedLine.EndPoint.Y -
-                slopedLine.StartPoint.Y)
+                slopedLine.EndPointD.Y -
+                slopedLine.StartPointD.Y)
 
                 Return Math.Atan2(dy, dx) *
                180.0 / Math.PI

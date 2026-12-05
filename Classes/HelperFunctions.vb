@@ -68,18 +68,17 @@ Public Class HelperFunctions
 
         Return columns
     End Function
-
     Public Shared Function GetCadBounds(
-    entities As List(Of CadEntity)) As RectangleF
+    entities As List(Of CadEntity)) As RectangleD
 
         If entities Is Nothing OrElse entities.Count = 0 Then
-            Return RectangleF.Empty
+            Return RectangleD.Empty
         End If
 
-        Dim minX As Single = Single.MaxValue
-        Dim minY As Single = Single.MaxValue
-        Dim maxX As Single = Single.MinValue
-        Dim maxY As Single = Single.MinValue
+        Dim minX As Double = Double.MaxValue
+        Dim minY As Double = Double.MaxValue
+        Dim maxX As Double = Double.MinValue
+        Dim maxY As Double = Double.MinValue
 
         For Each e As CadEntity In entities
 
@@ -87,39 +86,47 @@ Public Class HelperFunctions
 
                 Dim l = CType(e, CadLine)
 
-                UpdateBounds(l.StartPoint, minX, minY, maxX, maxY)
-                UpdateBounds(l.EndPoint, minX, minY, maxX, maxY)
+                UpdateBounds(
+                l.StartPoint,
+                minX, minY, maxX, maxY)
+
+                UpdateBounds(
+                l.EndPoint,
+                minX, minY, maxX, maxY)
 
             ElseIf TypeOf e Is CadCircle Then
 
                 Dim c = CType(e, CadCircle)
-                Dim r As Single = Math.Abs(c.Radius)
+
+                Dim r As Double = Math.Abs(c.Radius)
 
                 UpdateBounds(
-                New PointF(c.Center.X - r, c.Center.Y - r),
+                New PointD(c.Center.X - r, c.Center.Y - r),
                 minX, minY, maxX, maxY)
 
                 UpdateBounds(
-                New PointF(c.Center.X + r, c.Center.Y + r),
+                New PointD(c.Center.X + r, c.Center.Y + r),
                 minX, minY, maxX, maxY)
 
             ElseIf TypeOf e Is CadPoint Then
 
                 Dim p = CType(e, CadPoint)
 
-                UpdateBounds(p.Position, minX, minY, maxX, maxY)
+                UpdateBounds(
+                p.Position,
+                minX, minY, maxX, maxY)
 
             ElseIf TypeOf e Is CadArc Then
 
                 Dim a = CType(e, CadArc)
 
-                Dim radius As Double = Math.Abs(CDbl(a.Radius))
+                Dim radius As Double = Math.Abs(a.Radius)
 
                 Dim startAngle As Double =
-                CDbl(a.StartAngle) Mod 360.0
+                a.StartAngle Mod 360.0
 
                 Dim endAngle As Double =
-                CDbl(a.EndAngle) Mod 360.0
+                a.EndAngle Mod 360.0
 
                 If startAngle < 0 Then startAngle += 360.0
                 If endAngle < 0 Then endAngle += 360.0
@@ -132,15 +139,15 @@ Public Class HelperFunctions
                 endAngle * Math.PI / 180.0
 
                 UpdateBounds(
-                New PointF(
-                    CSng(a.Center.X + radius * Math.Cos(startRadians)),
-                    CSng(a.Center.Y + radius * Math.Sin(startRadians))),
+                New PointD(
+                    a.Center.X + radius * Math.Cos(startRadians),
+                    a.Center.Y + radius * Math.Sin(startRadians)),
                 minX, minY, maxX, maxY)
 
                 UpdateBounds(
-                New PointF(
-                    CSng(a.Center.X + radius * Math.Cos(endRadians)),
-                    CSng(a.Center.Y + radius * Math.Sin(endRadians))),
+                New PointD(
+                    a.Center.X + radius * Math.Cos(endRadians),
+                    a.Center.Y + radius * Math.Sin(endRadians)),
                 minX, minY, maxX, maxY)
 
                 ' Include cardinal points only if they
@@ -153,13 +160,19 @@ Public Class HelperFunctions
 
                     If a.IsClockwise Then
 
-                        sweep = (startAngle - endAngle + 360.0) Mod 360.0
-                        distance = (startAngle - cardinal + 360.0) Mod 360.0
+                        sweep =
+                        (startAngle - endAngle + 360.0) Mod 360.0
+
+                        distance =
+                        (startAngle - cardinal + 360.0) Mod 360.0
 
                     Else
 
-                        sweep = (endAngle - startAngle + 360.0) Mod 360.0
-                        distance = (cardinal - startAngle + 360.0) Mod 360.0
+                        sweep =
+                        (endAngle - startAngle + 360.0) Mod 360.0
+
+                        distance =
+                        (cardinal - startAngle + 360.0) Mod 360.0
 
                     End If
 
@@ -169,9 +182,9 @@ Public Class HelperFunctions
                         cardinal * Math.PI / 180.0
 
                         UpdateBounds(
-                        New PointF(
-                            CSng(a.Center.X + radius * Math.Cos(radians)),
-                            CSng(a.Center.Y + radius * Math.Sin(radians))),
+                        New PointD(
+                            a.Center.X + radius * Math.Cos(radians),
+                            a.Center.Y + radius * Math.Sin(radians)),
                         minX, minY, maxX, maxY)
 
                     End If
@@ -182,11 +195,15 @@ Public Class HelperFunctions
 
         Next
 
-        If minX = Single.MaxValue Then
-            Return RectangleF.Empty
+        If minX = Double.MaxValue Then
+            Return RectangleD.Empty
         End If
 
-        Return RectangleF.FromLTRB(minX, minY, maxX, maxY)
+        Return RectangleD.FromLTRB(
+        minX,
+        minY,
+        maxX,
+        maxY)
 
     End Function
 
@@ -395,14 +412,12 @@ Public Class HelperFunctions
 
     End Function
 
-
-
-
-
     Private Shared Sub UpdateBounds(
-    p As PointF,
-    ByRef minX As Single, ByRef minY As Single,
-    ByRef maxX As Single, ByRef maxY As Single)
+    p As PointD,
+    ByRef minX As Double,
+    ByRef minY As Double,
+    ByRef maxX As Double,
+    ByRef maxY As Double)
 
         minX = Math.Min(minX, p.X)
         minY = Math.Min(minY, p.Y)
@@ -411,5 +426,19 @@ Public Class HelperFunctions
 
     End Sub
 
+
+    Private Shared Sub UpdateBounds(
+    p As PointF,
+    ByRef minX As Single,
+    ByRef minY As Single,
+    ByRef maxX As Single,
+    ByRef maxY As Single)
+
+        minX = Math.Min(minX, p.X)
+        minY = Math.Min(minY, p.Y)
+        maxX = Math.Max(maxX, p.X)
+        maxY = Math.Max(maxY, p.Y)
+
+    End Sub
 
 End Class

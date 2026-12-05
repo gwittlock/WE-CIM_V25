@@ -31,8 +31,8 @@ Public Module DxfImport
         Dim bounds = HelperFunctions.GetCadBounds(entities)
         If bounds.IsEmpty Then Exit Sub
 
-        Dim dx As Single = 0
-        Dim dy As Single = 0
+        Dim dx As Double = 0
+        Dim dy As Double = 0
 
         Select Case mode
 
@@ -44,13 +44,13 @@ Public Module DxfImport
                 dy = -bounds.Bottom
 
             Case DxfPlacementMode.CenterInSheet
-                dx = CSng(sheetWidth / 2 - (bounds.Left + bounds.Width / 2))
-                dy = CSng(sheetHeight / 2 - (bounds.Bottom + bounds.Height / 2))
+                dx = sheetWidth / 2 - (bounds.Left + bounds.Width / 2)
+                dy = sheetHeight / 2 - (bounds.Bottom + bounds.Height / 2)
 
             Case DxfPlacementMode.AlignLowerLeftToActiveWorkZone
                 If activeWorkZone Is Nothing Then Exit Sub
-                dx = CSng(activeWorkZone.XMin - bounds.Left)
-                dy = CSng(activeWorkZone.YMin - bounds.Bottom)
+                dx = activeWorkZone.XMin - bounds.Left
+                dy = activeWorkZone.YMin - bounds.Bottom
 
         End Select
 
@@ -74,8 +74,8 @@ Public Module DxfImport
             If v1.Bulge = 0 Then
                 ' straight line
                 result.Add(New CadLine With {
-                .StartPoint = New PointF(CSng(v1.Location.X), CSng(v1.Location.Y)),
-                .EndPoint = New PointF(CSng(v2.Location.X), CSng(v2.Location.Y)),
+                .StartPoint = New PointD(v1.Location.X, v1.Location.Y),
+                .EndPoint = New PointD(v2.Location.X, v2.Location.Y),
                 .Color = System.Drawing.Color.Black
             })
             Else
@@ -108,8 +108,8 @@ Public Module DxfImport
             If v1.Bulge = 0 Then
 
                 result.Add(New CadLine With {
-                .StartPoint = New PointF(CSng(v1.X), CSng(v1.Y)),
-                .EndPoint = New PointF(CSng(v2.X), CSng(v2.Y)),
+                .StartPoint = New PointD(v1.X, v1.Y),
+                .EndPoint = New PointD(v2.X, v2.Y),
                 .Color = System.Drawing.Color.Black
             })
 
@@ -193,10 +193,10 @@ Public Module DxfImport
 
 
         Return New CadArc With {
-        .Center = New PointF(CSng(cx), CSng(cy)),
-        .Radius = CSng(radius),
-        .StartAngle = CSng(startAngle),
-        .EndAngle = CSng(endAngle),
+        .Center = New PointD(cx, cy),
+        .Radius = radius,
+        .StartAngle = startAngle,
+        .EndAngle = endAngle,
         .IsClockwise = (sweep < 0.0),
         .Color = System.Drawing.Color.Black
     }
@@ -225,8 +225,8 @@ Public Module DxfImport
                 Case DxfEntityType.Line
                     Dim l = CType(e, DxfLine)
                     entities.Add(New CadLine With {
-                    .StartPoint = New PointF(CSng(l.P1.X), CSng(l.P1.Y)),
-                    .EndPoint = New PointF(CSng(l.P2.X), CSng(l.P2.Y)),
+                    .StartPoint = New PointD(l.P1.X, l.P1.Y),
+                    .EndPoint = New PointD(l.P2.X, l.P2.Y),
                     .LayerName = l.Layer,
                    .Color = GetLayerColor(dxf, l.Layer)
                 })
@@ -234,7 +234,7 @@ Public Module DxfImport
                 Case DxfEntityType.Circle
                     Dim c = CType(e, DxfCircle)
                     entities.Add(New CadCircle With {
-                    .Center = New PointF(CSng(c.Center.X), CSng(c.Center.Y)),
+                    .Center = New PointD(c.Center.X, c.Center.Y),
                     .Radius = c.Radius,
                     .LayerName = c.Layer,
                    .Color = GetLayerColor(dxf, c.Layer)
@@ -243,7 +243,7 @@ Public Module DxfImport
                 Case DxfEntityType.Arc
                     Dim a = CType(e, DxfArc)
                     entities.Add(New CadArc With {
-                    .Center = New PointF(CSng(a.Center.X), CSng(a.Center.Y)),
+                    .Center = New PointD(a.Center.X, a.Center.Y),
                     .Radius = a.Radius,
                     .StartAngle = a.StartAngle,
                     .EndAngle = a.EndAngle,
@@ -258,9 +258,9 @@ Public Module DxfImport
                     Debug.Print("Count:" & p.XData.Count)
 
                     entities.Add(New CadPoint(
-                        New PointF(
-                            CSng(p.Location.X),
-                            CSng(p.Location.Y))) With {
+                        New PointD(
+                            p.Location.X,
+                            p.Location.Y)) With {
                         .LayerName = p.Layer,
                        .Color = GetLayerColor(dxf, p.Layer)
                     })
@@ -286,7 +286,7 @@ Public Module DxfImport
         ' -----------------------------
         ' 2) Normalize geometry to (0,0)
         ' -----------------------------
-        Dim bounds As RectangleF = HelperFunctions.GetCadBounds(entities)
+        Dim bounds As RectangleD = HelperFunctions.GetCadBounds(entities)
 
         If Not bounds.IsEmpty Then
             Dim dx As Double = -bounds.X

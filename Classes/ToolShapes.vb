@@ -61,18 +61,39 @@ Namespace ToolShapes
         ReadOnly Property SegmentType As PathSegmentType
         ReadOnly Property StartPoint As PointF
         ReadOnly Property EndPoint As PointF
+        ReadOnly Property StartPointD As PointD
+        ReadOnly Property EndPointD As PointD
         ReadOnly Property Length As Double
     End Interface
 
     Public Class LineSegment2D
         Implements IPathSegment
 
+        ' Authoritative model coordinates. PointF accessors are temporary
+        ' compatibility projections for callers not yet migrated.
+        Public ReadOnly Property StartPointD As PointD Implements IPathSegment.StartPointD
+        Public ReadOnly Property EndPointD As PointD Implements IPathSegment.EndPointD
+
         Public ReadOnly Property StartPoint As PointF Implements IPathSegment.StartPoint
+            Get
+                Return StartPointD.ToPointF()
+            End Get
+        End Property
+
         Public ReadOnly Property EndPoint As PointF Implements IPathSegment.EndPoint
+            Get
+                Return EndPointD.ToPointF()
+            End Get
+        End Property
 
         Public Sub New(startPt As PointF, endPt As PointF)
-            StartPoint = startPt
-            EndPoint = endPt
+            Me.New(New PointD(startPt.X, startPt.Y),
+                   New PointD(endPt.X, endPt.Y))
+        End Sub
+
+        Public Sub New(startPt As PointD, endPt As PointD)
+            StartPointD = startPt
+            EndPointD = endPt
         End Sub
 
         Public ReadOnly Property SegmentType As PathSegmentType Implements IPathSegment.SegmentType
@@ -84,8 +105,8 @@ Namespace ToolShapes
         Public ReadOnly Property Length As Double Implements IPathSegment.Length
             Get
                 Return Math.Sqrt(
-                    (EndPoint.X - StartPoint.X) ^ 2 +
-                    (EndPoint.Y - StartPoint.Y) ^ 2
+                    (EndPointD.X - StartPointD.X) ^ 2 +
+                    (EndPointD.Y - StartPointD.Y) ^ 2
                 )
             End Get
         End Property
@@ -93,14 +114,34 @@ Namespace ToolShapes
     Public Class ArcSegment2D
         Implements IPathSegment
 
+        Public ReadOnly Property CenterD As PointD
+
         Public ReadOnly Property Center As PointF
+            Get
+                Return CenterD.ToPointF()
+            End Get
+        End Property
         Public ReadOnly Property Radius As Double
         Public ReadOnly Property StartAngle As Double
         Public ReadOnly Property EndAngle As Double
         Public ReadOnly Property IsClockwise As Boolean
 
+        ' Authoritative model coordinates. PointF accessors are temporary
+        ' compatibility projections for callers not yet migrated.
+        Public ReadOnly Property StartPointD As PointD Implements IPathSegment.StartPointD
+        Public ReadOnly Property EndPointD As PointD Implements IPathSegment.EndPointD
+
         Public ReadOnly Property StartPoint As PointF Implements IPathSegment.StartPoint
+            Get
+                Return StartPointD.ToPointF()
+            End Get
+        End Property
+
         Public ReadOnly Property EndPoint As PointF Implements IPathSegment.EndPoint
+            Get
+                Return EndPointD.ToPointF()
+            End Get
+        End Property
 
         Public Sub New(
         center As PointF,
@@ -110,18 +151,29 @@ Namespace ToolShapes
         isClockwise As Boolean
     )
 
-            Me.Center = center
+            Me.New(New PointD(center.X, center.Y),
+                   radius, startAngle, endAngle, isClockwise)
+        End Sub
+
+        Public Sub New(
+            center As PointD,
+            radius As Double,
+            startAngle As Double,
+            endAngle As Double,
+            isClockwise As Boolean)
+
+            Me.CenterD = center
             Me.Radius = radius
             Me.StartAngle = startAngle
             Me.EndAngle = endAngle
             Me.IsClockwise = isClockwise
 
-            StartPoint = Geometry2D.PointOnCircle(
+            StartPointD = Geometry2D.PointOnCircleD(
             center,
             radius,
             startAngle)
 
-            EndPoint = Geometry2D.PointOnCircle(
+            EndPointD = Geometry2D.PointOnCircleD(
             center,
             radius,
             endAngle)
@@ -160,6 +212,7 @@ Namespace ToolShapes
         ReadOnly Property Segments As IEnumerable(Of IPathSegment)
         ReadOnly Property IsClosed As Boolean
         ReadOnly Property BoundingBox As RectangleF
+        ReadOnly Property BoundingBoxD As RectangleD
     End Interface
 
     Public Class Path2D
@@ -198,12 +251,12 @@ Namespace ToolShapes
                 Const tolerance As Double = 0.000001
 
                 ' Start of the current contour.
-                Dim contourStart As PointF =
-            _segments(0).StartPoint
+                Dim contourStart As PointD =
+            _segments(0).StartPointD
 
                 ' End of the previous segment.
-                Dim previousEnd As PointF =
-            _segments(0).EndPoint
+                Dim previousEnd As PointD =
+            _segments(0).EndPointD
 
                 For index As Integer = 1 To _segments.Count - 1
 
@@ -212,11 +265,11 @@ Namespace ToolShapes
 
                     If PointsEqual(
                 previousEnd,
-                current.StartPoint,
+                current.StartPointD,
                 tolerance) Then
 
                         ' Continue the current contour.
-                        previousEnd = current.EndPoint
+                        previousEnd = current.EndPointD
 
                     Else
 
@@ -231,8 +284,8 @@ Namespace ToolShapes
                         End If
 
                         ' Start the new contour.
-                        contourStart = current.StartPoint
-                        previousEnd = current.EndPoint
+                        contourStart = current.StartPointD
+                        previousEnd = current.EndPointD
 
                     End If
 
@@ -254,9 +307,16 @@ Namespace ToolShapes
             End Get
         End Property
 
+        Public ReadOnly Property BoundingBoxD As RectangleD _
+            Implements IPath2D.BoundingBoxD
+            Get
+                Return Geometry2D.ComputeBoundingBoxD(_segments)
+            End Get
+        End Property
+
         Private Shared Function PointsEqual(
-    p1 As PointF,
-    p2 As PointF,
+    p1 As PointD,
+    p2 As PointD,
     tolerance As Double) As Boolean
 
             Dim dx As Double =
@@ -410,7 +470,7 @@ Namespace ToolShapes
             ' A complete circle is represented as one 360-degree arc.
             path.Add(
             New ArcSegment2D(
-                New PointF(0.0F, 0.0F),
+                New PointD(0.0F, 0.0F),
                 radius,
                 0.0,
                 Math.PI * 2.0,
@@ -422,7 +482,7 @@ Namespace ToolShapes
 
         Public ReadOnly Property Diameter As Double
             Get
-                Return CSng(CuttingProfile.BoundingBox.Width)
+                Return CuttingProfile.BoundingBoxD.Width
             End Get
         End Property
 
@@ -531,26 +591,26 @@ Namespace ToolShapes
                 ' Bottom
                 path.Add(
             New LineSegment2D(
-                New PointF(CSng(-half), CSng(-half)),
-                New PointF(CSng(half), CSng(-half))))
+                New PointD(-half, -half),
+                New PointD(half, -half)))
 
                 ' Right
                 path.Add(
             New LineSegment2D(
-                New PointF(CSng(half), CSng(-half)),
-                New PointF(CSng(half), CSng(half))))
+                New PointD(half, -half),
+                New PointD(half, half)))
 
                 ' Top
                 path.Add(
             New LineSegment2D(
-                New PointF(CSng(half), CSng(half)),
-                New PointF(CSng(-half), CSng(half))))
+                New PointD(half, half),
+                New PointD(-half, half)))
 
                 ' Left
                 path.Add(
             New LineSegment2D(
-                New PointF(CSng(-half), CSng(half)),
-                New PointF(CSng(-half), CSng(-half))))
+                New PointD(-half, half),
+                New PointD(-half, -half)))
 
                 Return path
 
@@ -565,13 +625,13 @@ Namespace ToolShapes
             ' Bottom
             path.Add(
         New LineSegment2D(
-            New PointF(CSng(-half + r), CSng(-half)),
-            New PointF(CSng(half - r), CSng(-half))))
+            New PointD(-half + r, -half),
+            New PointD(half - r, -half)))
 
             ' Bottom-right corner
             path.Add(
         New ArcSegment2D(
-            New PointF(CSng(half - r), CSng(-half + r)),
+            New PointD(half - r, -half + r),
             r,
             -Math.PI / 2.0,
             0.0,
@@ -580,13 +640,13 @@ Namespace ToolShapes
             ' Right
             path.Add(
         New LineSegment2D(
-            New PointF(CSng(half), CSng(-half + r)),
-            New PointF(CSng(half), CSng(half - r))))
+            New PointD(half, -half + r),
+            New PointD(half, half - r)))
 
             ' Top-right corner
             path.Add(
         New ArcSegment2D(
-            New PointF(CSng(half - r), CSng(half - r)),
+            New PointD(half - r, half - r),
             r,
             0.0,
             Math.PI / 2.0,
@@ -595,13 +655,13 @@ Namespace ToolShapes
             ' Top
             path.Add(
         New LineSegment2D(
-            New PointF(CSng(half - r), CSng(half)),
-            New PointF(CSng(-half + r), CSng(half))))
+            New PointD(half - r, half),
+            New PointD(-half + r, half)))
 
             ' Top-left corner
             path.Add(
         New ArcSegment2D(
-            New PointF(CSng(-half + r), CSng(half - r)),
+            New PointD(-half + r, half - r),
             r,
             Math.PI / 2.0,
             Math.PI,
@@ -610,13 +670,13 @@ Namespace ToolShapes
             ' Left
             path.Add(
         New LineSegment2D(
-            New PointF(CSng(-half), CSng(half - r)),
-            New PointF(CSng(-half), CSng(-half + r))))
+            New PointD(-half, half - r),
+            New PointD(-half, -half + r)))
 
             ' Bottom-left corner
             path.Add(
         New ArcSegment2D(
-            New PointF(CSng(-half + r), CSng(-half + r)),
+            New PointD(-half + r, -half + r),
             r,
             Math.PI,
             3.0 * Math.PI / 2.0,
@@ -628,7 +688,7 @@ Namespace ToolShapes
 
         Public ReadOnly Property Size As Double
             Get
-                Return CSng(CuttingProfile.BoundingBox.Width)
+                Return CuttingProfile.BoundingBoxD.Width
             End Get
         End Property
 
@@ -747,26 +807,26 @@ Namespace ToolShapes
                 ' Bottom
                 path.Add(
             New LineSegment2D(
-                New PointF(CSng(-halfWidth), CSng(-halfHeight)),
-                New PointF(CSng(halfWidth), CSng(-halfHeight))))
+                New PointD(-halfWidth, -halfHeight),
+                New PointD(halfWidth, -halfHeight)))
 
                 ' Right
                 path.Add(
             New LineSegment2D(
-                New PointF(CSng(halfWidth), CSng(-halfHeight)),
-                New PointF(CSng(halfWidth), CSng(halfHeight))))
+                New PointD(halfWidth, -halfHeight),
+                New PointD(halfWidth, halfHeight)))
 
                 ' Top
                 path.Add(
             New LineSegment2D(
-                New PointF(CSng(halfWidth), CSng(halfHeight)),
-                New PointF(CSng(-halfWidth), CSng(halfHeight))))
+                New PointD(halfWidth, halfHeight),
+                New PointD(-halfWidth, halfHeight)))
 
                 ' Left
                 path.Add(
             New LineSegment2D(
-                New PointF(CSng(-halfWidth), CSng(halfHeight)),
-                New PointF(CSng(-halfWidth), CSng(-halfHeight))))
+                New PointD(-halfWidth, halfHeight),
+                New PointD(-halfWidth, -halfHeight)))
 
                 Return path
 
@@ -781,13 +841,13 @@ Namespace ToolShapes
             ' Bottom
             path.Add(
         New LineSegment2D(
-            New PointF(CSng(-halfWidth + r), CSng(-halfHeight)),
-            New PointF(CSng(halfWidth - r), CSng(-halfHeight))))
+            New PointD(-halfWidth + r, -halfHeight),
+            New PointD(halfWidth - r, -halfHeight)))
 
             ' Bottom-right
             path.Add(
         New ArcSegment2D(
-            New PointF(CSng(halfWidth - r), CSng(-halfHeight + r)),
+            New PointD(halfWidth - r, -halfHeight + r),
             r,
             -Math.PI / 2.0,
             0.0,
@@ -796,13 +856,13 @@ Namespace ToolShapes
             ' Right
             path.Add(
         New LineSegment2D(
-            New PointF(CSng(halfWidth), CSng(-halfHeight + r)),
-            New PointF(CSng(halfWidth), CSng(halfHeight - r))))
+            New PointD(halfWidth, -halfHeight + r),
+            New PointD(halfWidth, halfHeight - r)))
 
             ' Top-right
             path.Add(
         New ArcSegment2D(
-            New PointF(CSng(halfWidth - r), CSng(halfHeight - r)),
+            New PointD(halfWidth - r, halfHeight - r),
             r,
             0.0,
             Math.PI / 2.0,
@@ -811,13 +871,13 @@ Namespace ToolShapes
             ' Top
             path.Add(
         New LineSegment2D(
-            New PointF(CSng(halfWidth - r), CSng(halfHeight)),
-            New PointF(CSng(-halfWidth + r), CSng(halfHeight))))
+            New PointD(halfWidth - r, halfHeight),
+            New PointD(-halfWidth + r, halfHeight)))
 
             ' Top-left
             path.Add(
         New ArcSegment2D(
-            New PointF(CSng(-halfWidth + r), CSng(halfHeight - r)),
+            New PointD(-halfWidth + r, halfHeight - r),
             r,
             Math.PI / 2.0,
             Math.PI,
@@ -826,13 +886,13 @@ Namespace ToolShapes
             ' Left
             path.Add(
         New LineSegment2D(
-            New PointF(CSng(-halfWidth), CSng(halfHeight - r)),
-            New PointF(CSng(-halfWidth), CSng(-halfHeight + r))))
+            New PointD(-halfWidth, halfHeight - r),
+            New PointD(-halfWidth, -halfHeight + r)))
 
             ' Bottom-left
             path.Add(
         New ArcSegment2D(
-            New PointF(CSng(-halfWidth + r), CSng(-halfHeight + r)),
+            New PointD(-halfWidth + r, -halfHeight + r),
             r,
             Math.PI,
             3.0 * Math.PI / 2.0,
@@ -844,13 +904,13 @@ Namespace ToolShapes
 
         Public ReadOnly Property Width As Double
             Get
-                Return CuttingProfile.BoundingBox.Width
+                Return CuttingProfile.BoundingBoxD.Width
             End Get
         End Property
 
         Public ReadOnly Property Height As Double
             Get
-                Return CuttingProfile.BoundingBox.Height
+                Return CuttingProfile.BoundingBoxD.Height
             End Get
         End Property
 
@@ -1208,18 +1268,18 @@ Namespace ToolShapes
             ' Top straight segment.
             path.Add(
             New LineSegment2D(
-                New PointF(
-                    CSng(-halfStraight),
-                    CSng(radius)),
-                New PointF(
-                    CSng(halfStraight),
-                    CSng(radius))))
+                New PointD(
+                    -halfStraight,
+                    radius),
+                New PointD(
+                    halfStraight,
+                    radius)))
 
             ' Right semicircle.
             path.Add(
             New ArcSegment2D(
-                New PointF(
-                    CSng(halfStraight),
+                New PointD(
+                    halfStraight,
                     0.0F),
                 radius,
                 Math.PI / 2.0,
@@ -1229,18 +1289,18 @@ Namespace ToolShapes
             ' Bottom straight segment.
             path.Add(
             New LineSegment2D(
-                New PointF(
-                    CSng(halfStraight),
-                    CSng(-radius)),
-                New PointF(
-                    CSng(-halfStraight),
-                    CSng(-radius))))
+                New PointD(
+                    halfStraight,
+                    -radius),
+                New PointD(
+                    -halfStraight,
+                    -radius)))
 
             ' Left semicircle.
             path.Add(
     New ArcSegment2D(
-        New PointF(
-            CSng(-halfStraight),
+        New PointD(
+            -halfStraight,
             0.0F),
         radius,
         -Math.PI / 2.0,
@@ -1252,13 +1312,13 @@ Namespace ToolShapes
 
         Public ReadOnly Property Width As Double
             Get
-                Return CuttingProfile.BoundingBox.Height
+                Return CuttingProfile.BoundingBoxD.Height
             End Get
         End Property
 
         Public ReadOnly Property Length As Double
             Get
-                Return CuttingProfile.BoundingBox.Width
+                Return CuttingProfile.BoundingBoxD.Width
             End Get
         End Property
         Public Overrides ReadOnly Property EffectiveDiameter As Double
@@ -1373,17 +1433,17 @@ Namespace ToolShapes
             ' ---------------------------------------------------------
             If cornerRadius = 0.0 Then
 
-                Dim top As New PointF(
-            0.0F, CSng(halfWidth))
+                Dim top As New PointD(
+            0.0F, halfWidth)
 
-                Dim right As New PointF(
-            CSng(halfLength), 0.0F)
+                Dim right As New PointD(
+            halfLength, 0.0F)
 
-                Dim bottom As New PointF(
-            0.0F, CSng(-halfWidth))
+                Dim bottom As New PointD(
+            0.0F, -halfWidth)
 
-                Dim left As New PointF(
-            CSng(-halfLength), 0.0F)
+                Dim left As New PointD(
+            -halfLength, 0.0F)
 
                 path.Add(New LineSegment2D(top, right))
                 path.Add(New LineSegment2D(right, bottom))
@@ -1422,28 +1482,28 @@ Namespace ToolShapes
             ' ---------------------------------------------------------
 
             Dim topArc As New ArcSegment2D(
-        New PointF(0.0F, CSng(centerY)),
+        New PointD(0.0F, centerY),
         cornerRadius,
         Math.PI - angle,
         angle,
         True)
 
             Dim rightArc As New ArcSegment2D(
-        New PointF(CSng(centerX), 0.0F),
+        New PointD(centerX, 0.0F),
         cornerRadius,
         angle,
         -angle,
         True)
 
             Dim bottomArc As New ArcSegment2D(
-        New PointF(0.0F, CSng(-centerY)),
+        New PointD(0.0F, -centerY),
         cornerRadius,
         -angle,
         -Math.PI + angle,
         True)
 
             Dim leftArc As New ArcSegment2D(
-        New PointF(CSng(-centerX), 0.0F),
+        New PointD(-centerX, 0.0F),
         cornerRadius,
         -Math.PI + angle,
         -Math.PI - angle,
@@ -1455,26 +1515,26 @@ Namespace ToolShapes
             ' ---------------------------------------------------------
 
             path.Add(New LineSegment2D(
-        leftArc.EndPoint,
-        topArc.StartPoint))
+        leftArc.EndPointD,
+        topArc.StartPointD))
 
             path.Add(topArc)
 
             path.Add(New LineSegment2D(
-        topArc.EndPoint,
-        rightArc.StartPoint))
+        topArc.EndPointD,
+        rightArc.StartPointD))
 
             path.Add(rightArc)
 
             path.Add(New LineSegment2D(
-        rightArc.EndPoint,
-        bottomArc.StartPoint))
+        rightArc.EndPointD,
+        bottomArc.StartPointD))
 
             path.Add(bottomArc)
 
             path.Add(New LineSegment2D(
-        bottomArc.EndPoint,
-        leftArc.StartPoint))
+        bottomArc.EndPointD,
+        leftArc.StartPointD))
 
             path.Add(leftArc)
 
@@ -1483,13 +1543,13 @@ Namespace ToolShapes
         End Function
         Public ReadOnly Property Width As Double
             Get
-                Return CuttingProfile.BoundingBox.Height
+                Return CuttingProfile.BoundingBoxD.Height
             End Get
         End Property
 
         Public ReadOnly Property Length As Double
             Get
-                Return CuttingProfile.BoundingBox.Width
+                Return CuttingProfile.BoundingBoxD.Width
             End Get
         End Property
 
@@ -1552,6 +1612,174 @@ Namespace ToolShapes
 
     End Class
 
+    ' Stage 3: Exercise the production constructors directly.
+    ' This is a test-only tolerance; it does not change AutoTool settings.
+    Public Module ToolShapePrecisionTests
+
+            Public Sub TestStage3ToolShapes()
+
+                Debug.WriteLine("===== STAGE 3 TOOL SHAPE PRECISION TEST =====")
+
+                Dim passed As Integer = 0
+                Dim failed As Integer = 0
+
+                Dim check As Action(Of String, Boolean) =
+                Sub(description, success)
+                    If success Then
+                        passed += 1
+                    Else
+                        failed += 1
+                    End If
+                    Debug.WriteLine($"{If(success, "PASS", "FAIL")} | {description}")
+                End Sub
+
+                ' Deliberately use dimensions that cannot be represented
+                ' accurately as Single values.
+                Dim r As Double = 0.250123456
+                Dim web As Double = 0.250234567
+                Dim overall As Double = 1.500345678
+                Dim corner As New CornerRadiusToolShape(r, web, overall)
+
+                CheckProfile("Corner radius", corner, 16, 4, overall, overall, False, check)
+                CheckNear("Corner radius - radius property", r, corner.Radius, check)
+                CheckNear("Corner radius - overall width property", overall, corner.Width, check)
+                CheckNear("Corner radius - physical web", web,
+                      corner.CuttingProfile.Segments.First().Length, check)
+
+                Dim diameter As Double = 0.750123456
+                Dim singleWidth As Double = 0.437512345
+                Dim singleD As New SingleDToolShape(diameter, singleWidth)
+
+                CheckProfile("Single D", singleD, 2, 1, diameter, singleWidth, False, check)
+                CheckNear("Single D - diameter property", diameter, singleD.Diameter, check)
+                CheckNear("Single D - width property", singleWidth, singleD.Width, check)
+                Dim flat As LineSegment2D = singleD.CuttingProfile.Segments.OfType(Of LineSegment2D)().Single()
+                CheckNear("Single D - bottom flat Y", diameter / 2.0 - singleWidth, flat.StartPointD.Y, check)
+                CheckNear("Single D - horizontal flat", flat.StartPointD.Y, flat.EndPointD.Y, check)
+
+                Dim doubleDiameter As Double = 0.640123456
+                Dim doubleWidth As Double = 0.375234567
+                Dim doubleD As New DoubleDToolShape(doubleDiameter, doubleWidth)
+
+                CheckProfile("Double D", doubleD, 4, 2, doubleDiameter, doubleWidth, False, check)
+                CheckNear("Double D - diameter property", doubleDiameter, doubleD.Diameter, check)
+                CheckNear("Double D - width property", doubleWidth, doubleD.Width, check)
+                Dim flats = doubleD.CuttingProfile.Segments.OfType(Of LineSegment2D)().ToList()
+                CheckNear("Double D - upper flat", doubleWidth / 2.0, flats(0).StartPointD.Y, check)
+                CheckNear("Double D - lower flat", -doubleWidth / 2.0, flats(1).StartPointD.Y, check)
+
+                Dim across As Double = 0.750234567
+                Dim hexShape As New HexagonToolShape(across)
+
+                CheckProfile("Hexagon", hexShape, 6, 0, 2.0 * across / Math.Sqrt(3.0), across, False, check)
+                CheckNear("Hexagon - across flats property", across, hexShape.AcrossFlats, check)
+                CheckNear("Hexagon - side length", across / Math.Sqrt(3.0), hexShape.SideLength, check)
+                For Each side As IPathSegment In hexShape.CuttingProfile.Segments
+                    CheckNear("Hexagon - equal side", across / Math.Sqrt(3.0), side.Length, check)
+                Next
+
+                Dim keyLength As Double = 1.343123456
+                Dim major As Double = 0.250234567
+                Dim minor As Double = 0.093345678
+                Dim keyShape As New KeyholeToolShape(keyLength, major, minor)
+
+                CheckProfile("Keyhole", keyShape, 4, 2, keyLength, major, True, check)
+                CheckNear("Keyhole - length property", keyLength, keyShape.Length, check)
+                CheckNear("Keyhole - major diameter", major, keyShape.MajorDiameter, check)
+                CheckNear("Keyhole - minor diameter", minor, keyShape.MinorDiameter, check)
+                Dim keyArcs = keyShape.CuttingProfile.Segments.OfType(Of ArcSegment2D)().ToList()
+                check("Keyhole - major end is on left", keyArcs(1).CenterD.X < keyArcs(0).CenterD.X)
+                CheckNear("Keyhole - small end semicircle", Math.PI * minor / 2.0, keyArcs(0).Length, check)
+
+                Dim trapLength As Double = 2.000123456
+                Dim trapWidth As Double = 1.000234567
+                Dim trapAngle As Double = 60.0
+                Dim sharp As New TrapezoidToolShape(trapLength, trapWidth, trapAngle, 0.0)
+
+                CheckProfile("Sharp trapezoid", sharp, 4, 0, trapLength, trapWidth, False, check)
+                CheckNear("Sharp trapezoid - length property", trapLength, sharp.Length, check)
+                CheckNear("Sharp trapezoid - width property", trapWidth, sharp.Width, check)
+                CheckNear("Sharp trapezoid - angle property", trapAngle, sharp.Angle, check)
+
+                Dim fillet As Double = 0.050123456
+                Dim rounded As New TrapezoidToolShape(trapLength, trapWidth, trapAngle, fillet)
+
+                ' Existing trapezoid convention: length is the virtual sharp
+                ' base dimension, not the finished rounded bounding-box width.
+                Dim finishedLength As Double = trapLength -
+                2.0 * fillet * (1.0 / Math.Tan(trapAngle * Math.PI / 360.0) - 1.0)
+
+                CheckProfile("Rounded trapezoid", rounded, 8, 4, finishedLength, trapWidth, False, check)
+                CheckNear("Rounded trapezoid - length property", finishedLength, rounded.Length, check)
+                CheckNear("Rounded trapezoid - width property", trapWidth, rounded.Width, check)
+                CheckNear("Rounded trapezoid - angle property", trapAngle, rounded.Angle, check)
+
+                For Each arc As ArcSegment2D In rounded.CuttingProfile.Segments.OfType(Of ArcSegment2D)()
+                    CheckNear("Rounded trapezoid - fillet radius", fillet, arc.Radius, check)
+                    check("Rounded trapezoid - minor arc", arc.Length < Math.PI * fillet)
+                Next
+
+                Debug.WriteLine("------------------------------------")
+                Debug.WriteLine($"Passed: {passed}")
+                Debug.WriteLine($"Failed: {failed}")
+                Debug.WriteLine("====================================")
+
+            End Sub
+
+            Private Sub CheckProfile(
+            description As String,
+            shape As ToolShape,
+            segmentCount As Integer,
+            arcCount As Integer,
+            expectedX As Double,
+            expectedY As Double,
+            clockwise As Boolean,
+            check As Action(Of String, Boolean))
+
+                Dim profile As IPath2D = shape.CuttingProfile
+                Dim segments As List(Of IPathSegment) = profile.Segments.ToList()
+
+                check(description & " - closed", profile.IsClosed)
+                check(description & " - segment count", segments.Count = segmentCount)
+                Dim arcs = segments.OfType(Of ArcSegment2D)().ToList()
+                check(description & " - arc count", arcs.Count = arcCount)
+                CheckNear(description & " - X extent", expectedX, profile.BoundingBoxD.Width, check)
+                CheckNear(description & " - Y extent", expectedY, profile.BoundingBoxD.Height, check)
+
+                For i As Integer = 0 To segments.Count - 1
+                    Dim a As IPathSegment = segments(i)
+                    Dim b As IPathSegment = segments((i + 1) Mod segments.Count)
+                    Dim dx As Double = a.EndPointD.X - b.StartPointD.X
+                    Dim dy As Double = a.EndPointD.Y - b.StartPointD.Y
+
+                    CheckNear($"{description} - junction {i}", 0.0, Math.Sqrt(dx * dx + dy * dy), check)
+                    check($"{description} - segment {i} positive length",
+                      a.Length > 0.0 AndAlso Not Double.IsInfinity(a.Length))
+                Next
+
+                For Each arc As ArcSegment2D In arcs
+                    check(description & " - arc direction", arc.IsClockwise = clockwise)
+                Next
+
+            End Sub
+
+            Private Sub CheckNear(
+            description As String,
+            expected As Double,
+            actual As Double,
+            check As Action(Of String, Boolean))
+
+                Const testTolerance As Double = 0.0000000001
+                check($"{description} | Expected={expected:F12} | Actual={actual:F12}",
+                  Math.Abs(expected - actual) <= testTolerance)
+
+            End Sub
+
+        End Module
+
+
+
+
 #Region "Geometry2D (Stub)"
 
     Public NotInheritable Class Geometry2D
@@ -1565,24 +1793,43 @@ Namespace ToolShapes
             angleRad As Double
         ) As PointF
 
-            Return New PointF(
-                CSng(center.X + radius * Math.Cos(angleRad)),
-                CSng(center.Y + radius * Math.Sin(angleRad))
-            )
+            Return PointOnCircleD(
+                New PointD(center.X, center.Y),
+                radius, angleRad).ToPointF()
+
+        End Function
+
+        Public Shared Function PointOnCircleD(
+            center As PointD,
+            radius As Double,
+            angleRad As Double
+        ) As PointD
+
+            Return New PointD(
+                center.X + radius * Math.Cos(angleRad),
+                center.Y + radius * Math.Sin(angleRad))
+
         End Function
 
         Public Shared Function ComputeBoundingBox(
-    segments As IEnumerable(Of IPathSegment)) As RectangleF
+            segments As IEnumerable(Of IPathSegment)) As RectangleF
+
+            Return ComputeBoundingBoxD(segments).ToRectangleF()
+
+        End Function
+
+        Public Shared Function ComputeBoundingBoxD(
+    segments As IEnumerable(Of IPathSegment)) As RectangleD
 
             If segments Is Nothing Then
-                Return RectangleF.Empty
+                Return RectangleD.Empty
             End If
 
             Dim segmentList As List(Of IPathSegment) =
         segments.ToList()
 
             If segmentList.Count = 0 Then
-                Return RectangleF.Empty
+                Return RectangleD.Empty
             End If
 
             Dim minX As Double = Double.MaxValue
@@ -1596,15 +1843,15 @@ Namespace ToolShapes
                     Continue For
                 End If
 
-                minX = Math.Min(minX, segment.StartPoint.X)
-                minY = Math.Min(minY, segment.StartPoint.Y)
-                maxX = Math.Max(maxX, segment.StartPoint.X)
-                maxY = Math.Max(maxY, segment.StartPoint.Y)
+                minX = Math.Min(minX, segment.StartPointD.X)
+                minY = Math.Min(minY, segment.StartPointD.Y)
+                maxX = Math.Max(maxX, segment.StartPointD.X)
+                maxY = Math.Max(maxY, segment.StartPointD.Y)
 
-                minX = Math.Min(minX, segment.EndPoint.X)
-                minY = Math.Min(minY, segment.EndPoint.Y)
-                maxX = Math.Max(maxX, segment.EndPoint.X)
-                maxY = Math.Max(maxY, segment.EndPoint.Y)
+                minX = Math.Min(minX, segment.EndPointD.X)
+                minY = Math.Min(minY, segment.EndPointD.Y)
+                maxX = Math.Max(maxX, segment.EndPointD.X)
+                maxY = Math.Max(maxY, segment.EndPointD.Y)
 
                 ' Arcs can extend beyond their endpoints.
                 Dim arc As ArcSegment2D =
@@ -1630,9 +1877,9 @@ Namespace ToolShapes
                 arc.EndAngle,
                 arc.IsClockwise) Then
 
-                        Dim p As PointF =
-                    PointOnCircle(
-                        arc.Center,
+                        Dim p As PointD =
+                    PointOnCircleD(
+                        arc.CenterD,
                         arc.Radius,
                         angle)
 
@@ -1648,14 +1895,14 @@ Namespace ToolShapes
             Next
 
             If minX = Double.MaxValue Then
-                Return RectangleF.Empty
+                Return RectangleD.Empty
             End If
 
-            Return New RectangleF(
-        CSng(minX),
-        CSng(minY),
-        CSng(maxX - minX),
-        CSng(maxY - minY))
+            Return New RectangleD(
+        minX,
+        minY,
+        maxX - minX,
+        maxY - minY)
 
         End Function
 
@@ -1685,25 +1932,25 @@ Namespace ToolShapes
                 If TypeOf segment Is LineSegment2D Then
 
                     Dim x1 As Double =
-                segment.StartPoint.X * cosA -
-                segment.StartPoint.Y * sinA + centerX
+                segment.StartPointD.X * cosA -
+                segment.StartPointD.Y * sinA + centerX
 
                     Dim y1 As Double =
-                segment.StartPoint.X * sinA +
-                segment.StartPoint.Y * cosA + centerY
+                segment.StartPointD.X * sinA +
+                segment.StartPointD.Y * cosA + centerY
 
                     Dim x2 As Double =
-                segment.EndPoint.X * cosA -
-                segment.EndPoint.Y * sinA + centerX
+                segment.EndPointD.X * cosA -
+                segment.EndPointD.Y * sinA + centerX
 
                     Dim y2 As Double =
-                segment.EndPoint.X * sinA +
-                segment.EndPoint.Y * cosA + centerY
+                segment.EndPointD.X * sinA +
+                segment.EndPointD.Y * cosA + centerY
 
                     transformedSegments.Add(
                 New LineSegment2D(
-                    New PointF(CSng(x1), CSng(y1)),
-                    New PointF(CSng(x2), CSng(y2))))
+                    New PointD(x1, y1),
+                    New PointD(x2, y2)))
 
                 ElseIf TypeOf segment Is ArcSegment2D Then
 
@@ -1711,16 +1958,16 @@ Namespace ToolShapes
                 DirectCast(segment, ArcSegment2D)
 
                     Dim x As Double =
-                arc.Center.X * cosA -
-                arc.Center.Y * sinA + centerX
+                arc.CenterD.X * cosA -
+                arc.CenterD.Y * sinA + centerX
 
                     Dim y As Double =
-                arc.Center.X * sinA +
-                arc.Center.Y * cosA + centerY
+                arc.CenterD.X * sinA +
+                arc.CenterD.Y * cosA + centerY
 
                     transformedSegments.Add(
                 New ArcSegment2D(
-                    New PointF(CSng(x), CSng(y)),
+                    New PointD(x, y),
                     arc.Radius,
                     arc.StartAngle + angleRadians,
                     arc.EndAngle + angleRadians,
@@ -1902,6 +2149,14 @@ Namespace ToolShapes
             path As IPath2D,
             testPoint As PointF) As Boolean
 
+            Return IsPointInsidePath(path, New PointD(testPoint.X, testPoint.Y))
+
+        End Function
+
+        Public Shared Function IsPointInsidePath(
+            path As IPath2D,
+            testPoint As PointD) As Boolean
+
             If path Is Nothing OrElse
                Not path.IsClosed Then
                 Return False
@@ -1926,8 +2181,8 @@ Namespace ToolShapes
 
                         If RayIntersectsLine(
                             testPoint,
-                            line.StartPoint,
-                            line.EndPoint) Then
+                            line.StartPointD,
+                            line.EndPointD) Then
 
                             intersections += 1
 
@@ -1954,9 +2209,9 @@ Namespace ToolShapes
         End Function
 
         Private Shared Function RayIntersectsLine(
-    testPoint As PointF,
-    p1 As PointF,
-    p2 As PointF) As Boolean
+    testPoint As PointD,
+    p1 As PointD,
+    p2 As PointD) As Boolean
 
             ' Horizontal ray extending to +X.
             If p1.Y = p2.Y Then
@@ -1979,7 +2234,7 @@ Namespace ToolShapes
 
         End Function
         Private Shared Function CountRayArcIntersections(
-    testPoint As PointF,
+    testPoint As PointD,
     arc As ArcSegment2D) As Integer
 
             If arc Is Nothing OrElse arc.Radius <= 0.0 Then
@@ -2043,18 +2298,18 @@ Namespace ToolShapes
                 Dim a2 As Double =
             arc.StartAngle + direction * breaks(i + 1)
 
-                Dim p1 As PointF =
-            PointOnCircle(arc.Center, arc.Radius, a1)
+                Dim p1 As PointD =
+            PointOnCircleD(arc.CenterD, arc.Radius, a1)
 
-                Dim p2 As PointF =
-            PointOnCircle(arc.Center, arc.Radius, a2)
+                Dim p2 As PointD =
+            PointOnCircleD(arc.CenterD, arc.Radius, a2)
 
                 If i = 0 Then
-                    p1 = arc.StartPoint
+                    p1 = arc.StartPointD
                 End If
 
                 If i = breaks.Count - 2 Then
-                    p2 = arc.EndPoint
+                    p2 = arc.EndPointD
                 End If
 
                 ' Apply the same endpoint convention
@@ -2067,7 +2322,7 @@ Namespace ToolShapes
                 End If
 
                 Dim dy As Double =
-            CDbl(testPoint.Y) - CDbl(arc.Center.Y)
+            CDbl(testPoint.Y) - CDbl(arc.CenterD.Y)
 
                 Dim value As Double =
             arc.Radius * arc.Radius - dy * dy
@@ -2081,7 +2336,7 @@ Namespace ToolShapes
             (a1 + a2) / 2.0
 
                 Dim xIntersection As Double =
-            CDbl(arc.Center.X) +
+            CDbl(arc.CenterD.X) +
             If(Math.Cos(middleAngle) >= 0.0, dx, -dx)
 
                 ' Use the stored endpoint when the ray
@@ -2127,8 +2382,8 @@ Namespace ToolShapes
                 Return False
             End If
 
-            Dim testPoint As PointF =
-                firstSegment.StartPoint
+            Dim testPoint As PointD =
+                firstSegment.StartPointD
 
             Return IsPointInsidePath(
                 outerPath,
@@ -2213,8 +2468,8 @@ Namespace ToolShapes
 
             ' With no boundary intersections, determine
             ' which side of the outer boundary we occupy.
-            Dim testPoint As PointF =
-        innerSegments(0).StartPoint
+            Dim testPoint As PointD =
+        innerSegments(0).StartPointD
 
             If IsPointInsidePath(outerPath, testPoint) Then
 
@@ -2902,14 +3157,14 @@ Namespace ToolShapes
 
             Const tolerance As Double = 0.0000001
 
-            Dim ax As Double = a.EndPoint.X - a.StartPoint.X
-            Dim ay As Double = a.EndPoint.Y - a.StartPoint.Y
+            Dim ax As Double = a.EndPointD.X - a.StartPointD.X
+            Dim ay As Double = a.EndPointD.Y - a.StartPointD.Y
 
-            Dim bx As Double = b.EndPoint.X - b.StartPoint.X
-            Dim by As Double = b.EndPoint.Y - b.StartPoint.Y
+            Dim bx As Double = b.EndPointD.X - b.StartPointD.X
+            Dim by As Double = b.EndPointD.Y - b.StartPointD.Y
 
-            Dim cx As Double = b.StartPoint.X - a.StartPoint.X
-            Dim cy As Double = b.StartPoint.Y - a.StartPoint.Y
+            Dim cx As Double = b.StartPointD.X - a.StartPointD.X
+            Dim cy As Double = b.StartPointD.Y - a.StartPointD.Y
 
             Dim denominator As Double = ax * by - ay * bx
 
@@ -2931,19 +3186,19 @@ Namespace ToolShapes
 
                 If Math.Abs(ax) >= Math.Abs(ay) Then
 
-                    aMin = Math.Min(a.StartPoint.X, a.EndPoint.X)
-                    aMax = Math.Max(a.StartPoint.X, a.EndPoint.X)
+                    aMin = Math.Min(a.StartPointD.X, a.EndPointD.X)
+                    aMax = Math.Max(a.StartPointD.X, a.EndPointD.X)
 
-                    bMin = Math.Min(b.StartPoint.X, b.EndPoint.X)
-                    bMax = Math.Max(b.StartPoint.X, b.EndPoint.X)
+                    bMin = Math.Min(b.StartPointD.X, b.EndPointD.X)
+                    bMax = Math.Max(b.StartPointD.X, b.EndPointD.X)
 
                 Else
 
-                    aMin = Math.Min(a.StartPoint.Y, a.EndPoint.Y)
-                    aMax = Math.Max(a.StartPoint.Y, a.EndPoint.Y)
+                    aMin = Math.Min(a.StartPointD.Y, a.EndPointD.Y)
+                    aMax = Math.Max(a.StartPointD.Y, a.EndPointD.Y)
 
-                    bMin = Math.Min(b.StartPoint.Y, b.EndPoint.Y)
-                    bMax = Math.Max(b.StartPoint.Y, b.EndPoint.Y)
+                    bMin = Math.Min(b.StartPointD.Y, b.EndPointD.Y)
+                    bMax = Math.Max(b.StartPointD.Y, b.EndPointD.Y)
 
                 End If
 
@@ -3379,10 +3634,10 @@ Namespace ToolShapes
             End If
 
             Dim dx As Double =
-                CDbl(arcB.Center.X) - CDbl(arcA.Center.X)
+                CDbl(arcB.CenterD.X) - CDbl(arcA.CenterD.X)
 
             Dim dy As Double =
-                CDbl(arcB.Center.Y) - CDbl(arcA.Center.Y)
+                CDbl(arcB.CenterD.Y) - CDbl(arcA.CenterD.Y)
 
             Dim centerDistance As Double =
                 Math.Sqrt((dx * dx) + (dy * dy))
@@ -3445,7 +3700,7 @@ Namespace ToolShapes
             Dim arcB As ArcSegment2D =
                 TryCast(segmentB, ArcSegment2D)
 
-            Dim points As List(Of PointF) = Nothing
+            Dim points As List(Of PointD) = Nothing
             Dim uA As List(Of Double) = Nothing
             Dim uB As List(Of Double) = Nothing
 
@@ -3461,7 +3716,7 @@ Namespace ToolShapes
             If lineA IsNot Nothing AndAlso
                arcB IsNot Nothing Then
 
-                Return ConvexHullGeometry.TestIntersectArcLine(
+                Return ConvexHullGeometry.TestIntersectArcLineD(
                     arcB,
                     lineA,
                     tolerance,
@@ -3475,7 +3730,7 @@ Namespace ToolShapes
             If arcA IsNot Nothing AndAlso
                lineB IsNot Nothing Then
 
-                Return ConvexHullGeometry.TestIntersectArcLine(
+                Return ConvexHullGeometry.TestIntersectArcLineD(
                     arcA,
                     lineB,
                     tolerance,
@@ -3498,7 +3753,7 @@ Namespace ToolShapes
 
                 End If
 
-                Return ConvexHullGeometry.TestIntersectArcArc(
+                Return ConvexHullGeometry.TestIntersectArcArcD(
                     arcA,
                     arcB,
                     tolerance,

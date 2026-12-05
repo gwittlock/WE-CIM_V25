@@ -322,6 +322,7 @@
     <Compile Include="Classes\BoltHoleCircleFeature.vb" />
     <Compile Include="Classes\C3dCoord.vb" />
     <Compile Include="Classes\CadEntity.vb" />
+    <Compile Include="Classes\CadGeometryTypes.vb" />
     <Compile Include="Classes\CadPoint.vb" />
     <Compile Include="Classes\CamEntity.vb" />
     <Compile Include="Classes\CamOperation.vb" />

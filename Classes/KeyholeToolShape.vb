@@ -82,29 +82,29 @@ Namespace ToolShapes
             Dim majorAngle As Double =
         Math.Asin(minorRadius / majorRadius)
 
-            Dim majorTop As New PointF(
-        CSng(majorCenterX + majorHalfChord),
-        CSng(minorRadius))
+            Dim majorTop As New PointD(
+        majorCenterX + majorHalfChord,
+        minorRadius)
 
-            Dim majorBottom As New PointF(
-        CSng(majorCenterX + majorHalfChord),
-        CSng(-minorRadius))
+            Dim majorBottom As New PointD(
+        majorCenterX + majorHalfChord,
+        -minorRadius)
 
-            Dim minorTop As New PointF(
-        CSng(minorCenterX),
-        CSng(minorRadius))
+            Dim minorTop As New PointD(
+        minorCenterX,
+        minorRadius)
 
-            Dim minorBottom As New PointF(
-        CSng(minorCenterX),
-        CSng(-minorRadius))
+            Dim minorBottom As New PointD(
+        minorCenterX,
+        -minorRadius)
 
-            Dim majorCenter As New PointF(
-        CSng(majorCenterX),
-        0.0F)
+            Dim majorCenter As New PointD(
+        majorCenterX,
+        0.0)
 
-            Dim minorCenter As New PointF(
-        CSng(minorCenterX),
-        0.0F)
+            Dim minorCenter As New PointD(
+        minorCenterX,
+        0.0)
 
             Dim path As New Path2D()
 
@@ -146,7 +146,7 @@ Namespace ToolShapes
 
         Public ReadOnly Property Length As Double
             Get
-                Return CuttingProfile.BoundingBox.Width
+                Return CuttingProfile.BoundingBoxD.Width
             End Get
         End Property
 

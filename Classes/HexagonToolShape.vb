@@ -27,7 +27,7 @@ Namespace ToolShapes
 
             Dim path As New Path2D()
 
-            Dim points As New List(Of PointF)
+            Dim points As New List(Of PointD)
 
             For i As Integer = 0 To 5
 
@@ -35,17 +35,17 @@ Namespace ToolShapes
                     i * Math.PI / 3.0
 
                 points.Add(
-                    New PointF(
-                        CSng(radius * Math.Cos(angle)),
-                        CSng(radius * Math.Sin(angle))))
+                    New PointD(
+                        radius * Math.Cos(angle),
+                        radius * Math.Sin(angle)))
             Next
 
             For i As Integer = 0 To 5
 
-                Dim startPoint As PointF =
+                Dim startPoint As PointD =
                     points(i)
 
-                Dim endPoint As PointF =
+                Dim endPoint As PointD =
                     points((i + 1) Mod 6)
 
                 path.Add(
@@ -59,7 +59,7 @@ Namespace ToolShapes
 
         Public ReadOnly Property AcrossFlats As Double
             Get
-                Return CuttingProfile.BoundingBox.Height
+                Return CuttingProfile.BoundingBoxD.Height
             End Get
         End Property
 

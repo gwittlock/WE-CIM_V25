@@ -52,21 +52,21 @@ Namespace ToolShapes
             Dim angle As Double =
                 Math.Asin(flatDistance / radius)
 
-            Dim rightTop As New PointF(
-                CSng(halfChord),
-                CSng(flatDistance))
+            Dim rightTop As New PointD(
+                halfChord,
+                flatDistance)
 
-            Dim leftTop As New PointF(
-                CSng(-halfChord),
-                CSng(flatDistance))
+            Dim leftTop As New PointD(
+                -halfChord,
+                flatDistance)
 
-            Dim leftBottom As New PointF(
-                CSng(-halfChord),
-                CSng(-flatDistance))
+            Dim leftBottom As New PointD(
+                -halfChord,
+                -flatDistance)
 
-            Dim rightBottom As New PointF(
-                CSng(halfChord),
-                CSng(-flatDistance))
+            Dim rightBottom As New PointD(
+                halfChord,
+                -flatDistance)
 
             Dim path As New Path2D()
 
@@ -79,7 +79,7 @@ Namespace ToolShapes
             ' Left circular arc.
             path.Add(
                 New ArcSegment2D(
-                    New PointF(0.0F, 0.0F),
+                    New PointD(0.0, 0.0),
                     radius,
                     Math.PI - angle,
                     Math.PI + angle,
@@ -94,7 +94,7 @@ Namespace ToolShapes
             ' Right circular arc.
             path.Add(
                 New ArcSegment2D(
-                    New PointF(0.0F, 0.0F),
+                    New PointD(0.0, 0.0),
                     radius,
                     (2.0 * Math.PI) - angle,
                     (2.0 * Math.PI) + angle,
@@ -119,7 +119,7 @@ Namespace ToolShapes
 
         Public ReadOnly Property Width As Double
             Get
-                Return CuttingProfile.BoundingBox.Height
+                Return CuttingProfile.BoundingBoxD.Height
             End Get
         End Property
 

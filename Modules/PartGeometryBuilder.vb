@@ -3328,17 +3328,16 @@ Public Module PartGeometryBuilder
                 End If
 
 
-                Dim convertedStart As New PointF(
-                    CSng(startPt.X),
-                    CSng(startPt.Y))
+                Dim convertedStart As New PointD(startPt.X, startPt.Y)
 
-                Dim convertedEnd As New PointF(
-                    CSng(endPt.X),
-                    CSng(endPt.Y))
+                Dim convertedEnd As New PointD(endPt.X, endPt.Y)
 
-                ' Reject precision collapse during coordinate conversion.
-                If convertedStart.X = convertedEnd.X AndAlso
-                    convertedStart.Y = convertedEnd.Y Then
+                ' Transitional guard: existing PointF consumers must still
+                ' be able to distinguish the endpoints.
+                Dim legacyStart As PointF = convertedStart.ToPointF()
+                Dim legacyEnd As PointF = convertedEnd.ToPointF()
+                If legacyStart.X = legacyEnd.X AndAlso
+                    legacyStart.Y = legacyEnd.Y Then
 
                     If startPt.X <> endPt.X OrElse
                         startPt.Y <> endPt.Y Then
@@ -3402,15 +3401,13 @@ Public Module PartGeometryBuilder
 
                 End If
 
-                Dim center As New PointF(
-                        CSng(arc.Center.X),
-                        CSng(arc.Center.Y))
+                Dim center As New PointD(arc.Center.X, arc.Center.Y)
 
                 If Not IsValidCircularPathRange(center, arc.Radius) Then
                     Return Nothing
                 End If
 
-                If Not HasCircularPathPrecision(center, arc.Radius) Then
+                If Not HasCircularPathPrecision(center.ToPointF(), arc.Radius) Then
                     Return Nothing
                 End If
 
@@ -3472,15 +3469,13 @@ Public Module PartGeometryBuilder
                 Dim endAngle As Double =
         If(segment.Reversed, 0.0, Math.PI * 2.0)
 
-                Dim center As New PointF(
-                    CSng(circle.Center.X),
-                    CSng(circle.Center.Y))
+                Dim center As New PointD(circle.Center.X, circle.Center.Y)
 
                 If Not IsValidCircularPathRange(center, circle.Radius) Then
                     Return Nothing
                 End If
 
-                If Not HasCircularPathPrecision(center, circle.Radius) Then
+                If Not HasCircularPathPrecision(center.ToPointF(), circle.Radius) Then
                     Return Nothing
                 End If
 
@@ -3674,8 +3669,8 @@ Public Module PartGeometryBuilder
                         If closingPair Then
 
                             If PointsWithinTolerance(
-            segmentA.EndPoint,
-            segmentB.StartPoint,
+            segmentA.EndPointD,
+            segmentB.StartPointD,
             tolerance) Then
 
                                 Return True
@@ -3685,8 +3680,8 @@ Public Module PartGeometryBuilder
                         Else
 
                             If PointsWithinTolerance(
-            segmentA.StartPoint,
-            segmentB.EndPoint,
+            segmentA.StartPointD,
+            segmentB.EndPointD,
             tolerance) Then
 
                                 Return True
@@ -3697,12 +3692,12 @@ Public Module PartGeometryBuilder
 
                         ' Reject coincident starts or coincident ends.
                         If PointsWithinTolerance(
-                            segmentA.StartPoint,
-                            segmentB.StartPoint,
+                            segmentA.StartPointD,
+                            segmentB.StartPointD,
                             tolerance) OrElse
                            PointsWithinTolerance(
-                            segmentA.EndPoint,
-                            segmentB.EndPoint,
+                            segmentA.EndPointD,
+                            segmentB.EndPointD,
                             tolerance) Then
 
                             Return True
@@ -3845,8 +3840,8 @@ Public Module PartGeometryBuilder
 
             sourceEntities.Add(current, profile.Segments(i).Entity)
 
-            Dim endPoint As PointF = current.EndPoint
-            Dim nextStart As PointF = following.StartPoint
+            Dim endPoint As PointD = current.EndPointD
+            Dim nextStart As PointD = following.StartPointD
 
             Dim dx As Double =
             CDbl(nextStart.X) - CDbl(endPoint.X)
@@ -3856,6 +3851,50 @@ Public Module PartGeometryBuilder
 
             Dim distance As Double =
             Math.Sqrt(dx * dx + dy * dy)
+
+            ' =========================================================
+            ' TEMPORARY CONTAINMENT PRECISION DIAGNOSTICS
+            ' =========================================================
+            If profile.ID = 11 OrElse profile.ID = 21 Then
+
+                Dim nextIndex As Integer =
+        (i + 1) Mod segments.Count
+
+                Dim nativeEnd =
+        GetSegmentEndPoint(profile.Segments(i))
+
+                Dim nativeStart =
+        GetSegmentStartPoint(profile.Segments(nextIndex))
+
+                If nativeEnd IsNot Nothing AndAlso
+       nativeStart IsNot Nothing Then
+
+                    Dim nativeDX As Double =
+            nativeStart.X - nativeEnd.X
+
+                    Dim nativeDY As Double =
+            nativeStart.Y - nativeEnd.Y
+
+                    Dim nativeGap As Double =
+            Math.Sqrt(
+                nativeDX * nativeDX +
+                nativeDY * nativeDY)
+
+                    Debug.WriteLine(
+            "CONTAINMENT GAP" &
+            " | Profile=" & profile.ID &
+            " | Segment=" & i &
+            " -> " & nextIndex &
+            " | From=" & current.GetType().Name &
+            " | To=" & following.GetType().Name &
+            " | NativeGap=" & nativeGap.ToString("F12") &
+            " | AnalyticalGap=" & distance.ToString("F12") &
+            " | Connector=" & (distance > 0.000001).ToString())
+
+                End If
+
+            End If
+
 
             If Double.IsNaN(distance) OrElse
            Double.IsInfinity(distance) Then
@@ -4445,11 +4484,11 @@ Public Module PartGeometryBuilder
             Return False
         End If
 
-        Dim ax As Double = CDbl(lineA.EndPoint.X) - lineA.StartPoint.X
-        Dim ay As Double = CDbl(lineA.EndPoint.Y) - lineA.StartPoint.Y
+        Dim ax As Double = CDbl(lineA.EndPointD.X) - lineA.StartPointD.X
+        Dim ay As Double = CDbl(lineA.EndPointD.Y) - lineA.StartPointD.Y
 
-        Dim bx As Double = CDbl(lineB.EndPoint.X) - lineB.StartPoint.X
-        Dim by As Double = CDbl(lineB.EndPoint.Y) - lineB.StartPoint.Y
+        Dim bx As Double = CDbl(lineB.EndPointD.X) - lineB.StartPointD.X
+        Dim by As Double = CDbl(lineB.EndPointD.Y) - lineB.StartPointD.Y
 
         Dim lengthA As Double = Math.Sqrt(ax * ax + ay * ay)
         Dim lengthB As Double = Math.Sqrt(bx * bx + by * by)
@@ -4466,8 +4505,8 @@ Public Module PartGeometryBuilder
         End If
 
         ' Check whether B lies on the same infinite line as A.
-        Dim cx As Double = CDbl(lineB.StartPoint.X) - lineA.StartPoint.X
-        Dim cy As Double = CDbl(lineB.StartPoint.Y) - lineA.StartPoint.Y
+        Dim cx As Double = CDbl(lineB.StartPointD.X) - lineA.StartPointD.X
+        Dim cy As Double = CDbl(lineB.StartPointD.Y) - lineA.StartPointD.Y
 
         Dim distance As Double =
         Math.Abs(cx * ay - cy * ax) / lengthA
@@ -4482,8 +4521,8 @@ Public Module PartGeometryBuilder
 
         Dim bStart As Double = cx * ux + cy * uy
 
-        Dim dx As Double = CDbl(lineB.EndPoint.X) - lineA.StartPoint.X
-        Dim dy As Double = CDbl(lineB.EndPoint.Y) - lineA.StartPoint.Y
+        Dim dx As Double = CDbl(lineB.EndPointD.X) - lineA.StartPointD.X
+        Dim dy As Double = CDbl(lineB.EndPointD.Y) - lineA.StartPointD.Y
 
         Dim bEnd As Double = dx * ux + dy * uy
 
@@ -4506,19 +4545,19 @@ Public Module PartGeometryBuilder
         End If
 
         Dim ax As Double =
-        CDbl(lineA.EndPoint.X) - lineA.StartPoint.X
+        CDbl(lineA.EndPointD.X) - lineA.StartPointD.X
         Dim ay As Double =
-        CDbl(lineA.EndPoint.Y) - lineA.StartPoint.Y
+        CDbl(lineA.EndPointD.Y) - lineA.StartPointD.Y
 
         Dim bx As Double =
-        CDbl(lineB.EndPoint.X) - lineB.StartPoint.X
+        CDbl(lineB.EndPointD.X) - lineB.StartPointD.X
         Dim by As Double =
-        CDbl(lineB.EndPoint.Y) - lineB.StartPoint.Y
+        CDbl(lineB.EndPointD.Y) - lineB.StartPointD.Y
 
         Dim cx As Double =
-        CDbl(lineB.StartPoint.X) - lineA.StartPoint.X
+        CDbl(lineB.StartPointD.X) - lineA.StartPointD.X
         Dim cy As Double =
-        CDbl(lineB.StartPoint.Y) - lineA.StartPoint.Y
+        CDbl(lineB.StartPointD.Y) - lineA.StartPointD.Y
 
         Dim denominator As Double = ax * by - ay * bx
 
@@ -4570,11 +4609,11 @@ Public Module PartGeometryBuilder
             Return False
         End If
 
-        Dim points As List(Of PointF) = Nothing
+        Dim points As List(Of PointD) = Nothing
         Dim uArc As List(Of Double) = Nothing
         Dim uLine As List(Of Double) = Nothing
 
-        If Not ToolShapes.ConvexHullGeometry.TestIntersectArcLine(
+        If Not ToolShapes.ConvexHullGeometry.TestIntersectArcLineD(
         arc,
         line,
         tolerance,
@@ -4585,26 +4624,26 @@ Public Module PartGeometryBuilder
             Return False
         End If
 
-        For Each intersection As PointF In points
+        For Each intersection As PointD In points
 
             Dim atLineEndpoint As Boolean =
             PointsWithinTolerance(
                 intersection,
-                line.StartPoint,
+                line.StartPointD,
                 tolerance) OrElse
             PointsWithinTolerance(
                 intersection,
-                line.EndPoint,
+                line.EndPointD,
                 tolerance)
 
             Dim atArcEndpoint As Boolean =
             PointsWithinTolerance(
                 intersection,
-                arc.StartPoint,
+                arc.StartPointD,
                 tolerance) OrElse
             PointsWithinTolerance(
                 intersection,
-                arc.EndPoint,
+                arc.EndPointD,
                 tolerance)
 
             ' A shared endpoint is a valid connection.
@@ -4629,11 +4668,11 @@ Public Module PartGeometryBuilder
             Return False
         End If
 
-        Dim points As List(Of PointF) = Nothing
+        Dim points As List(Of PointD) = Nothing
         Dim uA As List(Of Double) = Nothing
         Dim uB As List(Of Double) = Nothing
 
-        If Not ToolShapes.ConvexHullGeometry.TestIntersectArcArc(
+        If Not ToolShapes.ConvexHullGeometry.TestIntersectArcArcD(
         arcA,
         arcB,
         tolerance,
@@ -4644,26 +4683,26 @@ Public Module PartGeometryBuilder
             Return False
         End If
 
-        For Each intersection As PointF In points
+        For Each intersection As PointD In points
 
             Dim atEndpointA As Boolean =
             PointsWithinTolerance(
                 intersection,
-                arcA.StartPoint,
+                arcA.StartPointD,
                 tolerance) OrElse
             PointsWithinTolerance(
                 intersection,
-                arcA.EndPoint,
+                arcA.EndPointD,
                 tolerance)
 
             Dim atEndpointB As Boolean =
             PointsWithinTolerance(
                 intersection,
-                arcB.StartPoint,
+                arcB.StartPointD,
                 tolerance) OrElse
             PointsWithinTolerance(
                 intersection,
-                arcB.EndPoint,
+                arcB.EndPointD,
                 tolerance)
 
             ' Shared endpoints are legitimate connections.
@@ -4688,8 +4727,10 @@ Public Module PartGeometryBuilder
             Return False
         End If
 
-        If Not PointsWithinTolerance(
-        arcA.Center, arcB.Center, tolerance) Then
+        Dim centerDX As Double = arcB.CenterD.X - arcA.CenterD.X
+        Dim centerDY As Double = arcB.CenterD.Y - arcA.CenterD.Y
+
+        If Not (Math.Sqrt(centerDX * centerDX + centerDY * centerDY) <= tolerance) Then
             Return False
         End If
 
@@ -4902,8 +4943,8 @@ Public Module PartGeometryBuilder
             profileLine, startA, endA) Then Continue For
 
             Dim lineA As New LineSegment2D(
-            New PointF(CSng(startA.X), CSng(startA.Y)),
-            New PointF(CSng(endA.X), CSng(endA.Y)))
+            New PointD(startA.X, startA.Y),
+            New PointD(endA.X, endA.Y))
 
             For Each candidate As GeoEntity In geometry
 
@@ -4924,8 +4965,8 @@ Public Module PartGeometryBuilder
                 candidate, startB, endB) Then Continue For
 
                 Dim lineB As New LineSegment2D(
-                New PointF(CSng(startB.X), CSng(startB.Y)),
-                New PointF(CSng(endB.X), CSng(endB.Y)))
+                New PointD(startB.X, startB.Y),
+                New PointD(endB.X, endB.Y))
 
                 If DoLineSegmentsOverlap(
                 lineA, lineB, tolerance) Then
@@ -4965,8 +5006,8 @@ Public Module PartGeometryBuilder
             profileLine, startA, endA) Then Continue For
 
             Dim lineA As New LineSegment2D(
-            New PointF(CSng(startA.X), CSng(startA.Y)),
-            New PointF(CSng(endA.X), CSng(endA.Y)))
+            New PointD(startA.X, startA.Y),
+            New PointD(endA.X, endA.Y))
 
             For Each candidate As GeoEntity In geometry
 
@@ -4985,8 +5026,8 @@ Public Module PartGeometryBuilder
                 candidate, startB, endB) Then Continue For
 
                 Dim lineB As New LineSegment2D(
-                New PointF(CSng(startB.X), CSng(startB.Y)),
-                New PointF(CSng(endB.X), CSng(endB.Y)))
+                New PointD(startB.X, startB.Y),
+                New PointD(endB.X, endB.Y))
 
                 If DoLineSegmentsCross(
                 lineA, lineB, tolerance) Then
@@ -5112,9 +5153,7 @@ Public Module PartGeometryBuilder
         arc.EndAngle * Math.PI / 180.0
 
         Return New ToolShapes.ArcSegment2D(
-        New PointF(
-            CSng(arc.Center.X),
-            CSng(arc.Center.Y)),
+        New PointD(arc.Center.X, arc.Center.Y),
         arc.Radius,
         startRadians,
         endRadians,
@@ -10392,7 +10431,7 @@ Public Module PartGeometryBuilder
 
 
     Private Function IsValidCircularPathRange(
-    center As PointF,
+    center As PointD,
     radius As Double) As Boolean
 
         If Double.IsNaN(radius) OrElse
@@ -11404,6 +11443,71 @@ Public Module PartGeometryBuilder
     path.Segments.Count() = 2 AndAlso
     path.IsClosed)
 
+
+        '----------------------------------------
+        ' Double precision at translated part coordinates.
+        ' This geometry previously created a false gap > 1E-6
+        ' after rounding the arc center to Single.
+        '----------------------------------------
+        Const testCX As Double = 4.541866123
+        Const testCY As Double = 17.665399123
+        Const testR As Double = 0.05
+
+        Dim precisionArc As GeoArc =
+            createArc(testCX, testCY, testR, 270, 90, False)
+
+        Dim precisionLine As GeoLine =
+            createLine(testCX, testCY + testR,
+                       testCX, testCY - testR)
+
+        Dim precisionProfile As New GeoProfile With {.IsClosed = True}
+        precisionProfile.Entities.Add(precisionArc)
+        precisionProfile.Entities.Add(precisionLine)
+        precisionProfile.Segments.Add(New GeoProfileSegment With {
+            .Entity = precisionArc, .Reversed = False})
+        precisionProfile.Segments.Add(New GeoProfileSegment With {
+            .Entity = precisionLine, .Reversed = False})
+
+        Dim precisionPath As ToolShapes.IPath2D =
+            ConvertGeoProfileToPath(precisionProfile)
+
+        check("Translated arc and line remain closed in Double",
+              precisionPath IsNot Nothing AndAlso precisionPath.IsClosed)
+
+        If precisionPath IsNot Nothing AndAlso
+           precisionPath.Segments.Count() = 2 Then
+
+            Dim precisionSegments = precisionPath.Segments.ToList()
+            Dim exactArc As ToolShapes.ArcSegment2D =
+                DirectCast(precisionSegments(0), ToolShapes.ArcSegment2D)
+
+            check("Native arc center retained without PointF rounding",
+                  exactArc.CenterD.X = testCX AndAlso
+                  exactArc.CenterD.Y = testCY)
+
+            Dim gap1X As Double = precisionSegments(0).EndPointD.X -
+                                  precisionSegments(1).StartPointD.X
+            Dim gap1Y As Double = precisionSegments(0).EndPointD.Y -
+                                  precisionSegments(1).StartPointD.Y
+            Dim gap2X As Double = precisionSegments(1).EndPointD.X -
+                                  precisionSegments(0).StartPointD.X
+            Dim gap2Y As Double = precisionSegments(1).EndPointD.Y -
+                                  precisionSegments(0).StartPointD.Y
+
+            check("Translated joins retain native precision",
+                  Math.Sqrt(gap1X * gap1X + gap1Y * gap1Y) <= 0.000000000001 AndAlso
+                  Math.Sqrt(gap2X * gap2X + gap2Y * gap2Y) <= 0.000000000001)
+
+            Dim exactBounds As RectangleD = precisionPath.BoundingBoxD
+            check("Translated analytical bounds retain Double precision",
+                  Math.Abs(exactBounds.Width - testR) <= 0.000000000001 AndAlso
+                  Math.Abs(exactBounds.Height - 2.0 * testR) <= 0.000000000001)
+
+        Else
+            check("Native arc center retained without PointF rounding", False)
+            check("Translated joins retain native precision", False)
+            check("Translated analytical bounds retain Double precision", False)
+        End If
 
         Debug.WriteLine("------------------------------------")
         Debug.WriteLine($"Passed: {passed}")
