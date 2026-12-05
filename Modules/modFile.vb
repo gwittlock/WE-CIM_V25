@@ -1901,12 +1901,27 @@ ByRef initialLayer As Layer) As Boolean
         $"NumericalTolerance={numericalTolerance:F8}")
 
         Dim matchedCount As Integer = 0
+        Dim squareRectangleToleranceCount As Integer = 0
+        Dim obroundToleranceCount As Integer = 0
+        Dim diamondToleranceCount As Integer = 0
 
         Dim tooledEntityIDs As New HashSet(Of Integer)(
         importedPart.Features.OfType(Of HoleFeature)().
             Select(Function(h) h.SourceGeometryID))
 
         For Each profile As GeoProfile In importedPart.GeoProfiles
+
+            If profile IsNot Nothing Then
+                If Not profile.IsClosed OrElse
+       profile.Segments.Count = 8 Then
+
+                    Debug.WriteLine(
+            $"DIAMOND CHECK | Profile={profile.ID} | " &
+            $"Closed={profile.IsClosed} | " &
+            $"Segments={profile.Segments.Count}")
+
+                End If
+            End If
 
             If profile Is Nothing OrElse
            Not profile.IsClosed Then Continue For
@@ -1988,6 +2003,28 @@ ByRef initialLayer As Layer) As Boolean
                 toolSetupID,
                 numericalTolerance)
 
+            Dim usedSquareRectangleTolerance As Boolean = False
+            Dim usedObroundTolerance As Boolean = False
+            Dim usedDiamondTolerance As Boolean = False
+
+            If match Is Nothing Then
+                match = AutoPunchingEngine.FindToleranceSquareOrRectanglePunch(
+                    profile, toolSetupID, machineDef, numericalTolerance)
+                usedSquareRectangleTolerance = match IsNot Nothing
+            End If
+
+            If match Is Nothing Then
+                match = AutoPunchingEngine.FindToleranceObroundPunch(
+                    profile, toolSetupID, machineDef, numericalTolerance)
+                usedObroundTolerance = match IsNot Nothing
+            End If
+
+            If match Is Nothing Then
+                match = AutoPunchingEngine.FindToleranceDiamondPunch(
+                    profile, toolSetupID, machineDef, numericalTolerance)
+                usedDiamondTolerance = match IsNot Nothing
+            End If
+
             If match Is Nothing Then Continue For
 
             Dim hole As New HoleFeature With {
@@ -2006,10 +2043,22 @@ ByRef initialLayer As Layer) As Boolean
                 tooledEntityIDs.Add(segment.Entity.ID)
             Next
 
-            matchedCount += 1
+            Dim matchLabel As String = "Standard Exact Match"
+            If usedSquareRectangleTolerance Then
+                squareRectangleToleranceCount += 1
+                matchLabel = "Standard Square/Rectangle Tolerance Match"
+            ElseIf usedObroundTolerance Then
+                obroundToleranceCount += 1
+                matchLabel = "Standard Obround Tolerance Match"
+            ElseIf usedDiamondTolerance Then
+                diamondToleranceCount += 1
+                matchLabel = "Standard Diamond Tolerance Match"
+            Else
+                matchedCount += 1
+            End If
 
             Debug.WriteLine(
-            $"Standard Exact Match | ProfileID={profile.ID} | " &
+            $"{matchLabel} | ProfileID={profile.ID} | " &
             $"MemberID={match.ToolSetupMemberID} | " &
             $"X={match.X:F6} | Y={match.Y:F6} | " &
             $"Angle={match.Angle:F6}")
@@ -2019,6 +2068,18 @@ ByRef initialLayer As Layer) As Boolean
         Debug.WriteLine(
         "Standard Exact Match - Successfully Tooled Profiles: " &
         matchedCount)
+
+        Debug.WriteLine(
+        "Standard Square/Rectangle Tolerance Match - Successfully Tooled Profiles: " &
+        squareRectangleToleranceCount)
+
+        Debug.WriteLine(
+        "Standard Obround Tolerance Match - Successfully Tooled Profiles: " &
+        obroundToleranceCount)
+
+        Debug.WriteLine(
+        "Standard Diamond Tolerance Match - Successfully Tooled Profiles: " &
+        diamondToleranceCount)
 
     End Sub
 

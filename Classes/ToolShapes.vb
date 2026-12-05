@@ -1335,232 +1335,152 @@ Namespace ToolShapes
             cornerRadius))
 
         End Sub
-
         Private Shared Function CreateDiamondProfile(
     width As Double,
-    height As Double,
+    length As Double,
     cornerRadius As Double) As IPath2D
 
-            If width <= 0 Then
+            If Double.IsNaN(width) OrElse
+       Double.IsInfinity(width) OrElse
+       width <= 0.0 Then
+
                 Throw New ArgumentOutOfRangeException(NameOf(width))
             End If
 
-            If height <= 0 Then
-                Throw New ArgumentOutOfRangeException(NameOf(height))
+            If Double.IsNaN(length) OrElse
+       Double.IsInfinity(length) OrElse
+       length <= 0.0 Then
+
+                Throw New ArgumentOutOfRangeException(NameOf(length))
             End If
 
-            If cornerRadius < 0 Then
+            If Double.IsNaN(cornerRadius) OrElse
+       Double.IsInfinity(cornerRadius) OrElse
+       cornerRadius < 0.0 Then
+
                 Throw New ArgumentOutOfRangeException(NameOf(cornerRadius))
             End If
 
-            ' Length is along X; Width is along Y.
-            Dim halfWidth As Double = height / 2.0
-            Dim halfHeight As Double = width / 2.0
+            ' Length is along X.
+            ' Width is along Y.
+            Dim halfLength As Double = length / 2.0
+            Dim halfWidth As Double = width / 2.0
 
             Dim path As New Path2D()
 
             ' ---------------------------------------------------------
             ' Sharp-corner diamond
             ' ---------------------------------------------------------
-            If cornerRadius = 0 Then
+            If cornerRadius = 0.0 Then
 
-                path.Add(
-            New LineSegment2D(
-                New PointF(0.0F, CSng(halfHeight)),
-                New PointF(CSng(halfWidth), 0.0F)))
+                Dim top As New PointF(
+            0.0F, CSng(halfWidth))
 
-                path.Add(
-            New LineSegment2D(
-                New PointF(CSng(halfWidth), 0.0F),
-                New PointF(0.0F, CSng(-halfHeight))))
+                Dim right As New PointF(
+            CSng(halfLength), 0.0F)
 
-                path.Add(
-            New LineSegment2D(
-                New PointF(0.0F, CSng(-halfHeight)),
-                New PointF(CSng(-halfWidth), 0.0F)))
+                Dim bottom As New PointF(
+            0.0F, CSng(-halfWidth))
 
-                path.Add(
-            New LineSegment2D(
-                New PointF(CSng(-halfWidth), 0.0F),
-                New PointF(0.0F, CSng(halfHeight))))
+                Dim left As New PointF(
+            CSng(-halfLength), 0.0F)
+
+                path.Add(New LineSegment2D(top, right))
+                path.Add(New LineSegment2D(right, bottom))
+                path.Add(New LineSegment2D(bottom, left))
+                path.Add(New LineSegment2D(left, top))
 
                 Return path
 
             End If
 
             ' ---------------------------------------------------------
-            ' Diamond vertices
+            ' Rounded-corner diamond
+            '
+            ' Length and width represent the actual overall
+            ' dimensions, measured outside radius to outside radius.
             ' ---------------------------------------------------------
 
-            Dim vertices(3) As PointF
+            If cornerRadius >= Math.Min(halfLength, halfWidth) Then
 
-            vertices(0) = New PointF(
-    0.0F,
-    CSng(halfHeight))
+                Throw New ArgumentOutOfRangeException(
+            NameOf(cornerRadius),
+            "Corner radius is too large for the diamond dimensions.")
 
-            vertices(1) = New PointF(
-    CSng(halfWidth),
-    0.0F)
+            End If
 
-            vertices(2) = New PointF(
-    0.0F,
-    CSng(-halfHeight))
+            ' Distance from the tool origin to the arc centers.
+            Dim centerX As Double = halfLength - cornerRadius
+            Dim centerY As Double = halfWidth - cornerRadius
 
-            vertices(3) = New PointF(
-    CSng(-halfWidth),
-    0.0F)
-
-            Dim tangentBefore(3) As PointF
-            Dim tangentAfter(3) As PointF
-            Dim arcCenters(3) As PointF
+            ' Angle of the common tangent normal.
+            Dim angle As Double =
+        Math.Atan2(centerX, centerY)
 
             ' ---------------------------------------------------------
-            ' Calculate tangent points and arc centers
+            ' Construct the four clockwise corner arcs.
             ' ---------------------------------------------------------
 
-            For i As Integer = 0 To 3
-
-                Dim prevIndex As Integer = i - 1
-
-                If prevIndex < 0 Then
-                    prevIndex = 3
-                End If
-
-                Dim nextIndex As Integer = i + 1
-
-                If nextIndex > 3 Then
-                    nextIndex = 0
-                End If
-
-                Dim vx As Double = vertices(i).X
-                Dim vy As Double = vertices(i).Y
-
-                Dim v1x As Double =
-            vertices(prevIndex).X - vx
-
-                Dim v1y As Double =
-            vertices(prevIndex).Y - vy
-
-                Dim v2x As Double =
-            vertices(nextIndex).X - vx
-
-                Dim v2y As Double =
-            vertices(nextIndex).Y - vy
-
-                Dim len1 As Double =
-            Math.Sqrt(v1x * v1x + v1y * v1y)
-
-                Dim len2 As Double =
-            Math.Sqrt(v2x * v2x + v2y * v2y)
-
-                v1x /= len1
-                v1y /= len1
-
-                v2x /= len2
-                v2y /= len2
-
-                Dim dot As Double =
-            v1x * v2x + v1y * v2y
-
-                dot = Math.Max(-1.0, Math.Min(1.0, dot))
-
-                Dim cornerAngle As Double =
-            Math.Acos(dot)
-
-                Dim tangentDistance As Double =
-            cornerRadius /
-            Math.Tan(cornerAngle / 2.0)
-
-                If tangentDistance * 2.0 >= Math.Min(len1, len2) Then
-                    Throw New ArgumentOutOfRangeException(
-                NameOf(cornerRadius),
-                "Corner radius is too large for the diamond dimensions.")
-                End If
-
-                tangentBefore(i) =
-            New PointF(
-                CSng(vx + v1x * tangentDistance),
-                CSng(vy + v1y * tangentDistance))
-
-                tangentAfter(i) =
-            New PointF(
-                CSng(vx + v2x * tangentDistance),
-                CSng(vy + v2y * tangentDistance))
-
-                Dim bx As Double = v1x + v2x
-                Dim by As Double = v1y + v2y
-
-                Dim bisectorLength As Double =
-            Math.Sqrt(bx * bx + by * by)
-
-                bx /= bisectorLength
-                by /= bisectorLength
-
-                Dim centerDistance As Double =
-            cornerRadius /
-            Math.Sin(cornerAngle / 2.0)
-
-                arcCenters(i) =
-            New PointF(
-                CSng(vx + bx * centerDistance),
-                CSng(vy + by * centerDistance))
-
-            Next
-
-            ' ---------------------------------------------------------
-            ' Build the rounded diamond
-            ' ---------------------------------------------------------
-
-            For i As Integer = 0 To 3
-
-                Dim previousCorner As Integer = i - 1
-
-                If previousCorner < 0 Then
-                    previousCorner = 3
-                End If
-
-                path.Add(
-            New LineSegment2D(
-                tangentAfter(previousCorner),
-                tangentBefore(i)))
-
-                Dim center As PointF = arcCenters(i)
-
-                Dim startAngle As Double =
-    Math.Atan2(
-        tangentBefore(i).Y - center.Y,
-        tangentBefore(i).X - center.X)
-
-                Dim endAngle As Double =
-    Math.Atan2(
-        tangentAfter(i).Y - center.Y,
-        tangentAfter(i).X - center.X)
-
-                Dim delta As Double = endAngle - startAngle
-
-                While delta > Math.PI
-                    delta -= 2.0 * Math.PI
-                End While
-
-                While delta < -Math.PI
-                    delta += 2.0 * Math.PI
-                End While
-
-                endAngle = startAngle + delta
-
-                path.Add(
-    New ArcSegment2D(
-        center,
+            Dim topArc As New ArcSegment2D(
+        New PointF(0.0F, CSng(centerY)),
         cornerRadius,
-        startAngle,
-        endAngle,
-        True))
-            Next
+        Math.PI - angle,
+        angle,
+        True)
+
+            Dim rightArc As New ArcSegment2D(
+        New PointF(CSng(centerX), 0.0F),
+        cornerRadius,
+        angle,
+        -angle,
+        True)
+
+            Dim bottomArc As New ArcSegment2D(
+        New PointF(0.0F, CSng(-centerY)),
+        cornerRadius,
+        -angle,
+        -Math.PI + angle,
+        True)
+
+            Dim leftArc As New ArcSegment2D(
+        New PointF(CSng(-centerX), 0.0F),
+        cornerRadius,
+        -Math.PI + angle,
+        -Math.PI - angle,
+        True)
+
+            ' ---------------------------------------------------------
+            ' Build the closed clockwise profile.
+            ' Use the actual arc endpoints for the tangent lines.
+            ' ---------------------------------------------------------
+
+            path.Add(New LineSegment2D(
+        leftArc.EndPoint,
+        topArc.StartPoint))
+
+            path.Add(topArc)
+
+            path.Add(New LineSegment2D(
+        topArc.EndPoint,
+        rightArc.StartPoint))
+
+            path.Add(rightArc)
+
+            path.Add(New LineSegment2D(
+        rightArc.EndPoint,
+        bottomArc.StartPoint))
+
+            path.Add(bottomArc)
+
+            path.Add(New LineSegment2D(
+        bottomArc.EndPoint,
+        leftArc.StartPoint))
+
+            path.Add(leftArc)
 
             Return path
 
         End Function
-
         Public ReadOnly Property Width As Double
             Get
                 Return CuttingProfile.BoundingBox.Height

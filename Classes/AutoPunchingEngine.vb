@@ -359,6 +359,494 @@ Public Class AutoPunchingEngine
         Return Nothing
 
     End Function
+    ' Single-hit tolerance fallback for sharp-corner squares and rectangles.
+    ' Call only after the standard exact-match pass finds no match.
+    Public Shared Function FindToleranceSquareOrRectanglePunch(
+        profile As GeoProfile,
+        toolSetupID As Integer,
+        machineDef As MachineDefinition,
+        numericalTolerance As Double) As StandardShapeMatchResult
+
+        If machineDef Is Nothing OrElse
+           Not IsFinite(numericalTolerance) OrElse numericalTolerance <= 0 Then Return Nothing
+
+        Dim plusTolerance As Double = Math.Max(0.0, machineDef.Hole_Plus_Tolerance)
+        Dim minusTolerance As Double = Math.Max(0.0, machineDef.Hole_Minus_Tolerance)
+        If Not IsFinite(plusTolerance) OrElse Not IsFinite(minusTolerance) Then Return Nothing
+        If plusTolerance = 0 AndAlso minusTolerance = 0 Then Return Nothing
+
+        Dim partPath = GetStandardShapeComparisonPath(profile, numericalTolerance)
+        If partPath Is Nothing Then Return Nothing
+        Dim segments = partPath.Segments.ToList()
+        If segments.Count <> 4 OrElse
+           Not segments.All(Function(segment) TypeOf segment Is ToolShapes.LineSegment2D) Then Return Nothing
+        If profile.Segments.Count <> 4 Then Return Nothing
+
+        ' Measure the original Double coordinates, not the converted PointF path.
+        ' Adjacent sides define the two local dimensions; opposite sides must agree.
+        Dim sideLengths(3) As Double
+        Dim axisAngles(1) As Double
+        Dim centerX As Double = 0.0
+        Dim centerY As Double = 0.0
+
+        For i As Integer = 0 To 3
+            Dim segment = profile.Segments(i)
+            Dim line = TryCast(segment.Entity, GeoLine)
+            If line Is Nothing Then Return Nothing
+            Dim startPt = If(segment.Reversed, line.EndPoint, line.StartPoint)
+            Dim endPt = If(segment.Reversed, line.StartPoint, line.EndPoint)
+            If startPt Is Nothing OrElse endPt Is Nothing Then Return Nothing
+            Dim dx As Double = CDbl(endPt.X) - CDbl(startPt.X)
+            Dim dy As Double = CDbl(endPt.Y) - CDbl(startPt.Y)
+            Dim sideLength As Double = Math.Sqrt(dx * dx + dy * dy)
+            If Not IsFinite(sideLength) OrElse sideLength <= numericalTolerance Then Return Nothing
+            sideLengths(i) = sideLength
+            If i < 2 Then axisAngles(i) = Math.Atan2(dy, dx) * 180.0 / Math.PI
+            centerX += CDbl(startPt.X) / 4.0
+            centerY += CDbl(startPt.Y) / 4.0
+        Next
+        If Not IsFinite(centerX) OrElse Not IsFinite(centerY) Then Return Nothing
+        If Math.Abs(sideLengths(0) - sideLengths(2)) > numericalTolerance OrElse
+           Math.Abs(sideLengths(1) - sideLengths(3)) > numericalTolerance Then Return Nothing
+
+        Dim nominalSizes As Double() = {
+            (sideLengths(0) + sideLengths(2)) / 2.0,
+            (sideLengths(1) + sideLengths(3)) / 2.0
+        }
+
+        ' Validate BOTH possible mappings of tool X/Y to the part's local axes.
+        ' A rigid nominal rectangle comparison also rejects skewed quadrilaterals.
+        Dim nominalPaths(1) As ToolShapes.IPath2D
+        Dim indexedMatches(1) As StandardShapeMatchResult
+        For axis As Integer = 0 To 1
+            Dim nominalShape As New ToolShapes.RectangularToolShape(
+                nominalSizes(axis), nominalSizes(1 - axis), 0.0)
+            nominalPaths(axis) = nominalShape.CuttingProfile
+            ' Explicitly anchor X to this particular side, rather than letting
+            ' the matcher choose either axis of a nearly square opening.
+            indexedMatches(axis) = MatchStandardPaths(
+                partPath, nominalPaths(axis), False, axisAngles(axis), numericalTolerance)
+        Next
+        If indexedMatches(0) Is Nothing AndAlso indexedMatches(1) Is Nothing Then Return Nothing
+
+        Dim best As StandardShapeMatchResult = Nothing
+        Dim bestClass As Integer = Integer.MaxValue
+        Dim bestMaximum As Double = Double.MaxValue
+        Dim bestTotal As Double = Double.MaxValue
+
+        For Each member As ToolSetupMember In AppData.ToolSetupMembers
+            If member.ToolSetupID <> toolSetupID Then Continue For
+            Dim station = AppData.StationsTable.Rows.FirstOrDefault(
+                Function(s) CInt(s("ID")) = member.StationID)
+            If station Is Nothing Then Continue For
+            Dim tool As Tool = AppData.ToolCrib.FirstOrDefault(
+                Function(t) t.ID = member.ToolID)
+            If tool Is Nothing OrElse (tool.TypeID <> 16 AndAlso tool.TypeID <> 17) Then Continue For
+
+            Dim shape As ToolShapes.ToolShape = Nothing
+            If Not ToolShapeResolver.TryResolve(member.ID, tool, shape) Then Continue For
+            If Not (TypeOf shape Is ToolShapes.SquareToolShape OrElse
+                    TypeOf shape Is ToolShapes.RectangularToolShape) Then Continue For
+            Dim toolSegments = shape.CuttingProfile.Segments.ToList()
+            If toolSegments.Count <> 4 OrElse
+               Not toolSegments.All(Function(segment) TypeOf segment Is ToolShapes.LineSegment2D) Then Continue For
+            If Not IsSingleContinuousPath(toolSegments, numericalTolerance) Then Continue For
+
+            ' Factory convention: square Width is both dimensions;
+            ' rectangle Length is local X and Width is local Y.
+            Dim toolX As Double
+            Dim toolY As Double
+            If Not TryGetPositiveToolDimension(tool, "Width", toolY) Then Continue For
+            If tool.TypeID = 16 Then
+                toolX = toolY
+            Else
+                If Not TryGetPositiveToolDimension(tool, "Length", toolX) Then Continue For
+            End If
+
+            Dim autoIndex As Boolean = IsAutoIndexStation(member)
+            If Not autoIndex AndAlso Not IsFinite(member.IndexAngle) Then Continue For
+
+            For axis As Integer = 0 To 1
+                If indexedMatches(axis) Is Nothing Then Continue For
+                Dim otherAxis As Integer = 1 - axis
+
+                ' Check each actual side independently against the full-size limits.
+                If Not IsDimensionWithinHoleTolerance(toolX, sideLengths(axis), plusTolerance, minusTolerance) OrElse
+                   Not IsDimensionWithinHoleTolerance(toolX, sideLengths(axis + 2), plusTolerance, minusTolerance) OrElse
+                   Not IsDimensionWithinHoleTolerance(toolY, sideLengths(otherAxis), plusTolerance, minusTolerance) OrElse
+                   Not IsDimensionWithinHoleTolerance(toolY, sideLengths(otherAxis + 2), plusTolerance, minusTolerance) Then Continue For
+
+                Dim orientation As StandardShapeMatchResult = indexedMatches(axis)
+                If Not autoIndex Then
+                    ' Select the axis corresponding to the loaded X direction.
+                    ' This prevents an incorrect X/Y swap on near-square holes.
+                    Dim delta As Double = (member.IndexAngle - axisAngles(axis)) * Math.PI / 180.0
+                    If Math.Abs(Math.Cos(delta)) <= Math.Abs(Math.Sin(delta)) Then Continue For
+                    orientation = MatchStandardPaths(
+                        partPath, nominalPaths(axis), False, member.IndexAngle, numericalTolerance)
+                    If orientation Is Nothing Then Continue For
+                End If
+
+                Dim dx As Double = toolX - nominalSizes(axis)
+                Dim dy As Double = toolY - nominalSizes(otherAxis)
+                If TryImproveToleranceRank(dx, dy, numericalTolerance,
+                                           bestClass, bestMaximum, bestTotal) Then
+                    best = New StandardShapeMatchResult With {
+                        .ToolSetupMemberID = member.ID,
+                        .X = centerX,
+                        .Y = centerY,
+                        .Angle = orientation.Angle
+                    }
+                End If
+            Next
+        Next
+
+        Return best
+    End Function
+
+    ' Single-hit tolerance fallback for obrounds (two straight sides and two
+    ' semicircular ends). Call only after the standard exact-match pass.
+    Public Shared Function FindToleranceObroundPunch(
+        profile As GeoProfile,
+        toolSetupID As Integer,
+        machineDef As MachineDefinition,
+        numericalTolerance As Double) As StandardShapeMatchResult
+
+        If machineDef Is Nothing OrElse
+           Not IsFinite(numericalTolerance) OrElse numericalTolerance <= 0 Then Return Nothing
+
+        Dim plusTolerance As Double = Math.Max(0.0, machineDef.Hole_Plus_Tolerance)
+        Dim minusTolerance As Double = Math.Max(0.0, machineDef.Hole_Minus_Tolerance)
+        If Not IsFinite(plusTolerance) OrElse Not IsFinite(minusTolerance) Then Return Nothing
+        If plusTolerance = 0 AndAlso minusTolerance = 0 Then Return Nothing
+
+        Dim partPath = GetStandardShapeComparisonPath(profile, numericalTolerance)
+        If partPath Is Nothing Then Return Nothing
+        Dim segments = partPath.Segments.ToList()
+        If segments.Count <> 4 OrElse
+           segments.OfType(Of ToolShapes.LineSegment2D)().Count() <> 2 OrElse
+           segments.OfType(Of ToolShapes.ArcSegment2D)().Count() <> 2 Then Return Nothing
+        If profile.Segments.Count <> 4 Then Return Nothing
+
+        ' Measure from the original Double geometry, not the PointF bounding box.
+        ' The two circular end centers define the local length axis and origin.
+        Dim arcs = profile.Segments.Select(Function(segment) segment.Entity).
+            OfType(Of GeoArc)().ToList()
+        If arcs.Count <> 2 Then Return Nothing
+        For Each arc As GeoArc In arcs
+            If arc.Center Is Nothing OrElse
+               Not IsFinite(arc.Center.X) OrElse Not IsFinite(arc.Center.Y) OrElse
+               Not IsFinite(arc.Radius) OrElse arc.Radius <= 0.0 Then Return Nothing
+        Next
+        If Math.Abs(arcs(0).Radius - arcs(1).Radius) > numericalTolerance Then Return Nothing
+
+        ' Geometry validation only: the arcs must be semicircles.
+        For Each arc As ToolShapes.ArcSegment2D In segments.OfType(Of ToolShapes.ArcSegment2D)()
+            Dim sweep As Double = ToolShapes.Geometry2D.GetDirectedArcSweep(
+                arc.StartAngle, arc.EndAngle, arc.IsClockwise)
+            If Not IsFinite(sweep) OrElse
+               Math.Abs(sweep - Math.PI) * arc.Radius > numericalTolerance Then Return Nothing
+        Next
+
+        Dim dx As Double = CDbl(arcs(1).Center.X) - CDbl(arcs(0).Center.X)
+        Dim dy As Double = CDbl(arcs(1).Center.Y) - CDbl(arcs(0).Center.Y)
+        Dim straightLength As Double = Math.Sqrt(dx * dx + dy * dy)
+        Dim nominalWidth As Double = arcs(0).Radius + arcs(1).Radius
+        Dim nominalLength As Double = straightLength + nominalWidth
+        Dim centerX As Double = CDbl(arcs(0).Center.X) + dx / 2.0
+        Dim centerY As Double = CDbl(arcs(0).Center.Y) + dy / 2.0
+        If Not IsFinite(straightLength) OrElse straightLength <= numericalTolerance OrElse
+           Not IsFinite(nominalWidth) OrElse nominalWidth <= numericalTolerance OrElse
+           Not IsFinite(nominalLength) OrElse nominalLength <= nominalWidth OrElse
+           Not IsFinite(centerX) OrElse Not IsFinite(centerY) Then Return Nothing
+
+        ' Rebuild a nominal obround and use the rigid path matcher to verify
+        ' tangency, parallel sides, arc centers and traversal. No scaling.
+        Dim nominalShape As New ToolShapes.ObroundToolShape(nominalWidth, nominalLength)
+        Dim nominalPath = nominalShape.CuttingProfile
+        If Not HasMatchingSegmentStructure(partPath, nominalPath, numericalTolerance) Then Return Nothing
+        Dim axisAngle As Double = Math.Atan2(dy, dx) * 180.0 / Math.PI
+        Dim indexedMatch = MatchStandardPaths(
+            partPath, nominalPath, False, axisAngle, numericalTolerance)
+        If indexedMatch Is Nothing Then Return Nothing
+
+        Dim best As StandardShapeMatchResult = Nothing
+        Dim bestClass As Integer = Integer.MaxValue
+        Dim bestMaximum As Double = Double.MaxValue
+        Dim bestTotal As Double = Double.MaxValue
+
+        For Each member As ToolSetupMember In AppData.ToolSetupMembers
+            If member.ToolSetupID <> toolSetupID Then Continue For
+            Dim station = AppData.StationsTable.Rows.FirstOrDefault(
+                Function(s) CInt(s("ID")) = member.StationID)
+            If station Is Nothing Then Continue For
+            Dim tool As Tool = AppData.ToolCrib.FirstOrDefault(
+                Function(t) t.ID = member.ToolID)
+            If tool Is Nothing OrElse tool.TypeID <> 18 Then Continue For
+
+            Dim shape As ToolShapes.ToolShape = Nothing
+            If Not ToolShapeResolver.TryResolve(member.ID, tool, shape) Then Continue For
+            If Not TypeOf shape Is ToolShapes.ObroundToolShape Then Continue For
+            If Not HasMatchingSegmentStructure(partPath, shape.CuttingProfile, numericalTolerance) Then Continue For
+
+            ' Use the original tool dimensions. The width sets the end radius.
+            Dim toolLength As Double
+            Dim toolWidth As Double
+            If Not TryGetPositiveToolDimension(tool, "Length", toolLength) OrElse
+               Not TryGetPositiveToolDimension(tool, "Width", toolWidth) Then Continue For
+            If toolLength <= toolWidth Then Continue For
+            If Not IsDimensionWithinHoleTolerance(toolLength, nominalLength, plusTolerance, minusTolerance) OrElse
+               Not IsDimensionWithinHoleTolerance(toolWidth, nominalWidth, plusTolerance, minusTolerance) Then Continue For
+
+            Dim orientation As StandardShapeMatchResult = indexedMatch
+            If Not IsAutoIndexStation(member) Then
+                If Not IsFinite(member.IndexAngle) Then Continue For
+                Dim delta As Double = (member.IndexAngle - axisAngle) * Math.PI / 180.0
+                ' Length must follow the long axis, including 180-degree symmetry.
+                If Math.Abs(Math.Cos(delta)) <= Math.Abs(Math.Sin(delta)) Then Continue For
+                orientation = MatchStandardPaths(
+                    partPath, nominalPath, False, member.IndexAngle, numericalTolerance)
+                If orientation Is Nothing Then Continue For
+            End If
+
+            If TryImproveToleranceRank(toolLength - nominalLength, toolWidth - nominalWidth,
+                                       numericalTolerance, bestClass, bestMaximum, bestTotal) Then
+                best = New StandardShapeMatchResult With {
+                    .ToolSetupMemberID = member.ID,
+                    .X = centerX,
+                    .Y = centerY,
+                    .Angle = orientation.Angle
+                }
+            End If
+        Next
+
+        Return best
+    End Function
+
+    ' Single-hit tolerance fallback for sharp and uniformly rounded diamonds.
+    ' Call only after the standard exact-match pass.
+    Public Shared Function FindToleranceDiamondPunch(
+        profile As GeoProfile,
+        toolSetupID As Integer,
+        machineDef As MachineDefinition,
+        numericalTolerance As Double) As StandardShapeMatchResult
+
+        If machineDef Is Nothing OrElse
+           Not IsFinite(numericalTolerance) OrElse numericalTolerance <= 0 Then Return Nothing
+
+        Dim plusTolerance As Double = Math.Max(0.0, machineDef.Hole_Plus_Tolerance)
+        Dim minusTolerance As Double = Math.Max(0.0, machineDef.Hole_Minus_Tolerance)
+        If Not IsFinite(plusTolerance) OrElse Not IsFinite(minusTolerance) Then Return Nothing
+        If plusTolerance = 0 AndAlso minusTolerance = 0 Then Return Nothing
+
+        Dim partPath = GetStandardShapeComparisonPath(profile, numericalTolerance)
+        If partPath Is Nothing Then Return Nothing
+        Dim segments = partPath.Segments.ToList()
+        Dim lineCount = segments.OfType(Of ToolShapes.LineSegment2D)().Count()
+        Dim arcCount = segments.OfType(Of ToolShapes.ArcSegment2D)().Count()
+        If lineCount <> 4 OrElse (arcCount <> 0 AndAlso arcCount <> 4) OrElse
+           segments.Count <> lineCount + arcCount OrElse
+           profile.Segments.Count <> segments.Count Then Return Nothing
+
+        ' Recover the two nominal diamond axes from the original Double geometry.
+        ' Sharp corners: opposing vertices. Rounded corners: opposing arc centers
+        ' plus both radii, giving the actual outside-to-outside dimensions.
+        Dim px(3) As Double
+        Dim py(3) As Double
+        Dim radii(3) As Double
+        Dim pointCount As Integer = 0
+        For Each segment As GeoProfileSegment In profile.Segments
+            If arcCount = 0 Then
+                Dim line = TryCast(segment.Entity, GeoLine)
+                If line Is Nothing Then Return Nothing
+                Dim pt = If(segment.Reversed, line.EndPoint, line.StartPoint)
+                If pt Is Nothing Then Return Nothing
+                px(pointCount) = CDbl(pt.X)
+                py(pointCount) = CDbl(pt.Y)
+            Else
+                Dim arc = TryCast(segment.Entity, GeoArc)
+                If arc Is Nothing Then
+                    If Not TypeOf segment.Entity Is GeoLine Then Return Nothing
+                    Continue For
+                End If
+                If arc.Center Is Nothing OrElse
+                   Not IsFinite(arc.Radius) OrElse arc.Radius <= 0.0 Then Return Nothing
+                px(pointCount) = CDbl(arc.Center.X)
+                py(pointCount) = CDbl(arc.Center.Y)
+                radii(pointCount) = arc.Radius
+            End If
+            If Not IsFinite(px(pointCount)) OrElse
+               Not IsFinite(py(pointCount)) Then Return Nothing
+            pointCount += 1
+        Next
+        If pointCount <> 4 Then Return Nothing
+
+        If radii.Max() - radii.Min() > numericalTolerance Then Return Nothing
+        Dim nominalRadius As Double = radii.Average()
+        Dim nominalSizes(1) As Double
+        Dim axisAngles(1) As Double
+
+        For axis As Integer = 0 To 1
+            Dim dx As Double = px(axis + 2) - px(axis)
+            Dim dy As Double = py(axis + 2) - py(axis)
+            Dim distance As Double = Math.Sqrt(dx * dx + dy * dy)
+            If Not IsFinite(distance) OrElse distance <= numericalTolerance Then Return Nothing
+            nominalSizes(axis) = distance + radii(axis) + radii(axis + 2)
+            If Not IsFinite(nominalSizes(axis)) OrElse
+               nominalSizes(axis) / 2.0 <= nominalRadius Then Return Nothing
+            axisAngles(axis) = Math.Atan2(dy, dx) * 180.0 / Math.PI
+        Next
+
+        Dim centerX As Double = px(0) / 4.0 + px(1) / 4.0 + px(2) / 4.0 + px(3) / 4.0
+        Dim centerY As Double = py(0) / 4.0 + py(1) / 4.0 + py(2) / 4.0 + py(3) / 4.0
+        If Not IsFinite(centerX) OrElse Not IsFinite(centerY) Then Return Nothing
+
+        ' Both axis mappings are valid possibilities. Rebuild the actual nominal
+        ' profile, then verify every segment by rigid comparison (no scaling).
+        ' This rejects skewed quadrilaterals, unequal radii and non-tangent arcs.
+        Dim nominalPaths(1) As ToolShapes.IPath2D
+        Dim indexedMatches(1) As StandardShapeMatchResult
+        For axis As Integer = 0 To 1
+            Dim nominalShape As New ToolShapes.DiamondToolShape(
+                nominalSizes(1 - axis), nominalSizes(axis), nominalRadius)
+            nominalPaths(axis) = nominalShape.CuttingProfile
+            If Not HasMatchingSegmentStructure(partPath, nominalPaths(axis),
+                                               numericalTolerance) Then Continue For
+            indexedMatches(axis) = MatchStandardPaths(
+                partPath, nominalPaths(axis), False, axisAngles(axis), numericalTolerance)
+        Next
+        If indexedMatches(0) Is Nothing AndAlso indexedMatches(1) Is Nothing Then Return Nothing
+
+        Dim best As StandardShapeMatchResult = Nothing
+        Dim bestClass As Integer = Integer.MaxValue
+        Dim bestMaximum As Double = Double.MaxValue
+        Dim bestTotal As Double = Double.MaxValue
+
+        For Each member As ToolSetupMember In AppData.ToolSetupMembers
+            If member.ToolSetupID <> toolSetupID Then Continue For
+            Dim station = AppData.StationsTable.Rows.FirstOrDefault(
+                Function(s) CInt(s("ID")) = member.StationID)
+            If station Is Nothing Then Continue For
+            Dim tool As Tool = AppData.ToolCrib.FirstOrDefault(
+                Function(t) t.ID = member.ToolID)
+            If tool Is Nothing OrElse tool.TypeID <> 19 Then Continue For
+
+            Dim shape As ToolShapes.ToolShape = Nothing
+            If Not ToolShapeResolver.TryResolve(member.ID, tool, shape) Then Continue For
+            If Not TypeOf shape Is ToolShapes.DiamondToolShape Then Continue For
+            If Not HasMatchingSegmentStructure(partPath, shape.CuttingProfile,
+                                               numericalTolerance) Then Continue For
+
+            ' Do not use hole size tolerance to authorize a corner radius change.
+            ' A sharp profile needs a sharp tool; rounded tools must agree with
+            ' all four original radii within numerical comparison allowance.
+            Dim toolArcs = shape.CuttingProfile.Segments.
+                OfType(Of ToolShapes.ArcSegment2D)().ToList()
+            If toolArcs.Count <> arcCount Then Continue For
+            If arcCount = 4 AndAlso toolArcs.Any(
+                Function(a) radii.Any(Function(r) Math.Abs(a.Radius - r) > numericalTolerance)) Then Continue For
+
+            Dim toolLength As Double
+            Dim toolWidth As Double
+            If Not TryGetPositiveToolDimension(tool, "Length", toolLength) OrElse
+               Not TryGetPositiveToolDimension(tool, "Width", toolWidth) Then Continue For
+
+            Dim autoIndex As Boolean = IsAutoIndexStation(member)
+            If Not autoIndex AndAlso Not IsFinite(member.IndexAngle) Then Continue For
+
+            For axis As Integer = 0 To 1
+                If indexedMatches(axis) Is Nothing Then Continue For
+
+                If Not IsDimensionWithinHoleTolerance(toolLength, nominalSizes(axis),
+                                                      plusTolerance, minusTolerance) OrElse
+                   Not IsDimensionWithinHoleTolerance(toolWidth, nominalSizes(1 - axis),
+                                                      plusTolerance, minusTolerance) Then Continue For
+
+                Dim orientation As StandardShapeMatchResult = indexedMatches(axis)
+                If Not autoIndex Then
+                    Dim delta As Double = (member.IndexAngle - axisAngles(axis)) * Math.PI / 180.0
+                    If Math.Abs(Math.Cos(delta)) <= Math.Abs(Math.Sin(delta)) Then Continue For
+                    orientation = MatchStandardPaths(partPath, nominalPaths(axis), False,
+                                                     member.IndexAngle, numericalTolerance)
+                    If orientation Is Nothing Then Continue For
+                End If
+
+                If TryImproveToleranceRank(toolLength - nominalSizes(axis),
+                                           toolWidth - nominalSizes(1 - axis),
+                                           numericalTolerance, bestClass,
+                                           bestMaximum, bestTotal) Then
+                    best = New StandardShapeMatchResult With {
+                        .ToolSetupMemberID = member.ID,
+                        .X = centerX,
+                        .Y = centerY,
+                        .Angle = orientation.Angle
+                    }
+                End If
+            Next
+        Next
+
+        Return best
+    End Function
+
+    ' Shared two-dimension ranking. Numerical noise is neutral for ranking only;
+    ' it does not enlarge the configured manufacturing tolerance window.
+    Private Shared Function TryImproveToleranceRank(
+        dx As Double, dy As Double, numericalTolerance As Double,
+        ByRef bestClass As Integer, ByRef bestMaximum As Double,
+        ByRef bestTotal As Double) As Boolean
+
+        Dim hasOversize As Boolean = dx > numericalTolerance OrElse dy > numericalTolerance
+        Dim hasUndersize As Boolean = dx < -numericalTolerance OrElse dy < -numericalTolerance
+        Dim rank As Integer
+        If Not hasUndersize Then
+            rank = 0 ' Oversized (or numerically nominal)
+        ElseIf hasOversize Then
+            rank = 1 ' Mixed
+        Else
+            rank = 2 ' Undersized
+        End If
+        Dim maximum As Double = Math.Max(Math.Abs(dx), Math.Abs(dy))
+        Dim total As Double = Math.Abs(dx) + Math.Abs(dy)
+
+        If rank < bestClass OrElse
+           (rank = bestClass AndAlso (maximum < bestMaximum OrElse
+            (maximum = bestMaximum AndAlso total < bestTotal))) Then
+            bestClass = rank
+            bestMaximum = maximum
+            bestTotal = total
+            Return True
+        End If
+        Return False
+    End Function
+
+    Private Shared Function TryGetPositiveToolDimension(
+        tool As Tool, fieldName As String, ByRef dimension As Double) As Boolean
+
+        dimension = 0.0
+        If tool.Attributes Is Nothing Then Return False
+        Dim key As String = tool.Attributes.Keys.FirstOrDefault(
+            Function(k) String.Equals(k, fieldName, StringComparison.OrdinalIgnoreCase))
+        If key Is Nothing OrElse tool.Attributes(key) Is Nothing Then Return False
+        Try
+            dimension = Convert.ToDouble(tool.Attributes(key), Globalization.CultureInfo.InvariantCulture)
+        Catch
+            Return False
+        End Try
+        Return IsFinite(dimension) AndAlso dimension > 0.0
+    End Function
+
+    Private Shared Function IsDimensionWithinHoleTolerance(
+        toolSize As Double, partSize As Double,
+        plusTolerance As Double, minusTolerance As Double) As Boolean
+
+        Dim difference As Double = toolSize - partSize
+        ' Only compensate for Double arithmetic at an inclusive boundary.
+        ' This is not the geometry numerical tolerance or a machining allowance.
+        Dim roundoff As Double = 16.0 * 0.00000000000000022204460492503131 * Math.Max(toolSize, partSize)
+        Return difference >= -minusTolerance - roundoff AndAlso
+               difference <= plusTolerance + roundoff
+    End Function
+
     Private Shared Function IsFinite(value As Double) As Boolean
         Return Not Double.IsNaN(value) AndAlso Not Double.IsInfinity(value)
     End Function
