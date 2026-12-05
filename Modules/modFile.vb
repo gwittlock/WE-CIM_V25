@@ -2284,12 +2284,12 @@ ByRef initialLayer As Layer) As Boolean
 
                     toolPath.Add(
                             New ToolShapes.LineSegment2D(
-                                New PointF(
-                                    CSng(toolStartX),
-                                    CSng(toolCenterY)),
-                                New PointF(
-                                    CSng(toolEndX),
-                                    CSng(toolCenterY))))
+                                New PointD(
+                                    toolStartX,
+                                    toolCenterY),
+                                New PointD(
+                                    toolEndX,
+                                    toolCenterY)))
 
                     Dim contour As New ContourFeature With {
                         .ID = importedPart.GetNextFeatureID(),
@@ -2501,12 +2501,12 @@ ByRef initialLayer As Layer) As Boolean
 
                     toolPath.Add(
     New ToolShapes.LineSegment2D(
-        New PointF(
-            CSng(toolCenterX),
-            CSng(toolStartY)),
-        New PointF(
-            CSng(toolCenterX),
-            CSng(toolEndY))))
+        New PointD(
+            toolCenterX,
+            toolStartY),
+        New PointD(
+            toolCenterX,
+            toolEndY)))
 
                     Dim contour As New ContourFeature With {
                     .ID = importedPart.GetNextFeatureID(),

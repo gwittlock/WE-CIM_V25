@@ -382,7 +382,7 @@ Public Class AutoPunchingEngine
            Not segments.All(Function(segment) TypeOf segment Is ToolShapes.LineSegment2D) Then Return Nothing
         If profile.Segments.Count <> 4 Then Return Nothing
 
-        ' Measure the original Double coordinates, not the converted PointF path.
+        ' Measure the original Double coordinates directly.
         ' Adjacent sides define the two local dimensions; opposite sides must agree.
         Dim sideLengths(3) As Double
         Dim axisAngles(1) As Double
@@ -528,7 +528,7 @@ Public Class AutoPunchingEngine
            segments.OfType(Of ToolShapes.ArcSegment2D)().Count() <> 2 Then Return Nothing
         If profile.Segments.Count <> 4 Then Return Nothing
 
-        ' Measure from the original Double geometry, not the PointF bounding box.
+        ' Measure from the original Double geometry, not a bounding box.
         ' The two circular end centers define the local length axis and origin.
         Dim arcs = profile.Segments.Select(Function(segment) segment.Entity).
             OfType(Of GeoArc)().ToList()
@@ -859,17 +859,17 @@ Public Class AutoPunchingEngine
             If s Is Nothing OrElse Not IsFinite(s.Length) OrElse s.Length <= 0 Then Return False
             Dim nextSegment = segments((i + 1) Mod segments.Count)
             If nextSegment Is Nothing Then Return False
-            If Not PointsMatch(s.EndPoint.X, s.EndPoint.Y, nextSegment.StartPoint, tolerance) Then Return False
+            If Not PointsMatch(s.EndPointD.X, s.EndPointD.Y, nextSegment.StartPointD, tolerance) Then Return False
         Next
         Return True
     End Function
 
-    Private Shared Function PointsMatch(x As Double, y As Double, p As PointF,
+    Private Shared Function PointsMatch(x As Double, y As Double, p As PointD,
                                         tolerance As Double) As Boolean
         Return (x - CDbl(p.X)) ^ 2 + (y - CDbl(p.Y)) ^ 2 <= tolerance ^ 2
     End Function
 
-    Private Shared Function TransformedPointMatches(source As PointF, target As PointF,
+    Private Shared Function TransformedPointMatches(source As PointD, target As PointD,
                                                      c As Double, s As Double,
                                                      x As Double, y As Double,
                                                      tolerance As Double) As Boolean
@@ -890,8 +890,8 @@ Public Class AutoPunchingEngine
         Dim anchor As Integer = -1
         Dim longest As Double = 0
         For i As Integer = 0 To t.Count - 1
-            Dim dx As Double = CDbl(t(i).EndPoint.X) - t(i).StartPoint.X
-            Dim dy As Double = CDbl(t(i).EndPoint.Y) - t(i).StartPoint.Y
+            Dim dx As Double = CDbl(t(i).EndPointD.X) - t(i).StartPointD.X
+            Dim dy As Double = CDbl(t(i).EndPointD.Y) - t(i).StartPointD.Y
             Dim chord As Double = dx * dx + dy * dy
             If chord > longest Then
                 longest = chord
@@ -905,18 +905,18 @@ Public Class AutoPunchingEngine
                 Dim a = t(anchor)
                 Dim b = p((offset + direction * anchor + p.Count) Mod p.Count)
                 If a.SegmentType <> b.SegmentType Then Continue For
-                Dim bs As PointF = If(reverse, b.EndPoint, b.StartPoint)
-                Dim be As PointF = If(reverse, b.StartPoint, b.EndPoint)
+                Dim bs As PointD = If(reverse, b.EndPointD, b.StartPointD)
+                Dim be As PointD = If(reverse, b.StartPointD, b.EndPointD)
                 Dim angle As Double = loadedAngle * Math.PI / 180.0
                 If autoIndex Then
                     angle = Math.Atan2(CDbl(be.Y) - bs.Y, CDbl(be.X) - bs.X) -
-                            Math.Atan2(CDbl(a.EndPoint.Y) - a.StartPoint.Y,
-                                       CDbl(a.EndPoint.X) - a.StartPoint.X)
+                            Math.Atan2(CDbl(a.EndPointD.Y) - a.StartPointD.Y,
+                                       CDbl(a.EndPointD.X) - a.StartPointD.X)
                 End If
                 Dim c As Double = Math.Cos(angle)
                 Dim s As Double = Math.Sin(angle)
-                Dim x As Double = bs.X - (c * a.StartPoint.X - s * a.StartPoint.Y)
-                Dim y As Double = bs.Y - (s * a.StartPoint.X + c * a.StartPoint.Y)
+                Dim x As Double = bs.X - (c * a.StartPointD.X - s * a.StartPointD.Y)
+                Dim y As Double = bs.Y - (s * a.StartPointD.X + c * a.StartPointD.Y)
                 Dim matched As Boolean = True
                 For i As Integer = 0 To t.Count - 1
                     Dim ts = t(i)
@@ -941,8 +941,8 @@ Public Class AutoPunchingEngine
                                           reverse As Boolean, c As Double, s As Double,
                                           x As Double, y As Double, tolerance As Double) As Boolean
         If t.SegmentType <> p.SegmentType Then Return False
-        If Not TransformedPointMatches(t.StartPoint, If(reverse, p.EndPoint, p.StartPoint), c, s, x, y, tolerance) Then Return False
-        If Not TransformedPointMatches(t.EndPoint, If(reverse, p.StartPoint, p.EndPoint), c, s, x, y, tolerance) Then Return False
+        If Not TransformedPointMatches(t.StartPointD, If(reverse, p.EndPointD, p.StartPointD), c, s, x, y, tolerance) Then Return False
+        If Not TransformedPointMatches(t.EndPointD, If(reverse, p.StartPointD, p.EndPointD), c, s, x, y, tolerance) Then Return False
         If TypeOf t Is ToolShapes.LineSegment2D Then
             Return TypeOf p Is ToolShapes.LineSegment2D
         End If
@@ -951,10 +951,142 @@ Public Class AutoPunchingEngine
         If ta Is Nothing OrElse pa Is Nothing Then Return False
         If ta.IsClockwise <> (pa.IsClockwise Xor reverse) Then Return False
         If Math.Abs(ta.Radius - pa.Radius) > tolerance Then Return False
-        If Not TransformedPointMatches(ta.Center, pa.Center, c, s, x, y, tolerance) Then Return False
+        If Not TransformedPointMatches(ta.CenterD, pa.CenterD, c, s, x, y, tolerance) Then Return False
         Dim tw = ToolShapes.Geometry2D.GetDirectedArcSweep(ta.StartAngle, ta.EndAngle, ta.IsClockwise)
         Dim pw = ToolShapes.Geometry2D.GetDirectedArcSweep(pa.StartAngle, pa.EndAngle, pa.IsClockwise)
         If Not IsFinite(tw) OrElse Not IsFinite(pw) Then Return False
         Return Math.Abs(tw - pw) * Math.Max(ta.Radius, pa.Radius) <= tolerance
+    End Function
+
+    ' Stage 4 regression: exercises the production matcher without modifying
+    ' AppData, tool setups, machine tolerances or machining features.
+    Public Shared Sub TestStage4StandardMatching()
+        Const tolerance As Double = 0.000001
+        Const tx As Double = 1000000.123456789
+        Const ty As Double = -1000000.234567891
+        Const rotation As Double = 37.125
+        Const angleTolerance As Double = 0.000001
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+        Dim check As Action(Of String, Boolean) =
+            Sub(description, success)
+                If success Then
+                    passed += 1
+                Else
+                    failed += 1
+                End If
+                System.Diagnostics.Debug.WriteLine($"{If(success, "PASS", "FAIL")} | {description}")
+            End Sub
+
+        System.Diagnostics.Debug.WriteLine("===== STAGE 4 STANDARD MATCHING PRECISION TEST =====")
+
+        Dim shapes As ToolShapes.ToolShape() = {
+            New ToolShapes.SquareToolShape(0.750123456, 0.0),
+            New ToolShapes.RectangularToolShape(1.500123456, 0.600234567, 0.0),
+            New ToolShapes.ObroundToolShape(0.600234567, 1.500123456),
+            New ToolShapes.DiamondToolShape(0.583123456, 0.905234567, 0.05),
+            New ToolShapes.DoubleDToolShape(0.640123456, 0.375234567),
+            New ToolShapes.KeyholeToolShape(1.343123456, 0.250234567, 0.093345678)
+        }
+
+        For Each shape In shapes
+            Dim name As String = shape.GetType().Name
+            Dim toolPath = shape.CuttingProfile
+            For Each reverse As Boolean In New Boolean() {False, True}
+                Dim label As String = name & If(reverse, " reversed", " forward")
+                Dim partPath = Stage4TransformTestPath(toolPath, tx, ty, rotation, reverse)
+                check(label & " - continuous translated geometry",
+                      HasMatchingSegmentStructure(partPath, toolPath, tolerance))
+                For Each autoIndex As Boolean In New Boolean() {False, True}
+                    Dim mode As String = label & If(autoIndex, " auto-index", " fixed")
+                    Dim result = MatchStandardPaths(partPath, toolPath, autoIndex,
+                                                    If(autoIndex, 0.0, rotation), tolerance)
+                    check(mode & " - matched", result IsNot Nothing)
+                    check(mode & " - X position", result IsNot Nothing AndAlso
+                          Math.Abs(result.X - tx) <= 0.00000001)
+                    check(mode & " - Y position", result IsNot Nothing AndAlso
+                          Math.Abs(result.Y - ty) <= 0.00000001)
+                    ' Symmetric tools may have multiple equivalent orientations.
+                    ' A keyhole has one orientation, so verify its actual angle.
+                    If Not autoIndex OrElse TypeOf shape Is ToolShapes.KeyholeToolShape Then
+                        check(mode & " - angle", result IsNot Nothing AndAlso
+                              Math.Abs(((result.Angle - rotation + 540.0) Mod 360.0) - 180.0) <= angleTolerance)
+                    End If
+                Next
+
+                check(label & " - incorrect fixed angle rejected",
+                      MatchStandardPaths(partPath, toolPath, False, rotation + 13.0, tolerance) Is Nothing)
+            Next
+        Next
+
+        Dim rect = shapes(1).CuttingProfile
+        Dim tooLarge As New ToolShapes.RectangularToolShape(1.500143456, 0.600254567, 0.0)
+        Dim tooSmall As New ToolShapes.RectangularToolShape(1.500103456, 0.600214567, 0.0)
+        Dim translatedRect = Stage4TransformTestPath(rect, tx, ty, rotation, False)
+        check("Exact matcher rejects larger rectangle",
+              MatchStandardPaths(translatedRect, tooLarge.CuttingProfile, True, 0.0, tolerance) Is Nothing)
+        check("Exact matcher rejects smaller rectangle",
+              MatchStandardPaths(translatedRect, tooSmall.CuttingProfile, True, 0.0, tolerance) Is Nothing)
+
+        ' A gap much smaller than the Single spacing at this translation must
+        ' still be detected; a gap within comparison tolerance is accepted.
+        Dim gapped = translatedRect.Segments.ToList()
+        Dim first = gapped(0)
+        gapped(0) = New ToolShapes.LineSegment2D(
+            New PointD(first.StartPointD.X + 0.00001, first.StartPointD.Y),
+            first.EndPointD)
+        check("Translated gap above numerical tolerance rejected",
+              Not IsSingleContinuousPath(gapped, tolerance))
+        gapped(0) = New ToolShapes.LineSegment2D(
+            New PointD(first.StartPointD.X + 0.0000001, first.StartPointD.Y),
+            first.EndPointD)
+        check("Translated gap within numerical tolerance accepted",
+              IsSingleContinuousPath(gapped, tolerance))
+
+        Dim arc = shapes(2).CuttingProfile.Segments.OfType(Of ToolShapes.ArcSegment2D)().First()
+        Dim oppositeArc As New ToolShapes.ArcSegment2D(
+            arc.CenterD, arc.Radius, arc.StartAngle, arc.EndAngle, Not arc.IsClockwise)
+        check("Arc with same endpoints but wrong sweep rejected",
+              Not SegmentsMatch(arc, oppositeArc, False, 1.0, 0.0, 0.0, 0.0, tolerance))
+
+        System.Diagnostics.Debug.WriteLine("------------------------------------")
+        System.Diagnostics.Debug.WriteLine($"Passed: {passed}")
+        System.Diagnostics.Debug.WriteLine($"Failed: {failed}")
+        System.Diagnostics.Debug.WriteLine("====================================")
+    End Sub
+
+    Private Shared Function Stage4TransformTestPath(
+        source As ToolShapes.IPath2D,
+        x As Double, y As Double, degrees As Double,
+        reverse As Boolean) As ToolShapes.Path2D
+
+        Dim radians As Double = degrees * Math.PI / 180.0
+        Dim c As Double = Math.Cos(radians)
+        Dim s As Double = Math.Sin(radians)
+        Dim transform As Func(Of PointD, PointD) =
+            Function(p) New PointD(c * p.X - s * p.Y + x,
+                                   s * p.X + c * p.Y + y)
+
+        Dim segments = source.Segments.ToList()
+        If reverse Then segments.Reverse()
+
+        Dim result As New ToolShapes.Path2D()
+        ' Shift starting segment to exercise cyclic correspondence.
+        For i As Integer = 0 To segments.Count - 1
+            Dim segment = segments((i + 1) Mod segments.Count)
+            Dim arc = TryCast(segment, ToolShapes.ArcSegment2D)
+            If arc Is Nothing Then
+                result.Add(New ToolShapes.LineSegment2D(
+                    transform(If(reverse, segment.EndPointD, segment.StartPointD)),
+                    transform(If(reverse, segment.StartPointD, segment.EndPointD))))
+            Else
+                result.Add(New ToolShapes.ArcSegment2D(
+                    transform(arc.CenterD), arc.Radius,
+                    If(reverse, arc.EndAngle, arc.StartAngle) + radians,
+                    If(reverse, arc.StartAngle, arc.EndAngle) + radians,
+                    arc.IsClockwise Xor reverse))
+            End If
+        Next
+        Return result
     End Function
 End Class
