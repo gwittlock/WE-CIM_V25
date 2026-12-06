@@ -78,10 +78,20 @@ Namespace ToolShapes
                     Return New HexagonToolShape(
                         GetDouble(tool, "Across Flats"))
 
-                Case 29 ' Custom
+                Case 25, 29 ' Forming, Custom
+
+                    ' Both use CTG geometry. The original Tool.TypeID
+                    ' remains authoritative for manufacturing behavior.
+                    Dim filename As String = GetString(tool, "Filename")
+                    If String.IsNullOrWhiteSpace(filename) Then
+                        Dim toolTypeName As String = If(tool.TypeID = 25, "Forming", "Custom")
+                        Throw New InvalidOperationException(
+                            toolTypeName & " tool '" & tool.Description &
+                            "' is invalid without a CTG file.")
+                    End If
 
                     Return CustomToolShape.FromFile(
-                        GetString(tool, "Filename"),
+                        filename,
                         GetDouble(tool, "Length"),
                         GetDouble(tool, "Width"))
 
