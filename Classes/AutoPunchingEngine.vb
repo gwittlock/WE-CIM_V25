@@ -378,21 +378,50 @@ Public Class AutoPunchingEngine
         Dim partPath = GetStandardShapeComparisonPath(profile, numericalTolerance)
         If partPath Is Nothing Then Return Nothing
         Dim segments = partPath.Segments.ToList()
-        If segments.Count <> 4 OrElse
-           Not segments.All(Function(segment) TypeOf segment Is ToolShapes.LineSegment2D) Then Return Nothing
-        If profile.Segments.Count <> 4 Then Return Nothing
+        Dim lineCount As Integer = segments.OfType(Of ToolShapes.LineSegment2D)().Count()
+        Dim arcCount As Integer = segments.OfType(Of ToolShapes.ArcSegment2D)().Count()
+        If lineCount <> 4 OrElse (arcCount <> 0 AndAlso arcCount <> 4) OrElse
+           segments.Count <> lineCount + arcCount OrElse
+           profile.Segments.Count <> segments.Count Then Return Nothing
 
-        ' Measure the original Double coordinates directly.
-        ' Adjacent sides define the two local dimensions; opposite sides must agree.
+        ' Rounded rectangles require four alternating straight sides and corner arcs.
+        ' Read the original Double radii, not the display geometry.
+        Dim radii As New List(Of Double)
+        If arcCount = 4 Then
+            For i As Integer = 0 To profile.Segments.Count - 1
+                Dim entry = profile.Segments(i)
+                Dim nextEntry = profile.Segments((i + 1) Mod profile.Segments.Count)
+                If TypeOf entry.Entity Is GeoLine Then
+                    If Not TypeOf nextEntry.Entity Is GeoArc Then Return Nothing
+                Else
+                    Dim arc = TryCast(entry.Entity, GeoArc)
+                    If arc Is Nothing OrElse arc.Center Is Nothing OrElse
+                       Not TypeOf nextEntry.Entity Is GeoLine OrElse
+                       Not IsFinite(arc.Radius) OrElse arc.Radius <= 0.0 Then Return Nothing
+                    radii.Add(arc.Radius)
+                End If
+            Next
+            If radii.Count <> 4 OrElse
+               radii.Max() - radii.Min() > numericalTolerance Then Return Nothing
+        End If
+        Dim nominalRadius As Double = If(arcCount = 4, radii.Average(), 0.0)
+
+        ' Adjacent sides define the two local axes; for rounded corners,
+        ' the full outside dimension includes the two adjacent corner radii.
         Dim sideLengths(3) As Double
         Dim axisAngles(1) As Double
         Dim centerX As Double = 0.0
         Dim centerY As Double = 0.0
+        Dim sideIndex As Integer = 0
 
-        For i As Integer = 0 To 3
+        For i As Integer = 0 To profile.Segments.Count - 1
             Dim segment = profile.Segments(i)
             Dim line = TryCast(segment.Entity, GeoLine)
-            If line Is Nothing Then Return Nothing
+            If line Is Nothing Then
+                If arcCount = 4 AndAlso TypeOf segment.Entity Is GeoArc Then Continue For
+                Return Nothing
+            End If
+            If sideIndex >= 4 Then Return Nothing
             Dim startPt = If(segment.Reversed, line.EndPoint, line.StartPoint)
             Dim endPt = If(segment.Reversed, line.StartPoint, line.EndPoint)
             If startPt Is Nothing OrElse endPt Is Nothing Then Return Nothing
@@ -400,11 +429,22 @@ Public Class AutoPunchingEngine
             Dim dy As Double = CDbl(endPt.Y) - CDbl(startPt.Y)
             Dim sideLength As Double = Math.Sqrt(dx * dx + dy * dy)
             If Not IsFinite(sideLength) OrElse sideLength <= numericalTolerance Then Return Nothing
-            sideLengths(i) = sideLength
-            If i < 2 Then axisAngles(i) = Math.Atan2(dy, dx) * 180.0 / Math.PI
+            If arcCount = 4 Then
+                Dim previousArc = TryCast(profile.Segments(
+                    (i + profile.Segments.Count - 1) Mod profile.Segments.Count).Entity, GeoArc)
+                Dim nextArc = TryCast(profile.Segments(
+                    (i + 1) Mod profile.Segments.Count).Entity, GeoArc)
+                If previousArc Is Nothing OrElse nextArc Is Nothing Then Return Nothing
+                sideLength += previousArc.Radius + nextArc.Radius
+                If Not IsFinite(sideLength) Then Return Nothing
+            End If
+            sideLengths(sideIndex) = sideLength
+            If sideIndex < 2 Then axisAngles(sideIndex) = Math.Atan2(dy, dx) * 180.0 / Math.PI
             centerX += CDbl(startPt.X) / 4.0
             centerY += CDbl(startPt.Y) / 4.0
+            sideIndex += 1
         Next
+        If sideIndex <> 4 Then Return Nothing
         If Not IsFinite(centerX) OrElse Not IsFinite(centerY) Then Return Nothing
         If Math.Abs(sideLengths(0) - sideLengths(2)) > numericalTolerance OrElse
            Math.Abs(sideLengths(1) - sideLengths(3)) > numericalTolerance Then Return Nothing
@@ -414,14 +454,20 @@ Public Class AutoPunchingEngine
             (sideLengths(1) + sideLengths(3)) / 2.0
         }
 
+        If nominalSizes.Any(Function(size) Not IsFinite(size) OrElse
+            size / 2.0 <= nominalRadius) Then Return Nothing
+
         ' Validate BOTH possible mappings of tool X/Y to the part's local axes.
-        ' A rigid nominal rectangle comparison also rejects skewed quadrilaterals.
+        ' A rigid nominal rectangle comparison also rejects skewed quadrilaterals,
+        ' non-tangent arcs and incorrect corner sweeps.
         Dim nominalPaths(1) As ToolShapes.IPath2D
         Dim indexedMatches(1) As StandardShapeMatchResult
         For axis As Integer = 0 To 1
             Dim nominalShape As New ToolShapes.RectangularToolShape(
-                nominalSizes(axis), nominalSizes(1 - axis), 0.0)
+                nominalSizes(axis), nominalSizes(1 - axis), nominalRadius)
             nominalPaths(axis) = nominalShape.CuttingProfile
+            If Not HasMatchingSegmentStructure(partPath, nominalPaths(axis),
+                                               numericalTolerance) Then Continue For
             ' Explicitly anchor X to this particular side, rather than letting
             ' the matcher choose either axis of a nearly square opening.
             indexedMatches(axis) = MatchStandardPaths(
@@ -447,10 +493,17 @@ Public Class AutoPunchingEngine
             If Not ToolShapeResolver.TryResolve(member.ID, tool, shape) Then Continue For
             If Not (TypeOf shape Is ToolShapes.SquareToolShape OrElse
                     TypeOf shape Is ToolShapes.RectangularToolShape) Then Continue For
-            Dim toolSegments = shape.CuttingProfile.Segments.ToList()
-            If toolSegments.Count <> 4 OrElse
-               Not toolSegments.All(Function(segment) TypeOf segment Is ToolShapes.LineSegment2D) Then Continue For
-            If Not IsSingleContinuousPath(toolSegments, numericalTolerance) Then Continue For
+            If Not HasMatchingSegmentStructure(partPath, shape.CuttingProfile,
+                                               numericalTolerance) Then Continue For
+
+            ' Hole +/- applies to full Length and Width only.
+            ' The corner radius must match each original corner numerically.
+            Dim toolArcs = shape.CuttingProfile.Segments.
+                OfType(Of ToolShapes.ArcSegment2D)().ToList()
+            If toolArcs.Count <> arcCount Then Continue For
+            If arcCount = 4 AndAlso toolArcs.Any(
+                Function(a) Not IsFinite(a.Radius) OrElse
+                    radii.Any(Function(r) Math.Abs(a.Radius - r) > numericalTolerance)) Then Continue For
 
             ' Factory convention: square Width is both dimensions;
             ' rectangle Length is local X and Width is local Y.
@@ -788,6 +841,879 @@ Public Class AutoPunchingEngine
         Return best
     End Function
 
+    ' Single-hit tolerance fallback for the standard four-arm Corner Radius tool.
+    ' Hole +/- applies to Radius and overall Width; Web must match numerically.
+    Public Shared Function FindToleranceCornerRadiusPunch(
+        profile As GeoProfile,
+        toolSetupID As Integer,
+        machineDef As MachineDefinition,
+        numericalTolerance As Double) As StandardShapeMatchResult
+
+        If machineDef Is Nothing OrElse
+           Not IsFinite(numericalTolerance) OrElse numericalTolerance <= 0.0 Then Return Nothing
+
+        Dim plusTolerance As Double = Math.Max(0.0, machineDef.Hole_Plus_Tolerance)
+        Dim minusTolerance As Double = Math.Max(0.0, machineDef.Hole_Minus_Tolerance)
+        If Not IsFinite(plusTolerance) OrElse Not IsFinite(minusTolerance) Then Return Nothing
+        If plusTolerance = 0.0 AndAlso minusTolerance = 0.0 Then Return Nothing
+
+        Dim partPath = GetStandardShapeComparisonPath(profile, numericalTolerance)
+        If partPath Is Nothing Then Return Nothing
+
+        Dim segments = partPath.Segments.ToList()
+        If segments.Count <> 16 OrElse profile.Segments.Count <> 16 OrElse
+           segments.OfType(Of ToolShapes.LineSegment2D)().Count() <> 12 OrElse
+           segments.OfType(Of ToolShapes.ArcSegment2D)().Count() <> 4 Then Return Nothing
+
+        ' In either traversal direction, each concave arc is followed by
+        ' three lines: arm flank, outer cap (Web), arm flank.
+        ' Opposite outer cap midpoints define the full arm-to-arm Width.
+        ' Read the Double comparison geometry; never infer from screen bounds.
+        Dim radii(3) As Double
+        Dim webs(3) As Double
+        Dim capX(3) As Double
+        Dim capY(3) As Double
+        Dim arcIndex As Integer = segments.FindIndex(
+            Function(s) TypeOf s Is ToolShapes.ArcSegment2D)
+        If arcIndex < 0 Then Return Nothing
+
+        For i As Integer = 0 To 3
+            Dim index As Integer = (arcIndex + 4 * i) Mod segments.Count
+            Dim arc = TryCast(segments(index), ToolShapes.ArcSegment2D)
+            If arc Is Nothing OrElse Not IsFinite(arc.Radius) OrElse
+               arc.Radius <= 0.0 Then Return Nothing
+
+            Dim flank1 = TryCast(segments((index + 1) Mod segments.Count), ToolShapes.LineSegment2D)
+            Dim cap = TryCast(segments((index + 2) Mod segments.Count), ToolShapes.LineSegment2D)
+            Dim flank2 = TryCast(segments((index + 3) Mod segments.Count), ToolShapes.LineSegment2D)
+            If flank1 Is Nothing OrElse cap Is Nothing OrElse flank2 Is Nothing Then Return Nothing
+            If flank1.Length <= numericalTolerance OrElse
+               flank2.Length <= numericalTolerance Then Return Nothing
+
+            radii(i) = arc.Radius
+            webs(i) = cap.Length
+            If Not IsFinite(webs(i)) OrElse webs(i) <= numericalTolerance Then Return Nothing
+
+            capX(i) = cap.StartPointD.X / 2.0 + cap.EndPointD.X / 2.0
+            capY(i) = cap.StartPointD.Y / 2.0 + cap.EndPointD.Y / 2.0
+            If Not IsFinite(capX(i)) OrElse Not IsFinite(capY(i)) Then Return Nothing
+        Next
+
+        If radii.Max() - radii.Min() > numericalTolerance OrElse
+           webs.Max() - webs.Min() > numericalTolerance Then Return Nothing
+
+        Dim widths(1) As Double
+        For axis As Integer = 0 To 1
+            Dim dx As Double = capX(axis + 2) - capX(axis)
+            Dim dy As Double = capY(axis + 2) - capY(axis)
+            widths(axis) = Math.Sqrt(dx * dx + dy * dy)
+            If Not IsFinite(widths(axis)) OrElse widths(axis) <= numericalTolerance Then Return Nothing
+        Next
+        If Math.Abs(widths(0) - widths(1)) > numericalTolerance Then Return Nothing
+
+        Dim nominalRadius As Double = radii.Average()
+        Dim nominalWeb As Double = webs.Average()
+        Dim nominalWidth As Double = widths(0) / 2.0 + widths(1) / 2.0
+
+        If Not IsFinite(nominalRadius) OrElse Not IsFinite(nominalWeb) OrElse
+           Not IsFinite(nominalWidth) OrElse nominalRadius <= 0.0 OrElse
+           nominalWeb <= 0.0 OrElse nominalWeb >= nominalWidth OrElse
+           nominalRadius >= (nominalWidth - nominalWeb) / 2.0 Then Return Nothing
+
+        Dim centerX As Double = capX(0) / 4.0 + capX(1) / 4.0 + capX(2) / 4.0 + capX(3) / 4.0
+        Dim centerY As Double = capY(0) / 4.0 + capY(1) / 4.0 + capY(2) / 4.0 + capY(3) / 4.0
+        If Not IsFinite(centerX) OrElse Not IsFinite(centerY) Then Return Nothing
+
+        ' Rebuild the measured nominal shape and require rigid equivalence.
+        ' This rejects malformed arms, unequal leg widths, skew, non-tangent
+        ' arcs, wrong sweeps and nonstandard profiles. No scaling is used.
+        Dim nominalShape As New ToolShapes.CornerRadiusToolShape(
+            nominalRadius, nominalWeb, nominalWidth)
+        Dim nominalPath = nominalShape.CuttingProfile
+        If Not HasMatchingSegmentStructure(partPath, nominalPath, numericalTolerance) Then Return Nothing
+
+        ' The standard Corner Radius has fourfold rotational symmetry.
+        Dim indexedMatch = MatchStandardPaths(
+            partPath, nominalPath, True, 0.0, numericalTolerance)
+        If indexedMatch Is Nothing Then Return Nothing
+
+        Dim best As StandardShapeMatchResult = Nothing
+        Dim bestClass As Integer = Integer.MaxValue
+        Dim bestMaximum As Double = Double.MaxValue
+        Dim bestTotal As Double = Double.MaxValue
+
+        For Each member As ToolSetupMember In AppData.ToolSetupMembers
+            If member.ToolSetupID <> toolSetupID Then Continue For
+            Dim station = AppData.StationsTable.Rows.FirstOrDefault(
+                Function(s) CInt(s("ID")) = member.StationID)
+            If station Is Nothing Then Continue For
+            Dim tool As Tool = AppData.ToolCrib.FirstOrDefault(
+                Function(t) t.ID = member.ToolID)
+            If tool Is Nothing OrElse tool.TypeID <> 20 Then Continue For
+
+            Dim toolRadius As Double
+            Dim toolWidth As Double
+            Dim toolWeb As Double
+            If Not TryGetPositiveToolDimension(tool, "Radius", toolRadius) OrElse
+               Not TryGetPositiveToolDimension(tool, "Width", toolWidth) OrElse
+               Not TryGetPositiveToolDimension(tool, "Web", toolWeb) Then Continue For
+
+            ' Compare every physical measurement, not just the averages.
+            ' Do not use the shape's Web property: it currently returns Width.
+            If webs.Any(Function(w) Math.Abs(toolWeb - w) > numericalTolerance) Then Continue For
+            If radii.Any(Function(r) Not IsDimensionWithinHoleTolerance(
+                toolRadius, r, plusTolerance, minusTolerance)) Then Continue For
+            If widths.Any(Function(w) Not IsDimensionWithinHoleTolerance(
+                toolWidth, w, plusTolerance, minusTolerance)) Then Continue For
+
+            Dim shape As ToolShapes.ToolShape = Nothing
+            If Not ToolShapeResolver.TryResolve(member.ID, tool, shape) Then Continue For
+            If Not TypeOf shape Is ToolShapes.CornerRadiusToolShape Then Continue For
+            If Not HasMatchingSegmentStructure(partPath, shape.CuttingProfile,
+                                               numericalTolerance) Then Continue For
+
+            Dim orientation As StandardShapeMatchResult = indexedMatch
+            If Not IsAutoIndexStation(member) Then
+                If Not IsFinite(member.IndexAngle) Then Continue For
+                orientation = MatchStandardPaths(
+                    partPath, nominalPath, False, member.IndexAngle, numericalTolerance)
+                If orientation Is Nothing Then Continue For
+            End If
+
+            If TryImproveToleranceRank(toolRadius - nominalRadius,
+                                       toolWidth - nominalWidth, numericalTolerance,
+                                       bestClass, bestMaximum, bestTotal) Then
+                best = New StandardShapeMatchResult With {
+                    .ToolSetupMemberID = member.ID,
+                    .X = centerX,
+                    .Y = centerY,
+                    .Angle = orientation.Angle
+                }
+            End If
+        Next
+
+        Return best
+    End Function
+
+    Public Shared Function FindToleranceSingleDPunch(
+        profile As GeoProfile,
+        toolSetupID As Integer,
+        machineDef As MachineDefinition,
+        numericalTolerance As Double) As StandardShapeMatchResult
+
+        Return FindToleranceDPunch(profile, toolSetupID, machineDef,
+                                   numericalTolerance, 21)
+    End Function
+
+    Public Shared Function FindToleranceDoubleDPunch(
+        profile As GeoProfile,
+        toolSetupID As Integer,
+        machineDef As MachineDefinition,
+        numericalTolerance As Double) As StandardShapeMatchResult
+
+        Return FindToleranceDPunch(profile, toolSetupID, machineDef,
+                                   numericalTolerance, 22)
+    End Function
+
+    Private Shared Function FindToleranceDPunch(
+        profile As GeoProfile,
+        toolSetupID As Integer,
+        machineDef As MachineDefinition,
+        numericalTolerance As Double,
+        typeID As Integer) As StandardShapeMatchResult
+
+        If typeID <> 21 AndAlso typeID <> 22 Then Return Nothing
+        If machineDef Is Nothing OrElse Not IsFinite(numericalTolerance) OrElse
+           numericalTolerance <= 0.0 Then Return Nothing
+
+        Dim plusTolerance As Double = Math.Max(0.0, machineDef.Hole_Plus_Tolerance)
+        Dim minusTolerance As Double = Math.Max(0.0, machineDef.Hole_Minus_Tolerance)
+        If Not IsFinite(plusTolerance) OrElse Not IsFinite(minusTolerance) Then Return Nothing
+        If plusTolerance = 0.0 AndAlso minusTolerance = 0.0 Then Return Nothing
+
+        Dim expectedCount As Integer = If(typeID = 21, 2, 4)
+        If profile Is Nothing OrElse profile.Segments Is Nothing OrElse
+           profile.Segments.Count <> expectedCount Then Return Nothing
+
+        Dim partPath = GetStandardShapeComparisonPath(profile, numericalTolerance)
+        If partPath Is Nothing Then Return Nothing
+
+        Dim segments = partPath.Segments.ToList()
+        Dim arcs = segments.OfType(Of ToolShapes.ArcSegment2D)().ToList()
+        Dim lines = segments.OfType(Of ToolShapes.LineSegment2D)().ToList()
+        Dim expectedPairs As Integer = expectedCount \ 2
+        If segments.Count <> expectedCount OrElse
+           arcs.Count <> expectedPairs OrElse lines.Count <> expectedPairs Then Return Nothing
+
+        Dim diameters As New List(Of Double)
+        For Each arc In arcs
+            If Not IsFinite(arc.Radius) OrElse arc.Radius <= 0.0 OrElse
+               Not IsFinite(arc.CenterD.X) OrElse Not IsFinite(arc.CenterD.Y) Then Return Nothing
+            Dim diameter As Double = 2.0 * arc.Radius
+            If Not IsFinite(diameter) Then Return Nothing
+            diameters.Add(diameter)
+        Next
+        For Each line In lines
+            If Not IsFinite(line.Length) OrElse line.Length <= numericalTolerance Then Return Nothing
+        Next
+
+        Dim centerX As Double
+        Dim centerY As Double
+        Dim widths As New List(Of Double)
+        Dim nominalDiameter As Double
+
+        If typeID = 21 Then
+            ' SINGLE D: one flat and one arc. The arc center is the tool origin.
+            ' Width is the distance from the flat to the opposite circle extremity,
+            ' not the flat chord length or the distance to the bounding-box center.
+            Dim arc = arcs(0)
+            Dim flat = lines(0)
+            centerX = arc.CenterD.X
+            centerY = arc.CenterD.Y
+            nominalDiameter = diameters(0)
+
+            Dim sweep As Double = ToolShapes.Geometry2D.GetDirectedArcSweep(
+                arc.StartAngle, arc.EndAngle, arc.IsClockwise)
+            If Not IsFinite(sweep) OrElse sweep <= 0.0 OrElse sweep >= 2.0 * Math.PI Then Return Nothing
+
+            ' Direction toward the middle of the retained circular arc. The
+            ' signed projection handles both minor and major arc D profiles.
+            Dim middleAngle As Double = arc.StartAngle +
+                If(arc.IsClockwise, -sweep / 2.0, sweep / 2.0)
+            Dim flatX As Double = flat.StartPointD.X / 2.0 + flat.EndPointD.X / 2.0
+            Dim flatY As Double = flat.StartPointD.Y / 2.0 + flat.EndPointD.Y / 2.0
+            Dim width As Double = arc.Radius +
+                (centerX - flatX) * Math.Cos(middleAngle) +
+                (centerY - flatY) * Math.Sin(middleAngle)
+            widths.Add(width)
+
+        Else
+            ' DOUBLE D: two opposite parallel flats and two arcs sharing
+            ' the same circle. The measured Width is the flat-to-flat span.
+            For i As Integer = 0 To segments.Count - 1
+                Dim nextIndex As Integer = (i + 1) Mod segments.Count
+                If TypeOf segments(i) Is ToolShapes.LineSegment2D Then
+                    If Not TypeOf segments(nextIndex) Is ToolShapes.ArcSegment2D Then Return Nothing
+                Else
+                    If Not TypeOf segments(nextIndex) Is ToolShapes.LineSegment2D Then Return Nothing
+                End If
+            Next
+            If Math.Abs(arcs(0).Radius - arcs(1).Radius) > numericalTolerance OrElse
+               Not PointsMatch(arcs(0).CenterD.X, arcs(0).CenterD.Y,
+                               arcs(1).CenterD, numericalTolerance) Then Return Nothing
+
+            centerX = arcs(0).CenterD.X / 2.0 + arcs(1).CenterD.X / 2.0
+            centerY = arcs(0).CenterD.Y / 2.0 + arcs(1).CenterD.Y / 2.0
+            nominalDiameter = diameters(0) / 2.0 + diameters(1) / 2.0
+
+            For Each flat In lines
+                Dim flatX As Double = flat.StartPointD.X / 2.0 + flat.EndPointD.X / 2.0
+                Dim flatY As Double = flat.StartPointD.Y / 2.0 + flat.EndPointD.Y / 2.0
+                Dim dx As Double = flatX - centerX
+                Dim dy As Double = flatY - centerY
+                widths.Add(2.0 * Math.Sqrt(dx * dx + dy * dy))
+            Next
+        End If
+
+        If Not IsFinite(centerX) OrElse Not IsFinite(centerY) OrElse
+           Not IsFinite(nominalDiameter) OrElse
+           widths.Any(Function(w) Not IsFinite(w) OrElse w <= 0.0 OrElse
+                                  w >= nominalDiameter) Then Return Nothing
+
+        ' Double D requires equal offsets from the common arc center.
+        If widths.Max() - widths.Min() > numericalTolerance Then Return Nothing
+        Dim nominalWidth As Double = widths.Average()
+        If Not IsFinite(nominalWidth) OrElse nominalWidth <= 0.0 OrElse
+           nominalWidth >= nominalDiameter Then Return Nothing
+
+        ' Rebuild the measured D and rigidly validate every segment. This
+        ' rejects malformed flats, incorrect arc sweeps, displaced arc centers
+        ' and asymmetric profiles without changing any PartGeo.
+        Dim nominalShape As ToolShapes.ToolShape
+        If typeID = 21 Then
+            nominalShape = New ToolShapes.SingleDToolShape(nominalDiameter, nominalWidth)
+        Else
+            nominalShape = New ToolShapes.DoubleDToolShape(nominalDiameter, nominalWidth)
+        End If
+        Dim nominalPath = nominalShape.CuttingProfile
+        If Not HasMatchingSegmentStructure(partPath, nominalPath, numericalTolerance) Then Return Nothing
+
+        Dim indexedMatch = MatchStandardPaths(
+            partPath, nominalPath, True, 0.0, numericalTolerance)
+        If indexedMatch Is Nothing Then Return Nothing
+
+        Dim best As StandardShapeMatchResult = Nothing
+        Dim bestClass As Integer = Integer.MaxValue
+        Dim bestMaximum As Double = Double.MaxValue
+        Dim bestTotal As Double = Double.MaxValue
+
+        For Each member As ToolSetupMember In AppData.ToolSetupMembers
+            If member.ToolSetupID <> toolSetupID Then Continue For
+            Dim station = AppData.StationsTable.Rows.FirstOrDefault(
+                Function(s) CInt(s("ID")) = member.StationID)
+            If station Is Nothing Then Continue For
+            Dim tool As Tool = AppData.ToolCrib.FirstOrDefault(
+                Function(t) t.ID = member.ToolID)
+            If tool Is Nothing OrElse tool.TypeID <> typeID Then Continue For
+
+            Dim toolDiameter As Double
+            Dim toolWidth As Double
+            If Not TryGetPositiveToolDimension(tool, "Diameter", toolDiameter) OrElse
+               Not TryGetPositiveToolDimension(tool, "Width", toolWidth) Then Continue For
+            If toolWidth >= toolDiameter Then Continue For
+
+            If diameters.Any(Function(d) Not IsDimensionWithinHoleTolerance(
+                toolDiameter, d, plusTolerance, minusTolerance)) Then Continue For
+            If widths.Any(Function(w) Not IsDimensionWithinHoleTolerance(
+                toolWidth, w, plusTolerance, minusTolerance)) Then Continue For
+
+            Dim shape As ToolShapes.ToolShape = Nothing
+            If Not ToolShapeResolver.TryResolve(member.ID, tool, shape) Then Continue For
+            If typeID = 21 AndAlso Not TypeOf shape Is ToolShapes.SingleDToolShape Then Continue For
+            If typeID = 22 AndAlso Not TypeOf shape Is ToolShapes.DoubleDToolShape Then Continue For
+            If Not HasMatchingSegmentStructure(partPath, shape.CuttingProfile,
+                                               numericalTolerance) Then Continue For
+
+            Dim orientation As StandardShapeMatchResult = indexedMatch
+            If Not IsAutoIndexStation(member) Then
+                If Not IsFinite(member.IndexAngle) Then Continue For
+                orientation = MatchStandardPaths(
+                    partPath, nominalPath, False, member.IndexAngle, numericalTolerance)
+                If orientation Is Nothing Then Continue For
+            End If
+
+            If TryImproveToleranceRank(toolDiameter - nominalDiameter,
+                                       toolWidth - nominalWidth, numericalTolerance,
+                                       bestClass, bestMaximum, bestTotal) Then
+                best = New StandardShapeMatchResult With {
+                    .ToolSetupMemberID = member.ID,
+                    .X = centerX,
+                    .Y = centerY,
+                    .Angle = orientation.Angle
+                }
+            End If
+        Next
+
+        Return best
+    End Function
+
+    ' Single-hit tolerance fallback for sharp and uniformly rounded trapezoids.
+    ' Length is the theoretical long base (not the rounded bounding box).
+    ' Width is the base separation. Side angle and corner radius are exact.
+    Public Shared Function FindToleranceTrapezoidPunch(
+        profile As GeoProfile,
+        toolSetupID As Integer,
+        machineDef As MachineDefinition,
+        numericalTolerance As Double) As StandardShapeMatchResult
+
+        Const angleTolerance As Double = 0.000001 ' Degrees; numerical only.
+        If machineDef Is Nothing OrElse
+           Not IsFinite(numericalTolerance) OrElse numericalTolerance <= 0.0 Then Return Nothing
+        Dim plusTolerance As Double = Math.Max(0.0, machineDef.Hole_Plus_Tolerance)
+        Dim minusTolerance As Double = Math.Max(0.0, machineDef.Hole_Minus_Tolerance)
+        If Not IsFinite(plusTolerance) OrElse Not IsFinite(minusTolerance) Then Return Nothing
+        If plusTolerance = 0.0 AndAlso minusTolerance = 0.0 Then Return Nothing
+
+        Dim partPath = GetStandardShapeComparisonPath(profile, numericalTolerance)
+        If partPath Is Nothing Then Return Nothing
+        Dim segments = partPath.Segments.ToList()
+        Dim lines = segments.OfType(Of ToolShapes.LineSegment2D)().ToList()
+        Dim arcCount As Integer = segments.OfType(Of ToolShapes.ArcSegment2D)().Count()
+        If lines.Count <> 4 OrElse (arcCount <> 0 AndAlso arcCount <> 4) OrElse
+           segments.Count <> lines.Count + arcCount OrElse
+           profile.Segments.Count <> segments.Count Then Return Nothing
+
+        Dim radii As New List(Of Double)
+        If arcCount = 4 Then
+            For i As Integer = 0 To profile.Segments.Count - 1
+                Dim entry = profile.Segments(i)
+                Dim nextEntry = profile.Segments((i + 1) Mod profile.Segments.Count)
+                If TypeOf entry.Entity Is GeoLine Then
+                    If Not TypeOf nextEntry.Entity Is GeoArc Then Return Nothing
+                Else
+                    Dim arc = TryCast(entry.Entity, GeoArc)
+                    If arc Is Nothing OrElse arc.Center Is Nothing OrElse
+                       Not TypeOf nextEntry.Entity Is GeoLine OrElse
+                       Not IsFinite(arc.Radius) OrElse arc.Radius <= 0.0 Then Return Nothing
+                    radii.Add(arc.Radius)
+                End If
+            Next
+            If radii.Count <> 4 OrElse
+               radii.Max() - radii.Min() > numericalTolerance Then Return Nothing
+        End If
+        Dim nominalRadius As Double = If(arcCount = 4, radii.Average(), 0.0)
+
+        ' Work in local Double coordinates to avoid subtracting large world
+        ' coordinates repeatedly. Intersect the four supporting straight lines;
+        ' this recovers the unfilleted vertices without changing PartGeo.
+        Dim originX As Double = lines(0).StartPointD.X
+        Dim originY As Double = lines(0).StartPointD.Y
+        Dim sx(3), sy(3), ux(3), uy(3) As Double
+        For i As Integer = 0 To 3
+            sx(i) = lines(i).StartPointD.X - originX
+            sy(i) = lines(i).StartPointD.Y - originY
+            Dim dx As Double = lines(i).EndPointD.X - lines(i).StartPointD.X
+            Dim dy As Double = lines(i).EndPointD.Y - lines(i).StartPointD.Y
+            Dim length As Double = Math.Sqrt(dx * dx + dy * dy)
+            If Not IsFinite(sx(i)) OrElse Not IsFinite(sy(i)) OrElse
+               Not IsFinite(length) OrElse length <= numericalTolerance Then Return Nothing
+            ux(i) = dx / length
+            uy(i) = dy / length
+        Next
+
+        Dim vx(3), vy(3) As Double
+        For i As Integer = 0 To 3
+            Dim j As Integer = (i + 1) Mod 4
+            Dim cross As Double = ux(i) * uy(j) - uy(i) * ux(j)
+            If Math.Abs(cross) <= 0.000000000001 Then Return Nothing
+            Dim distance As Double =
+                ((sx(j) - sx(i)) * uy(j) - (sy(j) - sy(i)) * ux(j)) / cross
+            vx(i) = sx(i) + distance * ux(i)
+            vy(i) = sy(i) + distance * uy(i)
+            If Not IsFinite(vx(i)) OrElse Not IsFinite(vy(i)) Then Return Nothing
+        Next
+
+        ' Vertex i is the intersection at the end of side i.
+        Dim sideLengths(3), midX(3), midY(3) As Double
+        For i As Integer = 0 To 3
+            Dim previous As Integer = (i + 3) Mod 4
+            Dim dx As Double = vx(i) - vx(previous)
+            Dim dy As Double = vy(i) - vy(previous)
+            sideLengths(i) = Math.Sqrt(dx * dx + dy * dy)
+            If Not IsFinite(sideLengths(i)) OrElse
+               sideLengths(i) <= numericalTolerance Then Return Nothing
+            midX(i) = vx(previous) + dx / 2.0
+            midY(i) = vy(previous) + dy / 2.0
+        Next
+
+        ' Only an opposite parallel pair with unequal lengths can be the bases.
+        ' The equal-leg, symmetric geometry is verified by a rigid path match.
+        Dim longBase As Integer = -1
+        Dim parallelAllowance As Double = Math.Sin(angleTolerance * Math.PI / 180.0)
+        For i As Integer = 0 To 1
+            Dim j As Integer = i + 2
+            If Math.Abs(ux(i) * uy(j) - uy(i) * ux(j)) > parallelAllowance Then Continue For
+            If Math.Abs(sideLengths(i) - sideLengths(j)) <= numericalTolerance Then Continue For
+            If longBase >= 0 Then Return Nothing
+            longBase = If(sideLengths(i) > sideLengths(j), i, j)
+        Next
+        If longBase < 0 Then Return Nothing
+
+        Dim shortBase As Integer = (longBase + 2) Mod 4
+        Dim leg1 As Integer = (longBase + 1) Mod 4
+        Dim leg2 As Integer = (longBase + 3) Mod 4
+        Dim nominalLength As Double = sideLengths(longBase)
+        Dim nominalWidth As Double = Math.Abs(
+            ux(longBase) * (midY(shortBase) - midY(longBase)) -
+            uy(longBase) * (midX(shortBase) - midX(longBase)))
+        If Not IsFinite(nominalWidth) OrElse nominalWidth <= numericalTolerance Then Return Nothing
+
+        Dim legAngles(1) As Double
+        Dim legIndices As Integer() = {leg1, leg2}
+        For i As Integer = 0 To 1
+            Dim j As Integer = legIndices(i)
+            Dim cross As Double = Math.Abs(ux(longBase) * uy(j) - uy(longBase) * ux(j))
+            Dim dot As Double = Math.Abs(ux(longBase) * ux(j) + uy(longBase) * uy(j))
+            legAngles(i) = Math.Atan2(cross, dot) * 180.0 / Math.PI
+            If Not IsFinite(legAngles(i)) OrElse legAngles(i) <= 0.0 OrElse
+               legAngles(i) >= 90.0 Then Return Nothing
+        Next
+        If Math.Abs(legAngles(0) - legAngles(1)) > angleTolerance Then Return Nothing
+        Dim nominalAngle As Double = (legAngles(0) + legAngles(1)) / 2.0
+
+        ' Rebuild the part's nominal geometry. This rejects skewed trapezoids,
+        ' invalid fillets, wrong sweeps and non-tangent arcs, without scaling.
+        Dim nominalShape As ToolShapes.TrapezoidToolShape
+        Try
+            nominalShape = New ToolShapes.TrapezoidToolShape(
+                nominalLength, nominalWidth, nominalAngle, nominalRadius)
+        Catch ex As ArgumentException
+            Return Nothing
+        End Try
+        Dim nominalPath = nominalShape.CuttingProfile
+        If Not HasMatchingSegmentStructure(partPath, nominalPath, numericalTolerance) Then Return Nothing
+        ' Local +X follows the long base with the short base on its left.
+        ' This disambiguates the orientation even for nearly rectangular tools.
+        Dim axisX As Double = ux(longBase)
+        Dim axisY As Double = uy(longBase)
+        If axisX * (midY(shortBase) - midY(longBase)) -
+           axisY * (midX(shortBase) - midX(longBase)) < 0.0 Then
+            axisX = -axisX
+            axisY = -axisY
+        End If
+        Dim axisAngle As Double = Math.Atan2(axisY, axisX) * 180.0 / Math.PI
+        Dim indexedMatch = MatchStandardPaths(partPath, nominalPath, False,
+                                             axisAngle, numericalTolerance)
+        If indexedMatch Is Nothing Then Return Nothing
+
+        Dim centerX As Double = originX + (midX(longBase) + midX(shortBase)) / 2.0
+        Dim centerY As Double = originY + (midY(longBase) + midY(shortBase)) / 2.0
+        If Not IsFinite(centerX) OrElse Not IsFinite(centerY) Then Return Nothing
+        If Not PointsMatch(centerX, centerY, New PointD(indexedMatch.X, indexedMatch.Y),
+                           numericalTolerance) Then Return Nothing
+
+        Dim best As StandardShapeMatchResult = Nothing
+        Dim bestClass As Integer = Integer.MaxValue
+        Dim bestMaximum As Double = Double.MaxValue
+        Dim bestTotal As Double = Double.MaxValue
+
+        For Each member As ToolSetupMember In AppData.ToolSetupMembers
+            If member.ToolSetupID <> toolSetupID Then Continue For
+            Dim station = AppData.StationsTable.Rows.FirstOrDefault(
+                Function(s) CInt(s("ID")) = member.StationID)
+            If station Is Nothing Then Continue For
+            Dim tool As Tool = AppData.ToolCrib.FirstOrDefault(
+                Function(t) t.ID = member.ToolID)
+            If tool Is Nothing OrElse tool.TypeID <> 23 Then Continue For
+
+            Dim toolLength As Double
+            Dim toolWidth As Double
+            Dim toolAngle As Double
+            If Not TryGetPositiveToolDimension(tool, "Length", toolLength) OrElse
+               Not TryGetPositiveToolDimension(tool, "Width", toolWidth) OrElse
+               Not TryGetPositiveToolDimension(tool, "Angle", toolAngle) Then Continue For
+            If toolAngle >= 90.0 OrElse legAngles.Any(
+                Function(a) Math.Abs(a - toolAngle) > angleTolerance) Then Continue For
+            If Not IsDimensionWithinHoleTolerance(toolLength, nominalLength, plusTolerance, minusTolerance) OrElse
+               Not IsDimensionWithinHoleTolerance(toolWidth, nominalWidth, plusTolerance, minusTolerance) Then Continue For
+
+            Dim shape As ToolShapes.ToolShape = Nothing
+            If Not ToolShapeResolver.TryResolve(member.ID, tool, shape) Then Continue For
+            If Not TypeOf shape Is ToolShapes.TrapezoidToolShape Then Continue For
+            If Not HasMatchingSegmentStructure(partPath, shape.CuttingProfile,
+                                               numericalTolerance) Then Continue For
+            Dim toolArcs = shape.CuttingProfile.Segments.
+                OfType(Of ToolShapes.ArcSegment2D)().ToList()
+            If toolArcs.Count <> arcCount Then Continue For
+            If arcCount = 4 AndAlso toolArcs.Any(
+                Function(a) radii.Any(Function(r) Math.Abs(a.Radius - r) > numericalTolerance)) Then Continue For
+
+            Dim orientation As StandardShapeMatchResult = indexedMatch
+            If Not IsAutoIndexStation(member) Then
+                If Not IsFinite(member.IndexAngle) Then Continue For
+                ' Trapezoids are directional: 180 degrees is not equivalent.
+                Dim delta As Double = (member.IndexAngle - axisAngle) * Math.PI / 180.0
+                If Math.Cos(delta) <= 0.0 Then Continue For
+                orientation = MatchStandardPaths(partPath, nominalPath, False,
+                                                 member.IndexAngle, numericalTolerance)
+                If orientation Is Nothing Then Continue For
+            End If
+
+            If TryImproveToleranceRank(toolLength - nominalLength, toolWidth - nominalWidth,
+                                       numericalTolerance, bestClass, bestMaximum, bestTotal) Then
+                best = New StandardShapeMatchResult With {
+                    .ToolSetupMemberID = member.ID,
+                    .X = centerX,
+                    .Y = centerY,
+                    .Angle = orientation.Angle
+                }
+            End If
+        Next
+        Return best
+    End Function
+
+    ' Single-hit tolerance fallback for directional keyholes.
+    ' The origin is the midpoint of overall length on the common centerline.
+    Public Shared Function FindToleranceKeyholePunch(
+        profile As GeoProfile,
+        toolSetupID As Integer,
+        machineDef As MachineDefinition,
+        numericalTolerance As Double) As StandardShapeMatchResult
+
+        If machineDef Is Nothing OrElse
+           Not IsFinite(numericalTolerance) OrElse numericalTolerance <= 0.0 Then Return Nothing
+        Dim plusTolerance As Double = Math.Max(0.0, machineDef.Hole_Plus_Tolerance)
+        Dim minusTolerance As Double = Math.Max(0.0, machineDef.Hole_Minus_Tolerance)
+        If Not IsFinite(plusTolerance) OrElse Not IsFinite(minusTolerance) Then Return Nothing
+        If plusTolerance = 0.0 AndAlso minusTolerance = 0.0 Then Return Nothing
+
+        Dim partPath = GetStandardShapeComparisonPath(profile, numericalTolerance)
+        If partPath Is Nothing Then Return Nothing
+        Dim segments = partPath.Segments.ToList()
+        If segments.Count <> 4 OrElse profile.Segments.Count <> 4 OrElse
+           segments.OfType(Of ToolShapes.LineSegment2D)().Count() <> 2 OrElse
+           segments.OfType(Of ToolShapes.ArcSegment2D)().Count() <> 2 Then Return Nothing
+
+        Dim arcs = profile.Segments.Select(Function(s) s.Entity).
+            OfType(Of GeoArc)().ToList()
+        If arcs.Count <> 2 Then Return Nothing
+        For Each arc As GeoArc In arcs
+            If arc.Center Is Nothing OrElse Not IsFinite(arc.Center.X) OrElse
+               Not IsFinite(arc.Center.Y) OrElse Not IsFinite(arc.Radius) OrElse
+               arc.Radius <= 0.0 Then Return Nothing
+        Next
+
+        Dim major = If(arcs(0).Radius > arcs(1).Radius, arcs(0), arcs(1))
+        Dim minor = If(arcs(0).Radius > arcs(1).Radius, arcs(1), arcs(0))
+        ' Equal ends describe an obround, not a directional keyhole.
+        If major.Radius - minor.Radius <= numericalTolerance Then Return Nothing
+
+        Dim dx As Double = minor.Center.X - major.Center.X
+        Dim dy As Double = minor.Center.Y - major.Center.Y
+        Dim apart As Double = Math.Sqrt(dx * dx + dy * dy)
+        Dim nominalMajor As Double = 2.0 * major.Radius
+        Dim nominalMinor As Double = 2.0 * minor.Radius
+        Dim nominalLength As Double = apart + major.Radius + minor.Radius
+        If Not IsFinite(apart) OrElse Not IsFinite(nominalLength) OrElse
+           Not IsFinite(nominalMajor) OrElse Not IsFinite(nominalMinor) OrElse
+           Not HasValidKeyholeConnector(nominalLength, nominalMajor, nominalMinor,
+                                        numericalTolerance) Then Return Nothing
+
+        ' Preserve V24/V25: not the midpoint between the arc centers.
+        Dim offset As Double = (apart + minor.Radius - major.Radius) / 2.0
+        Dim centerX As Double = major.Center.X + dx / apart * offset
+        Dim centerY As Double = major.Center.Y + dy / apart * offset
+        If Not IsFinite(centerX) OrElse Not IsFinite(centerY) Then Return Nothing
+        Dim axisAngle As Double = Math.Atan2(dy, dx) * 180.0 / Math.PI
+
+        ' Rebuild the exact nominal keyhole and verify the original arcs,
+        ' including the major sweep, semicircle, lines, and their alignment.
+        Dim nominalShape As ToolShapes.KeyholeToolShape
+        Try
+            nominalShape = New ToolShapes.KeyholeToolShape(nominalLength, nominalMajor, nominalMinor)
+        Catch ex As ArgumentException
+            Return Nothing
+        End Try
+        Dim nominalPath = nominalShape.CuttingProfile
+        If Not HasMatchingSegmentStructure(partPath, nominalPath, numericalTolerance) Then Return Nothing
+        Dim indexedMatch = MatchStandardPaths(partPath, nominalPath, False,
+                                             axisAngle, numericalTolerance)
+        If indexedMatch Is Nothing OrElse
+           Not PointsMatch(centerX, centerY, New PointD(indexedMatch.X, indexedMatch.Y),
+                           numericalTolerance) Then Return Nothing
+
+        Dim best As StandardShapeMatchResult = Nothing
+        Dim bestClass As Integer = Integer.MaxValue
+        Dim bestMaximum As Double = Double.MaxValue
+        Dim bestTotal As Double = Double.MaxValue
+
+        For Each member As ToolSetupMember In AppData.ToolSetupMembers
+            If member.ToolSetupID <> toolSetupID Then Continue For
+            Dim station = AppData.StationsTable.Rows.FirstOrDefault(
+                Function(s) CInt(s("ID")) = member.StationID)
+            If station Is Nothing Then Continue For
+            Dim tool As Tool = AppData.ToolCrib.FirstOrDefault(
+                Function(t) t.ID = member.ToolID)
+            If tool Is Nothing OrElse tool.TypeID <> 24 Then Continue For
+
+            Dim toolLength As Double
+            Dim toolMajor As Double
+            Dim toolMinor As Double
+            If Not TryGetPositiveToolDimension(tool, "Length", toolLength) OrElse
+               Not TryGetPositiveToolDimension(tool, "Major Diameter", toolMajor) OrElse
+               Not TryGetPositiveToolDimension(tool, "Minor Diameter", toolMinor) Then Continue For
+            If Not HasValidKeyholeConnector(toolLength, toolMajor, toolMinor,
+                                            numericalTolerance) Then Continue For
+            If Not IsDimensionWithinHoleTolerance(toolLength, nominalLength, plusTolerance, minusTolerance) OrElse
+               Not IsDimensionWithinHoleTolerance(toolMajor, nominalMajor, plusTolerance, minusTolerance) OrElse
+               Not IsDimensionWithinHoleTolerance(toolMinor, nominalMinor, plusTolerance, minusTolerance) Then Continue For
+
+            Dim shape As ToolShapes.ToolShape = Nothing
+            If Not ToolShapeResolver.TryResolve(member.ID, tool, shape) Then Continue For
+            If Not TypeOf shape Is ToolShapes.KeyholeToolShape Then Continue For
+            If Not HasMatchingSegmentStructure(partPath, shape.CuttingProfile,
+                                               numericalTolerance) Then Continue For
+
+            Dim orientation As StandardShapeMatchResult = indexedMatch
+            If Not IsAutoIndexStation(member) Then
+                If Not IsFinite(member.IndexAngle) Then Continue For
+                Dim delta As Double = (member.IndexAngle - axisAngle) * Math.PI / 180.0
+                If Math.Cos(delta) <= 0.0 Then Continue For
+                orientation = MatchStandardPaths(partPath, nominalPath, False,
+                                                 member.IndexAngle, numericalTolerance)
+                If orientation Is Nothing Then Continue For
+            End If
+
+            If TryImproveToleranceRank(toolLength - nominalLength, toolMajor - nominalMajor,
+                                       toolMinor - nominalMinor, numericalTolerance,
+                                       bestClass, bestMaximum, bestTotal) Then
+                best = New StandardShapeMatchResult With {
+                    .ToolSetupMemberID = member.ID,
+                    .X = centerX,
+                    .Y = centerY,
+                    .Angle = orientation.Angle
+                }
+            End If
+        Next
+        Return best
+    End Function
+
+    Private Shared Function HasValidKeyholeConnector(length As Double, majorDiameter As Double,
+                                                     minorDiameter As Double,
+                                                     numericalTolerance As Double) As Boolean
+        If Not IsFinite(length) OrElse Not IsFinite(majorDiameter) OrElse
+           Not IsFinite(minorDiameter) OrElse length <= 0.0 OrElse
+           minorDiameter <= 0.0 OrElse
+           (majorDiameter - minorDiameter) / 2.0 <= numericalTolerance Then Return False
+        Dim majorRadius As Double = majorDiameter / 2.0
+        Dim minorRadius As Double = minorDiameter / 2.0
+        Dim apart As Double = length - majorRadius - minorRadius
+        Dim halfChord As Double = Math.Sqrt((majorRadius - minorRadius) * (majorRadius + minorRadius))
+        ' Both connectors must extend from the major circle toward the minor end.
+        Return IsFinite(apart) AndAlso IsFinite(halfChord) AndAlso
+               apart - halfChord > numericalTolerance
+    End Function
+
+    ' Single-hit tolerance fallback for regular hexagons.
+    ' Across Flats is the full distance between opposite parallel sides.
+    Public Shared Function FindToleranceHexagonPunch(
+        profile As GeoProfile,
+        toolSetupID As Integer,
+        machineDef As MachineDefinition,
+        numericalTolerance As Double) As StandardShapeMatchResult
+
+        If machineDef Is Nothing OrElse
+           Not IsFinite(numericalTolerance) OrElse numericalTolerance <= 0.0 Then Return Nothing
+        Dim plusTolerance As Double = Math.Max(0.0, machineDef.Hole_Plus_Tolerance)
+        Dim minusTolerance As Double = Math.Max(0.0, machineDef.Hole_Minus_Tolerance)
+        If Not IsFinite(plusTolerance) OrElse Not IsFinite(minusTolerance) Then Return Nothing
+        If plusTolerance = 0.0 AndAlso minusTolerance = 0.0 Then Return Nothing
+
+        Dim partPath = GetStandardShapeComparisonPath(profile, numericalTolerance)
+        If partPath Is Nothing Then Return Nothing
+        Dim segments = partPath.Segments.ToList()
+        Dim lines = segments.OfType(Of ToolShapes.LineSegment2D)().ToList()
+        If segments.Count <> 6 OrElse lines.Count <> 6 OrElse
+           profile.Segments.Count <> 6 Then Return Nothing
+
+        ' Work relative to the first vertex to retain Double precision
+        ' even when the part is far from the world origin.
+        Dim originX As Double = lines(0).StartPointD.X
+        Dim originY As Double = lines(0).StartPointD.Y
+        Dim vx(5), vy(5), ux(5), uy(5), lengths(5) As Double
+        Dim centerX As Double = 0.0
+        Dim centerY As Double = 0.0
+        For i As Integer = 0 To 5
+            vx(i) = lines(i).StartPointD.X - originX
+            vy(i) = lines(i).StartPointD.Y - originY
+            Dim dx As Double = lines(i).EndPointD.X - lines(i).StartPointD.X
+            Dim dy As Double = lines(i).EndPointD.Y - lines(i).StartPointD.Y
+            lengths(i) = Math.Sqrt(dx * dx + dy * dy)
+            If Not IsFinite(vx(i)) OrElse Not IsFinite(vy(i)) OrElse
+               Not IsFinite(lengths(i)) OrElse lengths(i) <= numericalTolerance Then Return Nothing
+            ux(i) = dx / lengths(i)
+            uy(i) = dy / lengths(i)
+            centerX += vx(i) / 6.0
+            centerY += vy(i) / 6.0
+        Next
+        centerX += originX
+        centerY += originY
+        If Not IsFinite(centerX) OrElse Not IsFinite(centerY) Then Return Nothing
+
+        If lengths.Max() - lengths.Min() > numericalTolerance Then Return Nothing
+
+        ' Measure the flat spacing from both sides of every opposite pair.
+        ' The two measurements agree for a pair of parallel faces.
+        Dim flatSizes(5) As Double
+        For i As Integer = 0 To 5
+            Dim opposite As Integer = (i + 3) Mod 6
+            Dim cross As Double = ux(i) * uy(opposite) - uy(i) * ux(opposite)
+            Dim dot As Double = ux(i) * ux(opposite) + uy(i) * uy(opposite)
+            If Math.Abs(cross) * Math.Max(lengths(i), lengths(opposite)) > numericalTolerance OrElse
+               dot >= 0.0 Then Return Nothing
+            ' Distance to midpoint of the opposing face, projected onto
+            ' the first face's unit normal; never use world bounding boxes.
+            Dim nextOpposite As Integer = (opposite + 1) Mod 6
+            Dim dx As Double = (vx(opposite) + vx(nextOpposite)) / 2.0 - vx(i)
+            Dim dy As Double = (vy(opposite) + vy(nextOpposite)) / 2.0 - vy(i)
+            flatSizes(i) = Math.Abs(ux(i) * dy - uy(i) * dx)
+            If Not IsFinite(flatSizes(i)) OrElse flatSizes(i) <= numericalTolerance Then Return Nothing
+        Next
+        If flatSizes.Max() - flatSizes.Min() > numericalTolerance Then Return Nothing
+        Dim nominalFlats As Double = flatSizes.Average()
+        If Not IsFinite(nominalFlats) Then Return Nothing
+        Dim nominalSide As Double = nominalFlats / Math.Sqrt(3.0)
+        If lengths.Any(Function(value) Math.Abs(value - nominalSide) > numericalTolerance) Then Return Nothing
+
+        ' Six equal lengths alone do not make a regular hexagon. The rigid
+        ' nominal comparison validates all angles, vertices and orientation.
+        Dim nominalShape As New ToolShapes.HexagonToolShape(nominalFlats)
+        Dim nominalPath = nominalShape.CuttingProfile
+        If Not HasMatchingSegmentStructure(partPath, nominalPath, numericalTolerance) Then Return Nothing
+        Dim indexedMatch = MatchStandardPaths(partPath, nominalPath, True, 0.0, numericalTolerance)
+        If indexedMatch Is Nothing OrElse
+           Not PointsMatch(centerX, centerY, New PointD(indexedMatch.X, indexedMatch.Y),
+                           numericalTolerance) Then Return Nothing
+
+        Dim best As StandardShapeMatchResult = Nothing
+        Dim bestClass As Integer = Integer.MaxValue
+        Dim bestMaximum As Double = Double.MaxValue
+        Dim bestTotal As Double = Double.MaxValue
+
+        For Each member As ToolSetupMember In AppData.ToolSetupMembers
+            If member.ToolSetupID <> toolSetupID Then Continue For
+            Dim station = AppData.StationsTable.Rows.FirstOrDefault(
+                Function(s) CInt(s("ID")) = member.StationID)
+            If station Is Nothing Then Continue For
+            Dim tool As Tool = AppData.ToolCrib.FirstOrDefault(
+                Function(t) t.ID = member.ToolID)
+            If tool Is Nothing OrElse tool.TypeID <> 27 Then Continue For
+            ' A tolerance match must satisfy all measured flat spacings.
+            Dim toolFlats As Double
+            If Not TryGetPositiveToolDimension(tool, "Across Flats", toolFlats) Then Continue For
+            If flatSizes.Any(Function(value) Not IsDimensionWithinHoleTolerance(
+                toolFlats, value, plusTolerance, minusTolerance)) Then Continue For
+
+            Dim shape As ToolShapes.ToolShape = Nothing
+            If Not ToolShapeResolver.TryResolve(member.ID, tool, shape) Then Continue For
+            If Not TypeOf shape Is ToolShapes.HexagonToolShape Then Continue For
+            If Not HasMatchingSegmentStructure(partPath, shape.CuttingProfile,
+                                               numericalTolerance) Then Continue For
+
+            Dim orientation As StandardShapeMatchResult = indexedMatch
+            If Not IsAutoIndexStation(member) Then
+                If Not IsFinite(member.IndexAngle) Then Continue For
+                ' MatchStandardPaths handles all six equivalent 60-degree
+                ' rotations while retaining the actual loaded station angle.
+                orientation = MatchStandardPaths(partPath, nominalPath, False,
+                                                 member.IndexAngle, numericalTolerance)
+                If orientation Is Nothing Then Continue For
+            End If
+
+            If TryImproveToleranceRank(toolFlats - nominalFlats, 0.0, numericalTolerance,
+                                       bestClass, bestMaximum, bestTotal) Then
+                best = New StandardShapeMatchResult With {
+                    .ToolSetupMemberID = member.ID,
+                    .X = centerX,
+                    .Y = centerY,
+                    .Angle = orientation.Angle
+                }
+            End If
+        Next
+        Return best
+    End Function
+
+    ' Three-dimension version of the existing oversize/mixed/undersize ranking.
+    Private Shared Function TryImproveToleranceRank(
+        dx As Double, dy As Double, dz As Double, numericalTolerance As Double,
+        ByRef bestClass As Integer, ByRef bestMaximum As Double,
+        ByRef bestTotal As Double) As Boolean
+
+        Dim hasOversize As Boolean = dx > numericalTolerance OrElse
+            dy > numericalTolerance OrElse dz > numericalTolerance
+        Dim hasUndersize As Boolean = dx < -numericalTolerance OrElse
+            dy < -numericalTolerance OrElse dz < -numericalTolerance
+        Dim rank As Integer
+        If Not hasUndersize Then
+            rank = 0
+        ElseIf hasOversize Then
+            rank = 1
+        Else
+            rank = 2
+        End If
+        Dim maximum As Double = Math.Max(Math.Abs(dx), Math.Max(Math.Abs(dy), Math.Abs(dz)))
+        Dim total As Double = Math.Abs(dx) + Math.Abs(dy) + Math.Abs(dz)
+        If rank < bestClass OrElse
+           (rank = bestClass AndAlso (maximum < bestMaximum OrElse
+            (maximum = bestMaximum AndAlso total < bestTotal))) Then
+            bestClass = rank
+            bestMaximum = maximum
+            bestTotal = total
+            Return True
+        End If
+        Return False
+    End Function
+
     ' Shared two-dimension ranking. Numerical noise is neutral for ranking only;
     ' it does not enlarge the configured manufacturing tolerance window.
     Private Shared Function TryImproveToleranceRank(
@@ -958,8 +1884,8 @@ Public Class AutoPunchingEngine
         Return Math.Abs(tw - pw) * Math.Max(ta.Radius, pa.Radius) <= tolerance
     End Function
 
-    ' Stage 4 regression: exercises the production matcher without modifying
-    ' AppData, tool setups, machine tolerances or machining features.
+    ' Stage 4 regression: exercises production matching with isolated test data.
+    ' Original AppData references are restored; nothing is persisted.
     Public Shared Sub TestStage4StandardMatching()
         Const tolerance As Double = 0.000001
         Const tx As Double = 1000000.123456789
@@ -986,7 +1912,10 @@ Public Class AutoPunchingEngine
             New ToolShapes.ObroundToolShape(0.600234567, 1.500123456),
             New ToolShapes.DiamondToolShape(0.583123456, 0.905234567, 0.05),
             New ToolShapes.DoubleDToolShape(0.640123456, 0.375234567),
-            New ToolShapes.KeyholeToolShape(1.343123456, 0.250234567, 0.093345678)
+            New ToolShapes.KeyholeToolShape(1.343123456, 0.250234567, 0.093345678),
+            New ToolShapes.SquareToolShape(0.750123456, 0.125),
+            New ToolShapes.RectangularToolShape(1.500123456, 0.600234567, 0.125),
+            New ToolShapes.CornerRadiusToolShape(0.25, 0.375, 2.0)
         }
 
         For Each shape In shapes
@@ -1049,10 +1978,1279 @@ Public Class AutoPunchingEngine
         check("Arc with same endpoints but wrong sweep rejected",
               Not SegmentsMatch(arc, oppositeArc, False, 1.0, 0.0, 0.0, 0.0, tolerance))
 
+        TestStage4RoundedRectangleTolerance(check)
+        TestStage4CornerRadiusTolerance(check)
+        TestStage4DTolerance(check)
+        TestStage4TrapezoidTolerance(check)
+        TestStage4KeyholeTolerance(check)
+        TestStage4HexagonTolerance(check)
+
         System.Diagnostics.Debug.WriteLine("------------------------------------")
         System.Diagnostics.Debug.WriteLine($"Passed: {passed}")
         System.Diagnostics.Debug.WriteLine($"Failed: {failed}")
         System.Diagnostics.Debug.WriteLine("====================================")
+    End Sub
+
+    ' Test-only fixtures: the global collection references are restored in
+    ' Finally. Run synchronously in the existing Debug regression harness.
+    Private Shared Sub TestStage4RoundedRectangleTolerance(
+        check As Action(Of String, Boolean))
+
+        Const tol As Double = 0.000001
+        Const tx As Double = 1000000.123456789
+        Const ty As Double = -1000000.234567891
+        Const rotation As Double = 37.125
+        Const radius As Double = 0.125
+        Const setupID As Integer = 1
+
+        Dim savedMembers = AppData.ToolSetupMembers
+        Dim savedTools = AppData.ToolCrib
+        Dim savedStations = AppData.StationsTable
+
+        Try
+            Dim tool As New Tool With {
+                .ID = 1, .TypeID = 17, .Description = "Stage 4 test rectangle",
+                .Attributes = New Dictionary(Of String, Object)
+            }
+            Dim member As New ToolSetupMember With {
+                .ID = 1, .ToolSetupID = setupID, .ToolID = tool.ID,
+                .StationID = 1, .IndexAngle = rotation
+            }
+            Dim station As New Newtonsoft.Json.Linq.JObject()
+            station("ID") = New Newtonsoft.Json.Linq.JValue(1)
+            station("AutoIndex") = New Newtonsoft.Json.Linq.JValue(True)
+
+            AppData.ToolCrib = New List(Of Tool) From {tool}
+            AppData.ToolSetupMembers = New List(Of ToolSetupMember) From {member}
+            AppData.StationsTable = New AppData.JsonTable(Of Newtonsoft.Json.Linq.JObject)()
+            AppData.StationsTable.Rows.Add(station)
+
+            Dim machine As New MachineDefinition With {
+                .Hole_Plus_Tolerance = 0.01,
+                .Hole_Minus_Tolerance = 0.005
+            }
+
+            Dim setTool As Action(Of Double, Double, Double) =
+                Sub(length, width, r)
+                    tool.Attributes("Length") = length
+                    tool.Attributes("Width") = width
+                    tool.Attributes("Corner Radius") = r
+                End Sub
+
+            Dim find As Func(Of GeoProfile, StandardShapeMatchResult) =
+                Function(p) FindToleranceSquareOrRectanglePunch(p, setupID, machine, tol)
+
+            Dim rectangle As New ToolShapes.RectangularToolShape(2.0, 1.0, radius)
+            Dim rounded As GeoProfile = Stage4TestGeoProfile(
+                Stage4TransformTestPath(rectangle.CuttingProfile, tx, ty, rotation, False), False)
+            Dim reversed As GeoProfile = Stage4TestGeoProfile(
+                Stage4TransformTestPath(rectangle.CuttingProfile, tx, ty, rotation, True), True)
+            Dim axisAligned As GeoProfile = Stage4TestGeoProfile(
+                rectangle.CuttingProfile, False)
+            Dim sharp As GeoProfile = Stage4TestGeoProfile(
+                New ToolShapes.RectangularToolShape(2.0, 1.0, 0.0).CuttingProfile, False)
+
+            setTool(2.004, 1.003, radius)
+            Dim result = find(rounded)
+            check("Rounded rectangle - oversize auto-index match",
+                  result IsNot Nothing AndAlso result.ToolSetupMemberID = member.ID)
+            check("Rounded rectangle - Double X center",
+                  result IsNot Nothing AndAlso Math.Abs(result.X - tx) <= 0.00000001)
+            check("Rounded rectangle - Double Y center",
+                  result IsNot Nothing AndAlso Math.Abs(result.Y - ty) <= 0.00000001)
+            check("Rounded rectangle - auto-index orientation modulo 180",
+                  result IsNot Nothing AndAlso
+                  Math.Abs(((result.Angle - rotation + 450.0) Mod 180.0) - 90.0) <= tol)
+            result = find(reversed)
+            check("Rounded rectangle - reversed profile and reversed entities",
+                  result IsNot Nothing AndAlso result.ToolSetupMemberID = member.ID)
+            check("Rounded rectangle - reversed center",
+                  result IsNot Nothing AndAlso Math.Abs(result.X - tx) <= 0.00000001 AndAlso
+                  Math.Abs(result.Y - ty) <= 0.00000001)
+
+            station("AutoIndex") = New Newtonsoft.Json.Linq.JValue(False)
+            member.IndexAngle = rotation
+            result = find(rounded)
+            check("Rounded rectangle - fixed correct angle",
+                  result IsNot Nothing AndAlso Math.Abs(result.Angle - rotation) <= tol)
+            check("Rounded rectangle - reversed fixed correct angle",
+                  find(reversed) IsNot Nothing)
+            member.IndexAngle = rotation + 13.0
+            check("Rounded rectangle - fixed incorrect angle rejected",
+                  find(rounded) Is Nothing)
+            member.IndexAngle = rotation + 90.0
+            check("Rounded rectangle - fixed incorrect X/Y mapping rejected",
+                  find(rounded) Is Nothing)
+            station("AutoIndex") = New Newtonsoft.Json.Linq.JValue(True)
+
+            setTool(1.997, 0.997, radius)
+            check("Rounded rectangle - undersize within minus tolerance",
+                  find(rounded) IsNot Nothing)
+            setTool(2.004, 0.997, radius)
+            check("Rounded rectangle - mixed size within limits",
+                  find(rounded) IsNot Nothing)
+
+            ' Test inclusive limits at the origin so translation roundoff
+            ' cannot move a dimension infinitesimally beyond its limit.
+            setTool(2.01, 1.01, radius)
+            check("Rounded rectangle - inclusive plus boundary",
+                  find(axisAligned) IsNot Nothing)
+            setTool(1.995, 0.995, radius)
+            check("Rounded rectangle - inclusive minus boundary",
+                  find(axisAligned) IsNot Nothing)
+            setTool(2.01001, 1.003, radius)
+            check("Rounded rectangle - length above plus tolerance rejected",
+                  find(axisAligned) Is Nothing)
+            setTool(2.004, 1.01001, radius)
+            check("Rounded rectangle - width above plus tolerance rejected",
+                  find(axisAligned) Is Nothing)
+            setTool(1.99499, 1.003, radius)
+            check("Rounded rectangle - length below minus tolerance rejected",
+                  find(axisAligned) Is Nothing)
+            setTool(2.004, 0.99499, radius)
+            check("Rounded rectangle - width below minus tolerance rejected",
+                  find(axisAligned) Is Nothing)
+            setTool(2.004, 1.003, radius + 0.002)
+            check("Rounded rectangle - wrong radius rejected despite hole tolerance",
+                  find(axisAligned) Is Nothing)
+            setTool(2.004, 1.003, radius - 0.002)
+            check("Rounded rectangle - smaller radius rejected despite hole tolerance",
+                  find(axisAligned) Is Nothing)
+            setTool(2.004, 1.003, 0.0)
+            check("Rounded rectangle - sharp punch rejected",
+                  find(axisAligned) Is Nothing)
+            check("Sharp rectangle - existing tolerance match retained",
+                  find(sharp) IsNot Nothing)
+            setTool(2.004, 1.003, radius)
+            check("Sharp rectangle - rounded punch rejected",
+                  find(sharp) Is Nothing)
+
+            Dim wrongCorner = Stage4TestGeoProfile(rectangle.CuttingProfile, False)
+            Dim firstArc = wrongCorner.Segments.Select(
+                Function(s) s.Entity).OfType(Of GeoArc)().First()
+            firstArc.Radius += 0.002
+            check("Rounded rectangle - unequal part corner rejected",
+                  find(wrongCorner) Is Nothing)
+            Dim wrongSweep = Stage4TestGeoProfile(rectangle.CuttingProfile, False)
+            firstArc = wrongSweep.Segments.Select(
+                Function(s) s.Entity).OfType(Of GeoArc)().First()
+            firstArc.IsClockwise = Not firstArc.IsClockwise
+            check("Rounded rectangle - wrong corner sweep rejected",
+                  find(wrongSweep) Is Nothing)
+            Dim openProfile = Stage4TestGeoProfile(rectangle.CuttingProfile, False)
+            openProfile.IsClosed = False
+            check("Rounded rectangle - open profile rejected",
+                  find(openProfile) Is Nothing)
+
+            machine.Hole_Plus_Tolerance = 0.0
+            machine.Hole_Minus_Tolerance = 0.0
+            check("Rounded rectangle - disabled hole tolerances",
+                  find(axisAligned) Is Nothing)
+            machine.Hole_Plus_Tolerance = 0.01
+            machine.Hole_Minus_Tolerance = 0.005
+
+            ' Verify that candidate ranking is unchanged. The oversize punch
+            ' wins even though the undersize punch is dimensionally closer.
+            Dim smaller As New Tool With {
+                .ID = 2, .TypeID = 17,
+                .Attributes = New Dictionary(Of String, Object) From {
+                    {"Length", 1.999}, {"Width", 0.999}, {"Corner Radius", radius}
+                }
+            }
+            Dim smallerMember As New ToolSetupMember With {
+                .ID = 2, .ToolSetupID = setupID, .StationID = 1, .ToolID = smaller.ID
+            }
+            AppData.ToolCrib.Insert(0, smaller)
+            AppData.ToolSetupMembers.Insert(0, smallerMember)
+            result = find(axisAligned)
+            check("Rounded rectangle - oversize preferred over closer undersize",
+                  result IsNot Nothing AndAlso result.ToolSetupMemberID = member.ID)
+            AppData.ToolCrib.Remove(smaller)
+            AppData.ToolSetupMembers.Remove(smallerMember)
+
+            ' Square tools use Width for both full dimensions.
+            tool.TypeID = 16
+            Dim squareShape As New ToolShapes.SquareToolShape(1.0, radius)
+            Dim square = Stage4TestGeoProfile(
+                Stage4TransformTestPath(squareShape.CuttingProfile, tx, ty, rotation, True), True)
+            setTool(99.0, 1.004, radius)
+            result = find(square)
+            check("Rounded square - Width used for both dimensions",
+                  result IsNot Nothing AndAlso result.ToolSetupMemberID = member.ID)
+            check("Rounded square - Double center",
+                  result IsNot Nothing AndAlso Math.Abs(result.X - tx) <= 0.00000001 AndAlso
+                  Math.Abs(result.Y - ty) <= 0.00000001)
+            station("AutoIndex") = New Newtonsoft.Json.Linq.JValue(False)
+            member.IndexAngle = rotation
+            check("Rounded square - correct fixed angle",
+                  find(square) IsNot Nothing)
+            member.IndexAngle = rotation + 13.0
+            check("Rounded square - wrong fixed angle rejected",
+                  find(square) Is Nothing)
+            station("AutoIndex") = New Newtonsoft.Json.Linq.JValue(True)
+            setTool(99.0, 0.997, radius)
+            check("Rounded square - undersize within tolerance",
+                  find(square) IsNot Nothing)
+            setTool(99.0, 1.011, radius)
+            check("Rounded square - width above tolerance rejected",
+                  find(square) Is Nothing)
+            setTool(99.0, 1.004, radius + 0.002)
+            check("Rounded square - wrong radius rejected",
+                  find(square) Is Nothing)
+
+        Catch ex As Exception
+            check("Rounded rectangle/square regression exception: " & ex.Message, False)
+        Finally
+            AppData.ToolSetupMembers = savedMembers
+            AppData.ToolCrib = savedTools
+            AppData.StationsTable = savedStations
+        End Try
+
+        check("Rounded rectangle/square - original application data restored",
+              Object.ReferenceEquals(AppData.ToolSetupMembers, savedMembers) AndAlso
+              Object.ReferenceEquals(AppData.ToolCrib, savedTools) AndAlso
+              Object.ReferenceEquals(AppData.StationsTable, savedStations))
+    End Sub
+
+    ' Build an independent GeoProfile from test geometry. A reversed entity
+    ' stores the opposite direction and uses Reversed=True to recover the
+    ' requested profile traversal, just as an imported chained profile can.
+    Private Shared Function Stage4TestGeoProfile(
+        path As ToolShapes.IPath2D, reverseEntities As Boolean) As GeoProfile
+
+        Dim profile As New GeoProfile With {.IsClosed = True}
+        Dim toGeoPoint As Func(Of PointD, GeoPoint) =
+            Function(p) New GeoPoint With {.X = p.X, .Y = p.Y}
+
+        For Each segment In path.Segments
+            Dim entity As GeoEntity
+            Dim arc = TryCast(segment, ToolShapes.ArcSegment2D)
+            Dim startPoint = toGeoPoint(If(reverseEntities, segment.EndPointD, segment.StartPointD))
+            Dim endPoint = toGeoPoint(If(reverseEntities, segment.StartPointD, segment.EndPointD))
+            If arc Is Nothing Then
+                entity = New GeoLine With {
+                    .StartPoint = startPoint, .EndPoint = endPoint
+                }
+            Else
+                entity = New GeoArc With {
+                    .StartPoint = startPoint, .EndPoint = endPoint,
+                    .Center = toGeoPoint(arc.CenterD), .Radius = arc.Radius,
+                    .StartAngle = If(reverseEntities, arc.EndAngle, arc.StartAngle) * 180.0 / Math.PI,
+                    .EndAngle = If(reverseEntities, arc.StartAngle, arc.EndAngle) * 180.0 / Math.PI,
+                    .IsClockwise = arc.IsClockwise Xor reverseEntities
+                }
+            End If
+            profile.Entities.Add(entity)
+            profile.Segments.Add(New GeoProfileSegment With {
+                .Entity = entity, .Reversed = reverseEntities
+            })
+        Next
+        Return profile
+    End Function
+
+    ' Test-only fixtures. The existing regression harness runs synchronously;
+    ' always restore the original AppData collection references.
+    Private Shared Sub TestStage4CornerRadiusTolerance(
+        check As Action(Of String, Boolean))
+
+        Const tol As Double = 0.000001
+        Const tx As Double = 1000000.123456789
+        Const ty As Double = -1000000.234567891
+        Const rotation As Double = 37.125
+        Const radius As Double = 0.25
+        Const web As Double = 0.375
+        Const width As Double = 2.0
+        Const setupID As Integer = 1
+
+        Dim savedMembers = AppData.ToolSetupMembers
+        Dim savedTools = AppData.ToolCrib
+        Dim savedStations = AppData.StationsTable
+
+        Try
+            Dim tool As New Tool With {
+                .ID = 1, .TypeID = 20, .Description = "Stage 4 test corner radius",
+                .Attributes = New Dictionary(Of String, Object)
+            }
+            Dim member As New ToolSetupMember With {
+                .ID = 1, .ToolSetupID = setupID, .ToolID = tool.ID,
+                .StationID = 1, .IndexAngle = rotation
+            }
+            Dim station As New Newtonsoft.Json.Linq.JObject()
+            station("ID") = New Newtonsoft.Json.Linq.JValue(1)
+            station("AutoIndex") = New Newtonsoft.Json.Linq.JValue(True)
+
+            AppData.ToolCrib = New List(Of Tool) From {tool}
+            AppData.ToolSetupMembers = New List(Of ToolSetupMember) From {member}
+            AppData.StationsTable = New AppData.JsonTable(Of Newtonsoft.Json.Linq.JObject)()
+            AppData.StationsTable.Rows.Add(station)
+
+            Dim machine As New MachineDefinition With {
+                .Hole_Plus_Tolerance = 0.01,
+                .Hole_Minus_Tolerance = 0.005
+            }
+
+            Dim setTool As Action(Of Double, Double, Double) =
+                Sub(r, w, armWeb)
+                    tool.Attributes("Radius") = r
+                    tool.Attributes("Width") = w
+                    tool.Attributes("Web") = armWeb
+                End Sub
+
+            Dim find As Func(Of GeoProfile, StandardShapeMatchResult) =
+                Function(p) FindToleranceCornerRadiusPunch(p, setupID, machine, tol)
+
+            Dim partShape As New ToolShapes.CornerRadiusToolShape(radius, web, width)
+            Dim axisAligned = Stage4TestGeoProfile(partShape.CuttingProfile, False)
+            Dim rotated = Stage4TestGeoProfile(
+                Stage4TransformTestPath(partShape.CuttingProfile, tx, ty, rotation, False), False)
+            Dim reversed = Stage4TestGeoProfile(
+                Stage4TransformTestPath(partShape.CuttingProfile, tx, ty, rotation, True), True)
+
+            setTool(radius, width, web)
+            Dim result = FindExactStandardPunch(rotated, setupID, tol)
+            check("Corner Radius - exact auto-index match",
+                  result IsNot Nothing AndAlso result.ToolSetupMemberID = member.ID)
+
+            setTool(radius + 0.003, width + 0.004, web)
+            check("Corner Radius - exact matcher rejects changed size",
+                  FindExactStandardPunch(rotated, setupID, tol) Is Nothing)
+            result = find(rotated)
+            check("Corner Radius - oversize auto-index match",
+                  result IsNot Nothing AndAlso result.ToolSetupMemberID = member.ID)
+            check("Corner Radius - Double X center",
+                  result IsNot Nothing AndAlso Math.Abs(result.X - tx) <= 0.00000001)
+            check("Corner Radius - Double Y center",
+                  result IsNot Nothing AndAlso Math.Abs(result.Y - ty) <= 0.00000001)
+            check("Corner Radius - auto-index orientation modulo 90",
+                  result IsNot Nothing AndAlso
+                  Math.Abs(((result.Angle - rotation + 405.0) Mod 90.0) - 45.0) <= tol)
+            result = find(reversed)
+            check("Corner Radius - reversed profile and entities",
+                  result IsNot Nothing AndAlso result.ToolSetupMemberID = member.ID)
+            check("Corner Radius - reversed Double center",
+                  result IsNot Nothing AndAlso Math.Abs(result.X - tx) <= 0.00000001 AndAlso
+                  Math.Abs(result.Y - ty) <= 0.00000001)
+
+            station("AutoIndex") = New Newtonsoft.Json.Linq.JValue(False)
+            member.IndexAngle = rotation
+            result = find(rotated)
+            check("Corner Radius - correct fixed angle",
+                  result IsNot Nothing AndAlso Math.Abs(result.Angle - rotation) <= tol)
+            check("Corner Radius - reversed correct fixed angle", find(reversed) IsNot Nothing)
+            member.IndexAngle = rotation + 90.0
+            check("Corner Radius - equivalent fixed 90-degree orientation", find(rotated) IsNot Nothing)
+            member.IndexAngle = rotation + 13.0
+            check("Corner Radius - incorrect fixed angle rejected", find(rotated) Is Nothing)
+            station("AutoIndex") = New Newtonsoft.Json.Linq.JValue(True)
+
+            setTool(radius - 0.003, width - 0.004, web)
+            check("Corner Radius - undersize within minus tolerance", find(rotated) IsNot Nothing)
+            setTool(radius + 0.003, width - 0.004, web)
+            check("Corner Radius - mixed dimensions within limits", find(rotated) IsNot Nothing)
+
+            setTool(radius + 0.01, width + 0.01, web)
+            check("Corner Radius - inclusive plus boundary", find(axisAligned) IsNot Nothing)
+            setTool(radius - 0.005, width - 0.005, web)
+            check("Corner Radius - inclusive minus boundary", find(axisAligned) IsNot Nothing)
+
+            setTool(radius + 0.01001, width, web)
+            check("Corner Radius - radius above plus limit rejected", find(axisAligned) Is Nothing)
+            setTool(radius - 0.00501, width, web)
+            check("Corner Radius - radius below minus limit rejected", find(axisAligned) Is Nothing)
+            setTool(radius, width + 0.01001, web)
+            check("Corner Radius - width above plus limit rejected", find(axisAligned) Is Nothing)
+            setTool(radius, width - 0.00501, web)
+            check("Corner Radius - width below minus limit rejected", find(axisAligned) Is Nothing)
+
+            setTool(radius + 0.003, width, web + 0.002)
+            check("Corner Radius - larger Web rejected despite hole tolerance", find(axisAligned) Is Nothing)
+            setTool(radius + 0.003, width, web - 0.002)
+            check("Corner Radius - smaller Web rejected despite hole tolerance", find(axisAligned) Is Nothing)
+            setTool(radius + 0.003, width, web + tol / 4.0)
+            check("Corner Radius - Web within numerical allowance", find(axisAligned) IsNot Nothing)
+            setTool(radius + 0.003, width + 0.004, web)
+
+            Dim wrongRadius = Stage4TestGeoProfile(partShape.CuttingProfile, False)
+            Dim firstArc = wrongRadius.Segments.Select(
+                Function(s) s.Entity).OfType(Of GeoArc)().First()
+            firstArc.Radius += 0.002
+            check("Corner Radius - unequal part radii rejected", find(wrongRadius) Is Nothing)
+            Dim wrongSweep = Stage4TestGeoProfile(partShape.CuttingProfile, False)
+            firstArc = wrongSweep.Segments.Select(
+                Function(s) s.Entity).OfType(Of GeoArc)().First()
+            firstArc.IsClockwise = Not firstArc.IsClockwise
+            check("Corner Radius - wrong concave arc sweep rejected", find(wrongSweep) Is Nothing)
+
+            Dim wrongShape As New ToolShapes.RectangularToolShape(width, web, 0.05)
+            check("Corner Radius - different standard shape rejected",
+                  find(Stage4TestGeoProfile(wrongShape.CuttingProfile, False)) Is Nothing)
+            Dim openProfile = Stage4TestGeoProfile(partShape.CuttingProfile, False)
+            openProfile.IsClosed = False
+            check("Corner Radius - open profile rejected", find(openProfile) Is Nothing)
+
+            machine.Hole_Plus_Tolerance = 0.0
+            machine.Hole_Minus_Tolerance = 0.0
+            check("Corner Radius - disabled hole tolerances", find(axisAligned) Is Nothing)
+            machine.Hole_Plus_Tolerance = 0.01
+            machine.Hole_Minus_Tolerance = 0.005
+
+            Dim smaller As New Tool With {
+                .ID = 2, .TypeID = 20,
+                .Attributes = New Dictionary(Of String, Object) From {
+                    {"Radius", radius - 0.001}, {"Width", width - 0.001}, {"Web", web}
+                }
+            }
+            Dim smallerMember As New ToolSetupMember With {
+                .ID = 2, .ToolSetupID = setupID, .StationID = 1, .ToolID = smaller.ID
+            }
+            AppData.ToolCrib.Insert(0, smaller)
+            AppData.ToolSetupMembers.Insert(0, smallerMember)
+            result = find(axisAligned)
+            check("Corner Radius - oversize preferred over closer undersize",
+                  result IsNot Nothing AndAlso result.ToolSetupMemberID = member.ID)
+
+        Catch ex As Exception
+            check("Corner Radius regression exception: " & ex.Message, False)
+        Finally
+            AppData.ToolSetupMembers = savedMembers
+            AppData.ToolCrib = savedTools
+            AppData.StationsTable = savedStations
+        End Try
+
+        check("Corner Radius - original application data restored",
+              Object.ReferenceEquals(AppData.ToolSetupMembers, savedMembers) AndAlso
+              Object.ReferenceEquals(AppData.ToolCrib, savedTools) AndAlso
+              Object.ReferenceEquals(AppData.StationsTable, savedStations))
+    End Sub
+
+    ' Exercise both D-shape tolerance paths through the production entry points.
+    ' All test data is isolated and the original references are restored.
+    Private Shared Sub TestStage4DTolerance(check As Action(Of String, Boolean))
+
+        Const tol As Double = 0.000001
+        Const tx As Double = 1000000.123456789
+        Const ty As Double = -1000000.234567891
+        Const rotation As Double = 37.125
+        Const diameter As Double = 1.25
+        Const setupID As Integer = 1
+
+        Dim savedMembers = AppData.ToolSetupMembers
+        Dim savedTools = AppData.ToolCrib
+        Dim savedStations = AppData.StationsTable
+
+        Try
+            Dim tool As New Tool With {
+                .ID = 1, .TypeID = 21, .Description = "Stage 4 D test punch",
+                .Attributes = New Dictionary(Of String, Object)
+            }
+            Dim member As New ToolSetupMember With {
+                .ID = 1, .ToolSetupID = setupID, .ToolID = tool.ID,
+                .StationID = 1, .IndexAngle = rotation
+            }
+            Dim station As New Newtonsoft.Json.Linq.JObject()
+            station("ID") = New Newtonsoft.Json.Linq.JValue(1)
+            station("AutoIndex") = New Newtonsoft.Json.Linq.JValue(True)
+            AppData.ToolCrib = New List(Of Tool) From {tool}
+            AppData.ToolSetupMembers = New List(Of ToolSetupMember) From {member}
+            AppData.StationsTable = New AppData.JsonTable(Of Newtonsoft.Json.Linq.JObject)()
+            AppData.StationsTable.Rows.Add(station)
+
+            Dim machine As New MachineDefinition With {
+                .Hole_Plus_Tolerance = 0.01, .Hole_Minus_Tolerance = 0.005
+            }
+            Dim setTool As Action(Of Double, Double) =
+                Sub(d, w)
+                    tool.Attributes("Diameter") = d
+                    tool.Attributes("Width") = w
+                End Sub
+            Dim find As Func(Of GeoProfile, StandardShapeMatchResult) =
+                Function(p) If(tool.TypeID = 21,
+                    FindToleranceSingleDPunch(p, setupID, machine, tol),
+                    FindToleranceDoubleDPunch(p, setupID, machine, tol))
+
+            For Each testType As Integer In New Integer() {21, 22}
+                tool.TypeID = testType
+                Dim isSingle As Boolean = testType = 21
+                Dim label As String = If(isSingle, "Single D", "Double D") & " - "
+                Dim width As Double = If(isSingle, 0.875, 0.75)
+                Dim period As Double = If(isSingle, 360.0, 180.0)
+                Dim partShape As ToolShapes.ToolShape
+                If isSingle Then
+                    partShape = New ToolShapes.SingleDToolShape(diameter, width)
+                Else
+                    partShape = New ToolShapes.DoubleDToolShape(diameter, width)
+                End If
+                Dim axisAligned = Stage4TestGeoProfile(partShape.CuttingProfile, False)
+                Dim rotated = Stage4TestGeoProfile(
+                    Stage4TransformTestPath(partShape.CuttingProfile, tx, ty, rotation, False), False)
+                Dim reversed = Stage4TestGeoProfile(
+                    Stage4TransformTestPath(partShape.CuttingProfile, tx, ty, rotation, True), True)
+
+                station("AutoIndex") = New Newtonsoft.Json.Linq.JValue(True)
+                setTool(diameter, width)
+                Dim result = FindExactStandardPunch(rotated, setupID, tol)
+                check(label & "exact match", result IsNot Nothing AndAlso result.ToolSetupMemberID = member.ID)
+
+                setTool(diameter + 0.004, width + 0.003)
+                check(label & "exact match rejects changed size",
+                      FindExactStandardPunch(rotated, setupID, tol) Is Nothing)
+                result = find(rotated)
+                check(label & "oversize auto-index match",
+                      result IsNot Nothing AndAlso result.ToolSetupMemberID = member.ID)
+                check(label & "Double X circular center",
+                      result IsNot Nothing AndAlso Math.Abs(result.X - tx) <= 0.00000001)
+                check(label & "Double Y circular center",
+                      result IsNot Nothing AndAlso Math.Abs(result.Y - ty) <= 0.00000001)
+                check(label & "correct auto-index orientation",
+                      result IsNot Nothing AndAlso
+                      Math.Abs(((result.Angle - rotation + 2.5 * period) Mod period) - period / 2.0) <= tol)
+                result = find(reversed)
+                check(label & "reversed profile and entities", result IsNot Nothing)
+                check(label & "reversed circular center",
+                      result IsNot Nothing AndAlso Math.Abs(result.X - tx) <= 0.00000001 AndAlso
+                      Math.Abs(result.Y - ty) <= 0.00000001)
+
+                station("AutoIndex") = New Newtonsoft.Json.Linq.JValue(False)
+                member.IndexAngle = rotation
+                result = find(rotated)
+                check(label & "correct fixed angle",
+                      result IsNot Nothing AndAlso Math.Abs(result.Angle - rotation) <= tol)
+                check(label & "reversed fixed angle", find(reversed) IsNot Nothing)
+                member.IndexAngle = rotation + 13.0
+                check(label & "incorrect fixed angle rejected", find(rotated) Is Nothing)
+                member.IndexAngle = rotation + 180.0
+                check(label & "180-degree rotational symmetry rule",
+                      (find(rotated) IsNot Nothing) = (Not isSingle))
+                station("AutoIndex") = New Newtonsoft.Json.Linq.JValue(True)
+
+                setTool(diameter - 0.003, width - 0.004)
+                check(label & "undersize within minus tolerance", find(rotated) IsNot Nothing)
+                setTool(diameter + 0.004, width - 0.003)
+                check(label & "mixed dimensions within limits", find(rotated) IsNot Nothing)
+
+                setTool(diameter + 0.01, width + 0.01)
+                check(label & "inclusive plus boundary", find(axisAligned) IsNot Nothing)
+                setTool(diameter - 0.005, width - 0.005)
+                check(label & "inclusive minus boundary", find(axisAligned) IsNot Nothing)
+
+                setTool(diameter + 0.01001, width)
+                check(label & "diameter above plus limit rejected", find(axisAligned) Is Nothing)
+                setTool(diameter - 0.00501, width)
+                check(label & "diameter below minus limit rejected", find(axisAligned) Is Nothing)
+                setTool(diameter, width + 0.01001)
+                check(label & "width above plus limit rejected", find(axisAligned) Is Nothing)
+                setTool(diameter, width - 0.00501)
+                check(label & "width below minus limit rejected", find(axisAligned) Is Nothing)
+
+                setTool(diameter + 0.004, width + 0.003)
+                Dim wrongSweep = Stage4TestGeoProfile(partShape.CuttingProfile, False)
+                Dim firstArc = wrongSweep.Segments.Select(
+                    Function(s) s.Entity).OfType(Of GeoArc)().First()
+                firstArc.IsClockwise = Not firstArc.IsClockwise
+                ' A reversed single-D sweep with the same flat is another
+                ' valid D, but has the complementary width. Neither test size
+                ' permits that different width.
+                check(label & "wrong arc sweep rejected", find(wrongSweep) Is Nothing)
+                Dim openProfile = Stage4TestGeoProfile(partShape.CuttingProfile, False)
+                openProfile.IsClosed = False
+                check(label & "open profile rejected", find(openProfile) Is Nothing)
+                Dim wrongTypeShape As ToolShapes.ToolShape
+                If isSingle Then
+                    wrongTypeShape = New ToolShapes.DoubleDToolShape(diameter, width)
+                Else
+                    wrongTypeShape = New ToolShapes.SingleDToolShape(diameter, width)
+                End If
+                check(label & "different D topology rejected",
+                      find(Stage4TestGeoProfile(wrongTypeShape.CuttingProfile, False)) Is Nothing)
+
+                machine.Hole_Plus_Tolerance = 0.0
+                machine.Hole_Minus_Tolerance = 0.0
+                check(label & "disabled hole tolerances", find(axisAligned) Is Nothing)
+                machine.Hole_Plus_Tolerance = 0.01
+                machine.Hole_Minus_Tolerance = 0.005
+
+                Dim smaller As New Tool With {
+                    .ID = 2, .TypeID = testType,
+                    .Attributes = New Dictionary(Of String, Object) From {
+                        {"Diameter", diameter - 0.001}, {"Width", width - 0.001}
+                    }
+                }
+                Dim smallerMember As New ToolSetupMember With {
+                    .ID = 2, .ToolSetupID = setupID, .StationID = 1, .ToolID = smaller.ID
+                }
+                AppData.ToolCrib.Insert(0, smaller)
+                AppData.ToolSetupMembers.Insert(0, smallerMember)
+                result = find(axisAligned)
+                check(label & "oversize preferred over closer undersize",
+                      result IsNot Nothing AndAlso result.ToolSetupMemberID = member.ID)
+                AppData.ToolCrib.Remove(smaller)
+                AppData.ToolSetupMembers.Remove(smallerMember)
+            Next
+
+            ' Single D with less than a semicircle: the circular insertion
+            ' point is outside the retained profile. Do not use a bbox center.
+            tool.TypeID = 21
+            Dim minorShape As New ToolShapes.SingleDToolShape(diameter, 0.375)
+            Dim minorProfile = Stage4TestGeoProfile(
+                Stage4TransformTestPath(minorShape.CuttingProfile, tx, ty, rotation, True), True)
+            setTool(diameter + 0.004, 0.378)
+            Dim minorResult = find(minorProfile)
+            check("Single D - minor arc width recognized", minorResult IsNot Nothing)
+            check("Single D - minor arc circular center",
+                  minorResult IsNot Nothing AndAlso Math.Abs(minorResult.X - tx) <= 0.00000001 AndAlso
+                  Math.Abs(minorResult.Y - ty) <= 0.00000001)
+            Dim halfShape As New ToolShapes.SingleDToolShape(diameter, diameter / 2.0)
+            setTool(diameter + 0.004, diameter / 2.0 + 0.003)
+            check("Single D - semicircle recognized",
+                  find(Stage4TestGeoProfile(halfShape.CuttingProfile, False)) IsNot Nothing)
+
+            tool.TypeID = 22
+            Dim doubleShape As New ToolShapes.DoubleDToolShape(diameter, 0.75)
+            setTool(diameter + 0.004, 0.753)
+            Dim wrongCenter = Stage4TestGeoProfile(doubleShape.CuttingProfile, False)
+            Dim movedArc = wrongCenter.Segments.Select(
+                Function(s) s.Entity).OfType(Of GeoArc)().First()
+            movedArc.Center.X += 0.002
+            check("Double D - displaced arc center rejected", find(wrongCenter) Is Nothing)
+            Dim wrongRadius = Stage4TestGeoProfile(doubleShape.CuttingProfile, False)
+            movedArc = wrongRadius.Segments.Select(
+                Function(s) s.Entity).OfType(Of GeoArc)().First()
+            movedArc.Radius += 0.002
+            check("Double D - unequal arc radii rejected", find(wrongRadius) Is Nothing)
+
+        Catch ex As Exception
+            check("D regression exception: " & ex.Message, False)
+        Finally
+            AppData.ToolSetupMembers = savedMembers
+            AppData.ToolCrib = savedTools
+            AppData.StationsTable = savedStations
+        End Try
+
+        check("D shapes - original application data restored",
+              Object.ReferenceEquals(AppData.ToolSetupMembers, savedMembers) AndAlso
+              Object.ReferenceEquals(AppData.ToolCrib, savedTools) AndAlso
+              Object.ReferenceEquals(AppData.StationsTable, savedStations))
+    End Sub
+
+    Private Shared Sub TestStage4TrapezoidTolerance(check As Action(Of String, Boolean))
+
+        Const tol As Double = 0.000001
+        Const tx As Double = 1000000.123456789
+        Const ty As Double = -1000000.234567891
+        Const rotation As Double = 37.125
+        Const nominalLength As Double = 2.125
+        Const nominalWidth As Double = 0.875
+        Const sideAngle As Double = 60.0
+        Const setupID As Integer = 1
+
+        Dim savedMembers = AppData.ToolSetupMembers
+        Dim savedTools = AppData.ToolCrib
+        Dim savedStations = AppData.StationsTable
+
+        Try
+            Dim tool As New Tool With {
+                .ID = 1, .TypeID = 23, .Description = "Stage 4 trapezoid test punch",
+                .Attributes = New Dictionary(Of String, Object)
+            }
+            Dim member As New ToolSetupMember With {
+                .ID = 1, .ToolSetupID = setupID, .ToolID = tool.ID,
+                .StationID = 1, .IndexAngle = rotation
+            }
+            Dim station As New Newtonsoft.Json.Linq.JObject()
+            station("ID") = New Newtonsoft.Json.Linq.JValue(1)
+            station("AutoIndex") = New Newtonsoft.Json.Linq.JValue(True)
+            AppData.ToolCrib = New List(Of Tool) From {tool}
+            AppData.ToolSetupMembers = New List(Of ToolSetupMember) From {member}
+            AppData.StationsTable = New AppData.JsonTable(Of Newtonsoft.Json.Linq.JObject)()
+            AppData.StationsTable.Rows.Add(station)
+
+            Dim machine As New MachineDefinition With {
+                .Hole_Plus_Tolerance = 0.01, .Hole_Minus_Tolerance = 0.005
+            }
+            Dim setTool As Action(Of Double, Double, Double, Double) =
+                Sub(l, w, a, r)
+                    tool.Attributes("Length") = l
+                    tool.Attributes("Width") = w
+                    tool.Attributes("Angle") = a
+                    tool.Attributes("Corner Radius") = r
+                End Sub
+            Dim find As Func(Of GeoProfile, StandardShapeMatchResult) =
+                Function(p) FindToleranceTrapezoidPunch(p, setupID, machine, tol)
+
+            For Each radius As Double In New Double() {0.0, 0.05}
+                Dim label As String = If(radius = 0.0, "Sharp trapezoid", "Rounded trapezoid") & " - "
+                Dim partShape As New ToolShapes.TrapezoidToolShape(
+                    nominalLength, nominalWidth, sideAngle, radius)
+                Dim axisAligned = Stage4TestGeoProfile(partShape.CuttingProfile, False)
+                Dim rotated = Stage4TestGeoProfile(
+                    Stage4TransformTestPath(partShape.CuttingProfile, tx, ty, rotation, False), False)
+                Dim reversed = Stage4TestGeoProfile(
+                    Stage4TransformTestPath(partShape.CuttingProfile, tx, ty, rotation, True), True)
+
+                station("AutoIndex") = New Newtonsoft.Json.Linq.JValue(True)
+                setTool(nominalLength, nominalWidth, sideAngle, radius)
+                Dim result = FindExactStandardPunch(rotated, setupID, tol)
+                check(label & "exact match", result IsNot Nothing AndAlso result.ToolSetupMemberID = member.ID)
+
+                setTool(nominalLength + 0.004, nominalWidth + 0.003, sideAngle, radius)
+                check(label & "exact match rejects changed size",
+                      FindExactStandardPunch(rotated, setupID, tol) Is Nothing)
+                result = find(rotated)
+                check(label & "oversize auto-index match",
+                      result IsNot Nothing AndAlso result.ToolSetupMemberID = member.ID)
+                check(label & "Double X insertion point",
+                      result IsNot Nothing AndAlso Math.Abs(result.X - tx) <= 0.00000001)
+                check(label & "Double Y insertion point",
+                      result IsNot Nothing AndAlso Math.Abs(result.Y - ty) <= 0.00000001)
+                check(label & "correct auto-index orientation",
+                      result IsNot Nothing AndAlso
+                      Math.Abs(((result.Angle - rotation + 540.0) Mod 360.0) - 180.0) <= tol)
+                result = find(reversed)
+                check(label & "reversed profile and entities", result IsNot Nothing)
+                check(label & "reversed insertion point",
+                      result IsNot Nothing AndAlso Math.Abs(result.X - tx) <= 0.00000001 AndAlso
+                      Math.Abs(result.Y - ty) <= 0.00000001)
+                check(label & "reversed orientation",
+                      result IsNot Nothing AndAlso
+                      Math.Abs(((result.Angle - rotation + 540.0) Mod 360.0) - 180.0) <= tol)
+
+                station("AutoIndex") = New Newtonsoft.Json.Linq.JValue(False)
+                member.IndexAngle = rotation
+                result = find(rotated)
+                check(label & "correct fixed angle",
+                      result IsNot Nothing AndAlso Math.Abs(result.Angle - rotation) <= tol)
+                check(label & "reversed fixed angle", find(reversed) IsNot Nothing)
+                member.IndexAngle = rotation + 13.0
+                check(label & "incorrect fixed angle rejected", find(rotated) Is Nothing)
+                member.IndexAngle = rotation + 180.0
+                check(label & "180-degree rotation rejected", find(rotated) Is Nothing)
+                member.IndexAngle = rotation + 360.0
+                check(label & "360-degree rotation accepted", find(rotated) IsNot Nothing)
+                station("AutoIndex") = New Newtonsoft.Json.Linq.JValue(True)
+
+                setTool(nominalLength - 0.003, nominalWidth - 0.004, sideAngle, radius)
+                check(label & "undersize within tolerance", find(rotated) IsNot Nothing)
+                setTool(nominalLength + 0.004, nominalWidth - 0.003, sideAngle, radius)
+                check(label & "mixed dimensions within limits", find(rotated) IsNot Nothing)
+                setTool(nominalLength + 0.01, nominalWidth + 0.01, sideAngle, radius)
+                check(label & "inclusive plus boundary", find(axisAligned) IsNot Nothing)
+                setTool(nominalLength - 0.005, nominalWidth - 0.005, sideAngle, radius)
+                check(label & "inclusive minus boundary", find(axisAligned) IsNot Nothing)
+                setTool(nominalLength + 0.01001, nominalWidth, sideAngle, radius)
+                check(label & "length above plus limit rejected", find(axisAligned) Is Nothing)
+                setTool(nominalLength - 0.00501, nominalWidth, sideAngle, radius)
+                check(label & "length below minus limit rejected", find(axisAligned) Is Nothing)
+                setTool(nominalLength, nominalWidth + 0.01001, sideAngle, radius)
+                check(label & "width above plus limit rejected", find(axisAligned) Is Nothing)
+                setTool(nominalLength, nominalWidth - 0.00501, sideAngle, radius)
+                check(label & "width below minus limit rejected", find(axisAligned) Is Nothing)
+
+                setTool(nominalLength + 0.004, nominalWidth + 0.003, sideAngle + 0.001, radius)
+                check(label & "incorrect side angle rejected", find(axisAligned) Is Nothing)
+                setTool(nominalLength + 0.004, nominalWidth + 0.003, sideAngle, If(radius = 0.0, 0.05, 0.0))
+                check(label & "sharp/rounded mismatch rejected", find(axisAligned) Is Nothing)
+                setTool(nominalLength + 0.004, nominalWidth + 0.003, sideAngle, radius)
+                Dim openProfile = Stage4TestGeoProfile(partShape.CuttingProfile, False)
+                openProfile.IsClosed = False
+                check(label & "open profile rejected", find(openProfile) Is Nothing)
+                Dim rectangle As New ToolShapes.RectangularToolShape(nominalLength, nominalWidth, radius)
+                check(label & "rectangle rejected",
+                      find(Stage4TestGeoProfile(rectangle.CuttingProfile, False)) Is Nothing)
+
+                machine.Hole_Plus_Tolerance = 0.0
+                machine.Hole_Minus_Tolerance = 0.0
+                check(label & "disabled hole tolerances", find(axisAligned) Is Nothing)
+                machine.Hole_Plus_Tolerance = 0.01
+                machine.Hole_Minus_Tolerance = 0.005
+
+                Dim smaller As New Tool With {
+                    .ID = 2, .TypeID = 23,
+                    .Attributes = New Dictionary(Of String, Object) From {
+                        {"Length", nominalLength - 0.001}, {"Width", nominalWidth - 0.001},
+                        {"Angle", sideAngle}, {"Corner Radius", radius}
+                    }
+                }
+                Dim smallerMember As New ToolSetupMember With {
+                    .ID = 2, .ToolSetupID = setupID, .StationID = 1, .ToolID = smaller.ID
+                }
+                AppData.ToolCrib.Insert(0, smaller)
+                AppData.ToolSetupMembers.Insert(0, smallerMember)
+                result = find(axisAligned)
+                check(label & "oversize preferred over closer undersize",
+                      result IsNot Nothing AndAlso result.ToolSetupMemberID = member.ID)
+                AppData.ToolCrib.Remove(smaller)
+                AppData.ToolSetupMembers.Remove(smallerMember)
+            Next
+
+            Dim rounded As New ToolShapes.TrapezoidToolShape(nominalLength, nominalWidth, sideAngle, 0.05)
+            Dim roundedProfile = Stage4TestGeoProfile(rounded.CuttingProfile, False)
+            setTool(rounded.Length, nominalWidth, sideAngle, 0.05)
+            check("Rounded trapezoid - bounding box length rejected", find(roundedProfile) Is Nothing)
+            setTool(nominalLength + 0.004, nominalWidth + 0.003, sideAngle, 0.052)
+            check("Rounded trapezoid - different radius rejected", find(roundedProfile) Is Nothing)
+
+            setTool(nominalLength + 0.004, nominalWidth + 0.003, sideAngle, 0.05)
+            Dim badProfile = Stage4TestGeoProfile(rounded.CuttingProfile, False)
+            Dim badArc = badProfile.Segments.Select(Function(s) s.Entity).OfType(Of GeoArc)().First()
+            badArc.IsClockwise = Not badArc.IsClockwise
+            check("Rounded trapezoid - wrong arc sweep rejected", find(badProfile) Is Nothing)
+            badProfile = Stage4TestGeoProfile(rounded.CuttingProfile, False)
+            badArc = badProfile.Segments.Select(Function(s) s.Entity).OfType(Of GeoArc)().First()
+            badArc.Radius += 0.002
+            check("Rounded trapezoid - unequal corner radii rejected", find(badProfile) Is Nothing)
+
+            ' The angled legs can exceed the long base length. Do not
+            ' assume the longest segment of the profile is the base.
+            Dim tall As New ToolShapes.TrapezoidToolShape(0.45, 1.0, 85.0, 0.0)
+            setTool(0.454, 1.003, 85.0, 0.0)
+            Dim tallResult = find(Stage4TestGeoProfile(
+                Stage4TransformTestPath(tall.CuttingProfile, tx, ty, rotation, True), True))
+            check("Tall trapezoid - legs longer than base recognized", tallResult IsNot Nothing)
+            check("Tall trapezoid - correct directional angle",
+                  tallResult IsNot Nothing AndAlso
+                  Math.Abs(((tallResult.Angle - rotation + 540.0) Mod 360.0) - 180.0) <= tol)
+
+            ' A quadrilateral with parallel bases but offset top is not
+            ' the symmetric trapezoid described by the tool shape factory.
+            Dim skew As New ToolShapes.Path2D()
+            Dim vertices As PointD() = {
+                New PointD(-1.0625, -0.4375), New PointD(1.0625, -0.4375),
+                New PointD(0.61, 0.4375), New PointD(-0.51, 0.4375)
+            }
+            For i As Integer = 0 To 3
+                skew.Add(New ToolShapes.LineSegment2D(vertices(i), vertices((i + 1) Mod 4)))
+            Next
+            setTool(nominalLength + 0.004, nominalWidth + 0.003, sideAngle, 0.0)
+            check("Trapezoid - asymmetric quadrilateral rejected",
+                  find(Stage4TestGeoProfile(skew, False)) Is Nothing)
+
+        Catch ex As Exception
+            check("Trapezoid regression exception: " & ex.Message, False)
+        Finally
+            AppData.ToolSetupMembers = savedMembers
+            AppData.ToolCrib = savedTools
+            AppData.StationsTable = savedStations
+        End Try
+
+        check("Trapezoid - original application data restored",
+              Object.ReferenceEquals(AppData.ToolSetupMembers, savedMembers) AndAlso
+              Object.ReferenceEquals(AppData.ToolCrib, savedTools) AndAlso
+              Object.ReferenceEquals(AppData.StationsTable, savedStations))
+    End Sub
+
+    Private Shared Sub TestStage4KeyholeTolerance(check As Action(Of String, Boolean))
+
+        Const tol As Double = 0.000001
+        Const tx As Double = 1000000.123456789
+        Const ty As Double = -1000000.234567891
+        Const rotation As Double = 37.125
+        Const nominalLength As Double = 1.25
+        Const nominalMajor As Double = 0.5
+        Const nominalMinor As Double = 0.25
+        Const setupID As Integer = 1
+
+        Dim savedMembers = AppData.ToolSetupMembers
+        Dim savedTools = AppData.ToolCrib
+        Dim savedStations = AppData.StationsTable
+
+        Try
+            Dim tool As New Tool With {
+                .ID = 1, .TypeID = 24, .Description = "Stage 4 keyhole test punch",
+                .Attributes = New Dictionary(Of String, Object)
+            }
+            Dim member As New ToolSetupMember With {
+                .ID = 1, .ToolSetupID = setupID, .ToolID = tool.ID,
+                .StationID = 1, .IndexAngle = rotation
+            }
+            Dim station As New Newtonsoft.Json.Linq.JObject()
+            station("ID") = New Newtonsoft.Json.Linq.JValue(1)
+            station("AutoIndex") = New Newtonsoft.Json.Linq.JValue(True)
+            AppData.ToolCrib = New List(Of Tool) From {tool}
+            AppData.ToolSetupMembers = New List(Of ToolSetupMember) From {member}
+            AppData.StationsTable = New AppData.JsonTable(Of Newtonsoft.Json.Linq.JObject)()
+            AppData.StationsTable.Rows.Add(station)
+
+            Dim machine As New MachineDefinition With {
+                .Hole_Plus_Tolerance = 0.01, .Hole_Minus_Tolerance = 0.005
+            }
+            Dim setTool As Action(Of Double, Double, Double) =
+                Sub(l, dMajor, dMinor)
+                    tool.Attributes("Length") = l
+                    tool.Attributes("Major Diameter") = dMajor
+                    tool.Attributes("Minor Diameter") = dMinor
+                End Sub
+            Dim find As Func(Of GeoProfile, StandardShapeMatchResult) =
+                Function(p) FindToleranceKeyholePunch(p, setupID, machine, tol)
+
+            Dim partShape As New ToolShapes.KeyholeToolShape(nominalLength, nominalMajor, nominalMinor)
+            Dim axisAligned = Stage4TestGeoProfile(partShape.CuttingProfile, False)
+            Dim rotated = Stage4TestGeoProfile(
+                Stage4TransformTestPath(partShape.CuttingProfile, tx, ty, rotation, False), False)
+            Dim reversed = Stage4TestGeoProfile(
+                Stage4TransformTestPath(partShape.CuttingProfile, tx, ty, rotation, True), True)
+
+            setTool(nominalLength, nominalMajor, nominalMinor)
+            Dim result = FindExactStandardPunch(rotated, setupID, tol)
+            check("Keyhole - exact match", result IsNot Nothing AndAlso result.ToolSetupMemberID = member.ID)
+            check("Keyhole - exact match uses V24 insertion point",
+                  result IsNot Nothing AndAlso Math.Abs(result.X - tx) <= 0.00000001 AndAlso
+                  Math.Abs(result.Y - ty) <= 0.00000001)
+
+            setTool(nominalLength + 0.004, nominalMajor + 0.003, nominalMinor + 0.002)
+            check("Keyhole - exact match rejects changed dimensions",
+                  FindExactStandardPunch(rotated, setupID, tol) Is Nothing)
+            result = find(rotated)
+            check("Keyhole - oversize auto-index match",
+                  result IsNot Nothing AndAlso result.ToolSetupMemberID = member.ID)
+            check("Keyhole - Double X overall-length midpoint",
+                  result IsNot Nothing AndAlso Math.Abs(result.X - tx) <= 0.00000001)
+            check("Keyhole - Double Y centerline",
+                  result IsNot Nothing AndAlso Math.Abs(result.Y - ty) <= 0.00000001)
+            check("Keyhole - auto-index orientation",
+                  result IsNot Nothing AndAlso
+                  Math.Abs(((result.Angle - rotation + 540.0) Mod 360.0) - 180.0) <= tol)
+            result = find(reversed)
+            check("Keyhole - reversed traversal and entities", result IsNot Nothing)
+            check("Keyhole - reversed insertion point",
+                  result IsNot Nothing AndAlso Math.Abs(result.X - tx) <= 0.00000001 AndAlso
+                  Math.Abs(result.Y - ty) <= 0.00000001)
+            check("Keyhole - reversed directional orientation",
+                  result IsNot Nothing AndAlso
+                  Math.Abs(((result.Angle - rotation + 540.0) Mod 360.0) - 180.0) <= tol)
+
+            station("AutoIndex") = New Newtonsoft.Json.Linq.JValue(False)
+            member.IndexAngle = rotation
+            result = find(rotated)
+            check("Keyhole - correct fixed angle",
+                  result IsNot Nothing AndAlso Math.Abs(result.Angle - rotation) <= tol)
+            check("Keyhole - reversed fixed angle", find(reversed) IsNot Nothing)
+            member.IndexAngle = rotation + 13.0
+            check("Keyhole - incorrect fixed angle rejected", find(rotated) Is Nothing)
+            member.IndexAngle = rotation + 180.0
+            check("Keyhole - 180-degree rotation rejected", find(rotated) Is Nothing)
+            member.IndexAngle = rotation + 360.0
+            check("Keyhole - equivalent 360-degree fixed angle", find(rotated) IsNot Nothing)
+            station("AutoIndex") = New Newtonsoft.Json.Linq.JValue(True)
+
+            setTool(nominalLength - 0.003, nominalMajor - 0.004, nominalMinor - 0.002)
+            check("Keyhole - undersize within tolerance", find(rotated) IsNot Nothing)
+            setTool(nominalLength + 0.004, nominalMajor - 0.003, nominalMinor + 0.002)
+            check("Keyhole - mixed dimensions within limits", find(rotated) IsNot Nothing)
+            setTool(nominalLength + 0.01, nominalMajor + 0.01, nominalMinor + 0.01)
+            check("Keyhole - inclusive plus boundary for all dimensions", find(axisAligned) IsNot Nothing)
+            setTool(nominalLength - 0.005, nominalMajor - 0.005, nominalMinor - 0.005)
+            check("Keyhole - inclusive minus boundary for all dimensions", find(axisAligned) IsNot Nothing)
+
+            setTool(nominalLength + 0.01001, nominalMajor, nominalMinor)
+            check("Keyhole - length above plus limit rejected", find(axisAligned) Is Nothing)
+            setTool(nominalLength - 0.00501, nominalMajor, nominalMinor)
+            check("Keyhole - length below minus limit rejected", find(axisAligned) Is Nothing)
+            setTool(nominalLength, nominalMajor + 0.01001, nominalMinor)
+            check("Keyhole - major diameter above plus limit rejected", find(axisAligned) Is Nothing)
+            setTool(nominalLength, nominalMajor - 0.00501, nominalMinor)
+            check("Keyhole - major diameter below minus limit rejected", find(axisAligned) Is Nothing)
+            setTool(nominalLength, nominalMajor, nominalMinor + 0.01001)
+            check("Keyhole - minor diameter above plus limit rejected", find(axisAligned) Is Nothing)
+            setTool(nominalLength, nominalMajor, nominalMinor - 0.00501)
+            check("Keyhole - minor diameter below minus limit rejected", find(axisAligned) Is Nothing)
+
+            setTool(nominalLength + 0.004, nominalMajor + 0.003, nominalMinor + 0.002)
+            machine.Hole_Plus_Tolerance = 0.0
+            machine.Hole_Minus_Tolerance = 0.0
+            check("Keyhole - disabled hole tolerances", find(axisAligned) Is Nothing)
+            machine.Hole_Plus_Tolerance = 0.01
+            machine.Hole_Minus_Tolerance = 0.005
+
+            Dim bad = Stage4TestGeoProfile(partShape.CuttingProfile, False)
+            bad.IsClosed = False
+            check("Keyhole - open profile rejected", find(bad) Is Nothing)
+            bad = Stage4TestGeoProfile(partShape.CuttingProfile, False)
+            Dim badArc = bad.Segments.Select(Function(s) s.Entity).OfType(Of GeoArc)().
+                OrderByDescending(Function(a) a.Radius).First()
+            badArc.IsClockwise = Not badArc.IsClockwise
+            check("Keyhole - incorrect major arc sweep rejected", find(bad) Is Nothing)
+            bad = Stage4TestGeoProfile(partShape.CuttingProfile, False)
+            badArc = bad.Segments.Select(Function(s) s.Entity).OfType(Of GeoArc)().
+                OrderBy(Function(a) a.Radius).First()
+            badArc.IsClockwise = Not badArc.IsClockwise
+            check("Keyhole - incorrect minor arc sweep rejected", find(bad) Is Nothing)
+            bad = Stage4TestGeoProfile(partShape.CuttingProfile, False)
+            badArc = bad.Segments.Select(Function(s) s.Entity).OfType(Of GeoArc)().First()
+            badArc.Center.Y += 0.002
+            check("Keyhole - misaligned arc center rejected", find(bad) Is Nothing)
+
+            ' Equal diameters are an obround; do not classify them as keyholes.
+            Dim equalShape As New ToolShapes.KeyholeToolShape(nominalLength, 0.25, 0.25)
+            setTool(nominalLength + 0.004, 0.254, 0.252)
+            check("Keyhole - equal-diameter opening rejected",
+                  find(Stage4TestGeoProfile(equalShape.CuttingProfile, False)) Is Nothing)
+            Dim closeShape As New ToolShapes.KeyholeToolShape(nominalLength, 0.254, 0.25)
+            setTool(nominalLength + 0.004, 0.254, 0.254)
+            check("Keyhole - equal-diameter tool rejected",
+                  find(Stage4TestGeoProfile(closeShape.CuttingProfile, False)) Is Nothing)
+
+            ' Positive center spacing alone does not guarantee forward connectors.
+            Dim shortShape As New ToolShapes.KeyholeToolShape(0.594, nominalMajor, nominalMinor)
+            Dim shortProfile = Stage4TestGeoProfile(shortShape.CuttingProfile, False)
+            setTool(0.595, nominalMajor, nominalMinor)
+            check("Keyhole - short but valid connectors accepted", find(shortProfile) IsNot Nothing)
+            setTool(0.589, nominalMajor, nominalMinor)
+            check("Keyhole - reversed tool connectors rejected", find(shortProfile) Is Nothing)
+            Dim invalidShape As New ToolShapes.KeyholeToolShape(0.589, nominalMajor, nominalMinor)
+            setTool(0.594, nominalMajor, nominalMinor)
+            check("Keyhole - reversed part connectors rejected",
+                  find(Stage4TestGeoProfile(invalidShape.CuttingProfile, False)) Is Nothing)
+
+            ' Isolated competing candidate. Include the third dimension in
+            ' classification and ranking, even if length/major diameter agree.
+            Dim other As New Tool With {
+                .ID = 2, .TypeID = 24, .Attributes = New Dictionary(Of String, Object)
+            }
+            Dim otherMember As New ToolSetupMember With {
+                .ID = 2, .ToolSetupID = setupID, .StationID = 1, .ToolID = other.ID
+            }
+            Dim setOther As Action(Of Double, Double, Double) =
+                Sub(l, dMajor, dMinor)
+                    other.Attributes("Length") = l
+                    other.Attributes("Major Diameter") = dMajor
+                    other.Attributes("Minor Diameter") = dMinor
+                End Sub
+            AppData.ToolCrib.Insert(0, other)
+            AppData.ToolSetupMembers.Insert(0, otherMember)
+
+            setTool(nominalLength + 0.004, nominalMajor + 0.003, nominalMinor + 0.002)
+            setOther(nominalLength + 0.001, nominalMajor + 0.001, nominalMinor - 0.001)
+            result = find(axisAligned)
+            check("Keyhole - oversize preferred over minor-diameter undersize",
+                  result IsNot Nothing AndAlso result.ToolSetupMemberID = member.ID)
+
+            setTool(nominalLength + 0.004, nominalMajor - 0.002, nominalMinor + 0.002)
+            setOther(nominalLength - 0.001, nominalMajor - 0.001, nominalMinor - 0.001)
+            result = find(axisAligned)
+            check("Keyhole - mixed preferred over fully undersize",
+                  result IsNot Nothing AndAlso result.ToolSetupMemberID = member.ID)
+
+            setTool(nominalLength + 0.002, nominalMajor + 0.002, nominalMinor + 0.003)
+            setOther(nominalLength + 0.001, nominalMajor + 0.001, nominalMinor + 0.006)
+            result = find(axisAligned)
+            check("Keyhole - minor diameter participates in maximum deviation",
+                  result IsNot Nothing AndAlso result.ToolSetupMemberID = member.ID)
+
+            setTool(nominalLength + 0.00390625, nominalMajor + 0.001953125, nominalMinor + 0.0009765625)
+            setOther(nominalLength + 0.00390625, nominalMajor + 0.001953125, nominalMinor + 0.0029296875)
+            result = find(axisAligned)
+            check("Keyhole - minor diameter participates in total deviation",
+                  result IsNot Nothing AndAlso result.ToolSetupMemberID = member.ID)
+
+            setTool(nominalLength + 0.004, nominalMajor + 0.003, nominalMinor + 0.002)
+            setOther(nominalLength, nominalMajor, nominalMinor)
+            result = FindExactStandardPunch(axisAligned, setupID, tol)
+            check("Keyhole - exact candidate recognized with tolerance candidate available",
+                  result IsNot Nothing AndAlso result.ToolSetupMemberID = otherMember.ID)
+
+        Catch ex As Exception
+            check("Keyhole regression exception: " & ex.Message, False)
+        Finally
+            AppData.ToolSetupMembers = savedMembers
+            AppData.ToolCrib = savedTools
+            AppData.StationsTable = savedStations
+        End Try
+
+        check("Keyhole - original application data restored",
+              Object.ReferenceEquals(AppData.ToolSetupMembers, savedMembers) AndAlso
+              Object.ReferenceEquals(AppData.ToolCrib, savedTools) AndAlso
+              Object.ReferenceEquals(AppData.StationsTable, savedStations))
+    End Sub
+
+    Private Shared Sub TestStage4HexagonTolerance(check As Action(Of String, Boolean))
+
+        Const tol As Double = 0.000001
+        Const tx As Double = 1000000.123456789
+        Const ty As Double = -1000000.234567891
+        Const rotation As Double = 37.125
+        Const nominalFlats As Double = 0.75
+        Const setupID As Integer = 1
+
+        Dim savedMembers = AppData.ToolSetupMembers
+        Dim savedTools = AppData.ToolCrib
+        Dim savedStations = AppData.StationsTable
+
+        Try
+            Dim tool As New Tool With {
+                .ID = 1, .TypeID = 27, .Description = "Stage 4 hexagon test punch",
+                .Attributes = New Dictionary(Of String, Object)
+            }
+            Dim member As New ToolSetupMember With {
+                .ID = 1, .ToolSetupID = setupID, .ToolID = tool.ID,
+                .StationID = 1, .IndexAngle = rotation
+            }
+            Dim station As New Newtonsoft.Json.Linq.JObject()
+            station("ID") = New Newtonsoft.Json.Linq.JValue(1)
+            station("AutoIndex") = New Newtonsoft.Json.Linq.JValue(True)
+            AppData.ToolCrib = New List(Of Tool) From {tool}
+            AppData.ToolSetupMembers = New List(Of ToolSetupMember) From {member}
+            AppData.StationsTable = New AppData.JsonTable(Of Newtonsoft.Json.Linq.JObject)()
+            AppData.StationsTable.Rows.Add(station)
+
+            Dim machine As New MachineDefinition With {
+                .Hole_Plus_Tolerance = 0.01, .Hole_Minus_Tolerance = 0.005
+            }
+            Dim setTool As Action(Of Double) =
+                Sub(f) tool.Attributes("Across Flats") = f
+            Dim find As Func(Of GeoProfile, StandardShapeMatchResult) =
+                Function(p) FindToleranceHexagonPunch(p, setupID, machine, tol)
+
+            Dim partShape As New ToolShapes.HexagonToolShape(nominalFlats)
+            Dim axisAligned = Stage4TestGeoProfile(partShape.CuttingProfile, False)
+            Dim rotated = Stage4TestGeoProfile(
+                Stage4TransformTestPath(partShape.CuttingProfile, tx, ty, rotation, False), False)
+            Dim reversed = Stage4TestGeoProfile(
+                Stage4TransformTestPath(partShape.CuttingProfile, tx, ty, rotation, True), True)
+
+            setTool(nominalFlats)
+            Dim result = FindExactStandardPunch(rotated, setupID, tol)
+            check("Hexagon - exact match", result IsNot Nothing AndAlso result.ToolSetupMemberID = member.ID)
+
+            setTool(nominalFlats + 0.004)
+            check("Hexagon - exact match rejects different across flats",
+                  FindExactStandardPunch(rotated, setupID, tol) Is Nothing)
+            result = find(rotated)
+            check("Hexagon - oversize auto-index match",
+                  result IsNot Nothing AndAlso result.ToolSetupMemberID = member.ID)
+            check("Hexagon - Double X center",
+                  result IsNot Nothing AndAlso Math.Abs(result.X - tx) <= 0.00000001)
+            check("Hexagon - Double Y center",
+                  result IsNot Nothing AndAlso Math.Abs(result.Y - ty) <= 0.00000001)
+            check("Hexagon - equivalent auto-index orientation",
+                  result IsNot Nothing AndAlso
+                  Math.Abs(((result.Angle - rotation + 750.0) Mod 60.0) - 30.0) <= tol)
+            result = find(reversed)
+            check("Hexagon - reversed profile and segments", result IsNot Nothing)
+            check("Hexagon - reversed center",
+                  result IsNot Nothing AndAlso Math.Abs(result.X - tx) <= 0.00000001 AndAlso
+                  Math.Abs(result.Y - ty) <= 0.00000001)
+            check("Hexagon - reversed equivalent angle",
+                  result IsNot Nothing AndAlso
+                  Math.Abs(((result.Angle - rotation + 750.0) Mod 60.0) - 30.0) <= tol)
+
+            station("AutoIndex") = New Newtonsoft.Json.Linq.JValue(False)
+            For i As Integer = 0 To 5
+                member.IndexAngle = rotation + 60.0 * i
+                result = find(rotated)
+                check("Hexagon - fixed rotation " & (60 * i).ToString() & " accepted",
+                      result IsNot Nothing AndAlso result.ToolSetupMemberID = member.ID)
+                check("Hexagon - fixed rotation " & (60 * i).ToString() & " retains loaded angle",
+                      result IsNot Nothing AndAlso Math.Abs(result.Angle - member.IndexAngle) <= tol)
+            Next
+            member.IndexAngle = rotation + 60.0
+            check("Hexagon - reversed fixed symmetry accepted", find(reversed) IsNot Nothing)
+            member.IndexAngle = rotation + 30.0
+            check("Hexagon - incorrect 30-degree fixed angle rejected", find(rotated) Is Nothing)
+            member.IndexAngle = rotation + 13.0
+            check("Hexagon - incorrect arbitrary fixed angle rejected", find(rotated) Is Nothing)
+            station("AutoIndex") = New Newtonsoft.Json.Linq.JValue(True)
+
+            setTool(nominalFlats - 0.003)
+            check("Hexagon - undersize within tolerance", find(rotated) IsNot Nothing)
+            setTool(nominalFlats + 0.01)
+            check("Hexagon - inclusive plus boundary", find(axisAligned) IsNot Nothing)
+            setTool(nominalFlats - 0.005)
+            check("Hexagon - inclusive minus boundary", find(axisAligned) IsNot Nothing)
+            setTool(nominalFlats + 0.01001)
+            check("Hexagon - above plus limit rejected", find(axisAligned) Is Nothing)
+            setTool(nominalFlats - 0.00501)
+            check("Hexagon - below minus limit rejected", find(axisAligned) Is Nothing)
+
+            setTool(nominalFlats * 2.0 / Math.Sqrt(3.0))
+            check("Hexagon - across corners is not across flats", find(axisAligned) Is Nothing)
+            setTool(nominalFlats + 0.004)
+            Dim bad = Stage4TestGeoProfile(partShape.CuttingProfile, False)
+            bad.IsClosed = False
+            check("Hexagon - open profile rejected", find(bad) Is Nothing)
+            Dim rectangle As New ToolShapes.RectangularToolShape(nominalFlats, nominalFlats, 0.0)
+            check("Hexagon - rectangle rejected",
+                  find(Stage4TestGeoProfile(rectangle.CuttingProfile, False)) Is Nothing)
+
+            ' A stretched six-sided profile has the wrong geometry even if
+            ' one of its opposing face pairs is within the hole tolerance.
+            Dim stretched As New ToolShapes.Path2D()
+            For Each line As ToolShapes.LineSegment2D In partShape.CuttingProfile.Segments.OfType(Of ToolShapes.LineSegment2D)()
+                stretched.Add(New ToolShapes.LineSegment2D(
+                    New PointD(line.StartPointD.X * 1.005, line.StartPointD.Y),
+                    New PointD(line.EndPointD.X * 1.005, line.EndPointD.Y)))
+            Next
+            check("Hexagon - stretched six-sided profile rejected",
+                  find(Stage4TestGeoProfile(stretched, False)) Is Nothing)
+
+            ' Six equal sides and opposite parallel pairs are insufficient:
+            ' this equilateral polygon has unequal turning angles.
+            Dim equilateral As New ToolShapes.Path2D()
+            Dim side As Double = nominalFlats / Math.Sqrt(3.0)
+            Dim u As New PointD(side, 0.0)
+            Dim v As New PointD(side * 0.5, side * Math.Sqrt(3.0) / 2.0)
+            Dim w As New PointD(-side * Math.Sqrt(0.5), side * Math.Sqrt(0.5))
+            Dim vertices As PointD() = {
+                New PointD(0.0, 0.0), u,
+                New PointD(u.X + v.X, u.Y + v.Y),
+                New PointD(u.X + v.X + w.X, u.Y + v.Y + w.Y),
+                New PointD(v.X + w.X, v.Y + w.Y), w
+            }
+            For i As Integer = 0 To 5
+                equilateral.Add(New ToolShapes.LineSegment2D(vertices(i), vertices((i + 1) Mod 6)))
+            Next
+            check("Hexagon - equilateral but nonregular polygon rejected",
+                  find(Stage4TestGeoProfile(equilateral, False)) Is Nothing)
+
+            machine.Hole_Plus_Tolerance = 0.0
+            machine.Hole_Minus_Tolerance = 0.0
+            check("Hexagon - disabled hole tolerances", find(axisAligned) Is Nothing)
+            machine.Hole_Plus_Tolerance = 0.01
+            machine.Hole_Minus_Tolerance = 0.0
+            setTool(nominalFlats - 0.001)
+            check("Hexagon - negative deviation prohibited by zero minus tolerance",
+                  find(axisAligned) Is Nothing)
+            machine.Hole_Plus_Tolerance = 0.0
+            machine.Hole_Minus_Tolerance = 0.005
+            setTool(nominalFlats + 0.001)
+            check("Hexagon - positive deviation prohibited by zero plus tolerance",
+                  find(axisAligned) Is Nothing)
+            machine.Hole_Plus_Tolerance = 0.01
+
+            Dim other As New Tool With {
+                .ID = 2, .TypeID = 27, .Attributes = New Dictionary(Of String, Object)
+            }
+            Dim otherMember As New ToolSetupMember With {
+                .ID = 2, .ToolSetupID = setupID, .StationID = 1, .ToolID = other.ID
+            }
+            AppData.ToolCrib.Insert(0, other)
+            AppData.ToolSetupMembers.Insert(0, otherMember)
+            setTool(nominalFlats + 0.004)
+            other.Attributes("Across Flats") = nominalFlats - 0.001
+            result = find(axisAligned)
+            check("Hexagon - oversize preferred over closer undersize",
+                  result IsNot Nothing AndAlso result.ToolSetupMemberID = member.ID)
+            other.Attributes("Across Flats") = nominalFlats + 0.002
+            result = find(axisAligned)
+            check("Hexagon - closer oversized candidate preferred",
+                  result IsNot Nothing AndAlso result.ToolSetupMemberID = otherMember.ID)
+
+            other.Attributes("Across Flats") = nominalFlats
+            result = FindExactStandardPunch(axisAligned, setupID, tol)
+            check("Hexagon - exact candidate recognized with tolerance candidate available",
+                  result IsNot Nothing AndAlso result.ToolSetupMemberID = otherMember.ID)
+
+        Catch ex As Exception
+            check("Hexagon regression exception: " & ex.Message, False)
+        Finally
+            AppData.ToolSetupMembers = savedMembers
+            AppData.ToolCrib = savedTools
+            AppData.StationsTable = savedStations
+        End Try
+
+        check("Hexagon - original application data restored",
+              Object.ReferenceEquals(AppData.ToolSetupMembers, savedMembers) AndAlso
+              Object.ReferenceEquals(AppData.ToolCrib, savedTools) AndAlso
+              Object.ReferenceEquals(AppData.StationsTable, savedStations))
     End Sub
 
     Private Shared Function Stage4TransformTestPath(

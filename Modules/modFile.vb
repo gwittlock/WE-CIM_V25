@@ -1904,6 +1904,12 @@ ByRef initialLayer As Layer) As Boolean
         Dim squareRectangleToleranceCount As Integer = 0
         Dim obroundToleranceCount As Integer = 0
         Dim diamondToleranceCount As Integer = 0
+        Dim cornerRadiusToleranceCount As Integer = 0
+        Dim singleDToleranceCount As Integer = 0
+        Dim doubleDToleranceCount As Integer = 0
+        Dim trapezoidToleranceCount As Integer = 0
+        Dim keyholeToleranceCount As Integer = 0
+        Dim hexagonToleranceCount As Integer = 0
 
         Dim tooledEntityIDs As New HashSet(Of Integer)(
         importedPart.Features.OfType(Of HoleFeature)().
@@ -2006,6 +2012,12 @@ ByRef initialLayer As Layer) As Boolean
             Dim usedSquareRectangleTolerance As Boolean = False
             Dim usedObroundTolerance As Boolean = False
             Dim usedDiamondTolerance As Boolean = False
+            Dim usedCornerRadiusTolerance As Boolean = False
+            Dim usedSingleDTolerance As Boolean = False
+            Dim usedDoubleDTolerance As Boolean = False
+            Dim usedTrapezoidTolerance As Boolean = False
+            Dim usedKeyholeTolerance As Boolean = False
+            Dim usedHexagonTolerance As Boolean = False
 
             If match Is Nothing Then
                 match = AutoPunchingEngine.FindToleranceSquareOrRectanglePunch(
@@ -2023,6 +2035,42 @@ ByRef initialLayer As Layer) As Boolean
                 match = AutoPunchingEngine.FindToleranceDiamondPunch(
                     profile, toolSetupID, machineDef, numericalTolerance)
                 usedDiamondTolerance = match IsNot Nothing
+            End If
+
+            If match Is Nothing Then
+                match = AutoPunchingEngine.FindToleranceCornerRadiusPunch(
+                    profile, toolSetupID, machineDef, numericalTolerance)
+                usedCornerRadiusTolerance = match IsNot Nothing
+            End If
+
+            If match Is Nothing Then
+                match = AutoPunchingEngine.FindToleranceSingleDPunch(
+                    profile, toolSetupID, machineDef, numericalTolerance)
+                usedSingleDTolerance = match IsNot Nothing
+            End If
+
+            If match Is Nothing Then
+                match = AutoPunchingEngine.FindToleranceDoubleDPunch(
+                    profile, toolSetupID, machineDef, numericalTolerance)
+                usedDoubleDTolerance = match IsNot Nothing
+            End If
+
+            If match Is Nothing Then
+                match = AutoPunchingEngine.FindToleranceTrapezoidPunch(
+                    profile, toolSetupID, machineDef, numericalTolerance)
+                usedTrapezoidTolerance = match IsNot Nothing
+            End If
+
+            If match Is Nothing Then
+                match = AutoPunchingEngine.FindToleranceKeyholePunch(
+                    profile, toolSetupID, machineDef, numericalTolerance)
+                usedKeyholeTolerance = match IsNot Nothing
+            End If
+
+            If match Is Nothing Then
+                match = AutoPunchingEngine.FindToleranceHexagonPunch(
+                    profile, toolSetupID, machineDef, numericalTolerance)
+                usedHexagonTolerance = match IsNot Nothing
             End If
 
             If match Is Nothing Then Continue For
@@ -2053,6 +2101,24 @@ ByRef initialLayer As Layer) As Boolean
             ElseIf usedDiamondTolerance Then
                 diamondToleranceCount += 1
                 matchLabel = "Standard Diamond Tolerance Match"
+            ElseIf usedCornerRadiusTolerance Then
+                cornerRadiusToleranceCount += 1
+                matchLabel = "Standard Corner Radius Tolerance Match"
+            ElseIf usedSingleDTolerance Then
+                singleDToleranceCount += 1
+                matchLabel = "Standard Single D Tolerance Match"
+            ElseIf usedDoubleDTolerance Then
+                doubleDToleranceCount += 1
+                matchLabel = "Standard Double D Tolerance Match"
+            ElseIf usedTrapezoidTolerance Then
+                trapezoidToleranceCount += 1
+                matchLabel = "Standard Trapezoid Tolerance Match"
+            ElseIf usedKeyholeTolerance Then
+                keyholeToleranceCount += 1
+                matchLabel = "Standard Keyhole Tolerance Match"
+            ElseIf usedHexagonTolerance Then
+                hexagonToleranceCount += 1
+                matchLabel = "Standard Hexagon Tolerance Match"
             Else
                 matchedCount += 1
             End If
@@ -2080,6 +2146,30 @@ ByRef initialLayer As Layer) As Boolean
         Debug.WriteLine(
         "Standard Diamond Tolerance Match - Successfully Tooled Profiles: " &
         diamondToleranceCount)
+
+        Debug.WriteLine(
+        "Standard Corner Radius Tolerance Match - Successfully Tooled Profiles: " &
+        cornerRadiusToleranceCount)
+
+        Debug.WriteLine(
+        "Standard Single D Tolerance Match - Successfully Tooled Profiles: " &
+        singleDToleranceCount)
+
+        Debug.WriteLine(
+        "Standard Double D Tolerance Match - Successfully Tooled Profiles: " &
+        doubleDToleranceCount)
+
+        Debug.WriteLine(
+        "Standard Trapezoid Tolerance Match - Successfully Tooled Profiles: " &
+        trapezoidToleranceCount)
+
+        Debug.WriteLine(
+        "Standard Keyhole Tolerance Match - Successfully Tooled Profiles: " &
+        keyholeToleranceCount)
+
+        Debug.WriteLine(
+        "Standard Hexagon Tolerance Match - Successfully Tooled Profiles: " &
+        hexagonToleranceCount)
 
     End Sub
 

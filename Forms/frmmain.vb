@@ -6385,6 +6385,7 @@ Public Class frmMain
         ToolShapes.ConvexHullGeometry.TestDoublePrecisionIntersections()
         ToolShapes.ToolShapePrecisionTests.TestStage3ToolShapes()
         AutoPunchingEngine.TestStage4StandardMatching()
+
     End Sub
 
     Private Sub TestHoleArrangementDefinitions()
@@ -11871,6 +11872,7 @@ Public Class frmMain
         _selectionManager.ClearHover()
 
     End Sub
+
 End Class
 
 

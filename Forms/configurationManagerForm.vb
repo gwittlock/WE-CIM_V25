@@ -330,27 +330,6 @@ Public Class ConfigurationManagerForm
         rootNode.Expand()
     End Sub
 
-
-
-    'Private Sub RefreshMaterialInventoryTree(typeID As Integer)
-    '    Dim rootNode = TreeViewMachines.Nodes.Cast(Of TreeNode)().FirstOrDefault(Function(n) GetNodeType(n.Tag) = 100)
-    '    If rootNode Is Nothing Then Exit Sub
-
-    '    Dim typeNode = rootNode.Nodes.Cast(Of TreeNode)().FirstOrDefault(Function(n) GetNodeID(n.Tag) = typeID)
-    '    If typeNode Is Nothing Then Exit Sub
-
-    '    typeNode.Nodes.Clear()
-
-    '    Dim sheets = materialInventoryTable.Rows.Where(Function(s) s.TypeID = typeID)
-    '    For Each sheet As MaterialSheet In sheets
-    '        Dim sheetNode As TreeNode = typeNode.Nodes.Add($"{sheet.Thickness} x {sheet.Width} x {sheet.Length}")
-    '        sheetNode.Tag = EncodeConfigTreeTag(-1, -1, sheet.ID, 102)
-    '    Next
-
-    '    typeNode.Expand()
-    'End Sub
-
-
     Private Sub LoadSelectedToolSetup(toolSetupID As Integer, machineID As Integer)
 
         ' --- Load Stations for this machine if needed ---
@@ -5798,12 +5777,6 @@ Public Class ConfigurationManagerForm
 
         Next
 
-
-
-
     End Sub
 
-    Private Sub dgvToolSetup_CellContentClick(sender As Object, e As DataGridViewCellEventArgs) Handles dgvToolSetup.CellContentClick
-
-    End Sub
 End Class
