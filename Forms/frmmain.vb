@@ -1242,10 +1242,10 @@ Public Class frmMain
                         vt,
                         panelHeight)
 
-                ElseIf TypeOf feature Is LineOfHolesFeature Then
+                ElseIf HolePatternGeometry.IsHoleArrangement(feature) Then
 
                     DrawLineOfHolesFeature(
-                        DirectCast(feature, LineOfHolesFeature),
+                        feature,
                         g,
                         vt,
                         panelHeight,
@@ -3789,18 +3789,16 @@ Public Class frmMain
                     closestSnap,
                     closestDistance)
 
-                ElseIf TypeOf feature Is LineOfHolesFeature Then
+                ElseIf HolePatternGeometry.IsHoleArrangement(feature) Then
 
-                    Dim row = DirectCast(feature, LineOfHolesFeature)
-
-                    For Each holeCenter As PointF In
-                    GetLineOfHolesPoints(
-                        row,
+                    For Each holeCenter As PointD In
+                    HolePatternGeometry.GetArrangementPoints(
+                        feature,
                         matLength,
                         matWidth)
 
                         ConsiderManufacturingHoleSnap(
-                        holeCenter,
+                        New PointF(CSng(holeCenter.X), CSng(holeCenter.Y)),
                         mouseWorld,
                         toleranceWorld,
                         closestSnap,
@@ -5142,7 +5140,7 @@ Public Class frmMain
 
     End Sub
     Private Sub DrawLineOfHolesFeature(
-    row As LineOfHolesFeature,
+    row As MachiningFeature,
     g As Graphics,
     vt As ViewTransform,
     panelHeight As Integer,
@@ -5160,15 +5158,13 @@ Public Class frmMain
         '    Debug.WriteLine(
         '    "Drawing LineOfHolesFeature ID = " & row.ID.ToString())
 
-        For Each holeCenter As PointF In
-    HolePatternGeometry.GetLineOfHolesPoints(
-        row,
-        sheetXExtent,
-        sheetYExtent)
-
+        Dim centers = HolePatternGeometry.GetArrangementPoints(row, sheetXExtent, sheetYExtent)
+        For hitIndex As Integer = 0 To centers.Count - 1
+            Dim holeCenter As PointD = centers(hitIndex)
             Dim displayHole As New HoleFeature With {
             .X = holeCenter.X,
             .Y = holeCenter.Y,
+            .Angle = HolePatternGeometry.GetArrangementOrientation(row, hitIndex) Mod 360.0,
             .ToolSetupMemberID = row.ToolSetupMemberID,
             .IsSelected = row.IsSelected,
             .IsHovered = row.IsHovered
@@ -5184,117 +5180,6 @@ Public Class frmMain
 
     End Sub
 
-    Private Function GetLineOfHolesPoints(
-    row As LineOfHolesFeature,
-    sheetXExtent As Double,
-    sheetYExtent As Double) As List(Of PointF)
-
-        Dim points As New List(Of PointF)
-
-        If row Is Nothing OrElse row.Count <= 0 Then
-            Return points
-        End If
-
-        Dim repeatCount As Integer =
-        Math.Max(1, row.Parameters.RepeatCount)
-
-        Dim baseStartX As Double = row.StartX
-
-        If row.Parameters.Centered Then
-
-            Dim patternSpanX As Double =
-            (row.Count - 1) * row.Spacing
-
-            If row.Parameters.RepeatDirection =
-           HoleRepeatDirection.X Then
-
-                patternSpanX +=
-                (repeatCount - 1) * row.Parameters.Gap
-            End If
-
-            baseStartX =
-            (sheetXExtent - patternSpanX) / 2.0
-
-        End If
-
-        For repeatIndex As Integer = 0 To repeatCount - 1
-
-            Dim rowStartX As Double = baseStartX
-            Dim rowStartY As Double = row.StartY
-
-            Select Case row.Parameters.RepeatDirection
-
-                Case HoleRepeatDirection.X
-                    rowStartX += repeatIndex * row.Parameters.Gap
-
-                Case HoleRepeatDirection.Y
-                    rowStartY += repeatIndex * row.Parameters.Gap
-
-            End Select
-
-            For holeIndex As Integer = 0 To row.Count - 1
-
-                Dim holeX As Double =
-                rowStartX + (holeIndex * row.Spacing)
-
-                Dim holeY As Double = rowStartY
-
-                points.Add(New PointF(
-                CSng(holeX),
-                CSng(holeY)))
-
-                If row.Parameters.XMirror Then
-
-                    Dim mirroredX As Double =
-                    sheetXExtent - holeX
-
-                    If Math.Abs(mirroredX - holeX) > 0.000001 Then
-                        points.Add(New PointF(
-                        CSng(mirroredX),
-                        CSng(holeY)))
-                    End If
-
-                End If
-
-                If row.Parameters.YMirror Then
-
-                    Dim mirroredY As Double =
-                    sheetYExtent - holeY
-
-                    If Math.Abs(mirroredY - holeY) > 0.000001 Then
-                        points.Add(New PointF(
-                        CSng(holeX),
-                        CSng(mirroredY)))
-                    End If
-
-                End If
-
-                If row.Parameters.XMirror AndAlso
-               row.Parameters.YMirror Then
-
-                    Dim mirroredX As Double =
-                    sheetXExtent - holeX
-
-                    Dim mirroredY As Double =
-                    sheetYExtent - holeY
-
-                    If Math.Abs(mirroredX - holeX) > 0.000001 AndAlso
-                   Math.Abs(mirroredY - holeY) > 0.000001 Then
-
-                        points.Add(New PointF(
-                        CSng(mirroredX),
-                        CSng(mirroredY)))
-                    End If
-
-                End If
-
-            Next
-
-        Next
-
-        Return points
-
-    End Function
 
     Private Sub tbSelect_AddAllByFilter_Click(
     sender As Object,
@@ -5347,6 +5232,30 @@ Public Class frmMain
                 _entityPropertiesForm.ShowSelectedObject(
         New RowInXProperties(
             DirectCast(selectedObject, LineOfHolesFeature)))
+
+            ElseIf TypeOf selectedObject Is LineOfHolesAtAngleNormalFeature Then
+
+                _entityPropertiesForm.ShowSelectedObject(
+                    New RowInXProperties(
+                        DirectCast(selectedObject, LineOfHolesAtAngleNormalFeature)))
+
+            ElseIf TypeOf selectedObject Is LineOfHolesAtAngleParallelFeature Then
+
+                _entityPropertiesForm.ShowSelectedObject(
+                    New RowInXProperties(
+                        DirectCast(selectedObject, LineOfHolesAtAngleParallelFeature)))
+
+            ElseIf TypeOf selectedObject Is GridOfHolesFeature Then
+
+                _entityPropertiesForm.ShowSelectedObject(
+                    New RowInXProperties(
+                        DirectCast(selectedObject, GridOfHolesFeature)))
+
+            ElseIf TypeOf selectedObject Is BoltHoleCircleFeature Then
+
+                _entityPropertiesForm.ShowSelectedObject(
+                    New RowInXProperties(
+                        DirectCast(selectedObject, BoltHoleCircleFeature)))
 
             Else
 
@@ -5687,12 +5596,24 @@ Public Class frmMain
 
                     Select Case feature.FeatureType
 
+                        Case MachiningFeatureType.LineOfHolesAtAngleNormal
+                            displayName = "At Angle / Dist Normal"
+                        Case MachiningFeatureType.LineOfHolesAtAngleParallel
+                            displayName = "At Angle / Dist Parallel"
+                        Case MachiningFeatureType.BoltHoleCircle
+                            displayName = "Bolt Hole Circle"
+                        Case MachiningFeatureType.GridOfHoles
+                            displayName = "Grid"
                         Case MachiningFeatureType.LineOfHoles
-                            displayName = "Row In X"
+                            Dim rowFeature = TryCast(feature, LineOfHolesFeature)
+                            If rowFeature IsNot Nothing Then
+                                displayName = If(rowFeature.Direction = HoleRepeatDirection.Y, "Row In Y", "Row In X")
+                            End If
 
                     End Select
 
-                    Dim featureNode = tlEntityList.AppendNode(New Object() {displayName & " " & feature.ID.ToString()}, manufacturingGeoNode)
+                    Dim featureNode = AppendManufacturingFeatureNode(
+                        manufacturingGeoNode, displayName, feature)
 
 
                     '---------------------------------------------
@@ -5720,8 +5641,6 @@ Public Class frmMain
 
 
 
-                    ' Reference the actual machining feature
-                    featureNode.Tag = feature
 
                 Next
 
@@ -5866,18 +5785,23 @@ Public Class frmMain
                         End If
 
                         Select Case feature.FeatureType
+                            Case MachiningFeatureType.LineOfHolesAtAngleNormal
+                                displayName = "At Angle / Dist Normal"
+                            Case MachiningFeatureType.LineOfHolesAtAngleParallel
+                                displayName = "At Angle / Dist Parallel"
+                            Case MachiningFeatureType.BoltHoleCircle
+                                displayName = "Bolt Hole Circle"
+                            Case MachiningFeatureType.GridOfHoles
+                                displayName = "Grid"
                             Case MachiningFeatureType.LineOfHoles
-                                displayName = "Row In X"
+                                Dim rowFeature = TryCast(feature, LineOfHolesFeature)
+                                If rowFeature IsNot Nothing Then
+                                    displayName = If(rowFeature.Direction = HoleRepeatDirection.Y, "Row In Y", "Row In X")
+                                End If
                         End Select
 
-                        Dim featureNode =
-                    tlEntityList.AppendNode(
-                        New Object() {
-                            displayName & " " & feature.ID.ToString()
-                        },
-                        zoneManufacturingGeoNode)
-
-                        featureNode.Tag = feature
+                        AppendManufacturingFeatureNode(
+                            zoneManufacturingGeoNode, displayName, feature)
 
                     End If
 
@@ -5898,6 +5822,99 @@ Public Class frmMain
 
     End Sub
 
+
+    ' Keep a single selectable manufacturing feature. Hit rows are generated
+    ' on expansion and never registered or persisted as HoleFeature objects.
+    Private Function AppendManufacturingFeatureNode(
+        parentNode As DevExpress.XtraTreeList.Nodes.TreeListNode,
+        displayName As String,
+        feature As MachiningFeature) As DevExpress.XtraTreeList.Nodes.TreeListNode
+
+        Dim label As String = displayName & " " & feature.ID.ToString()
+        Dim isArrangement As Boolean = HolePatternGeometry.IsHoleArrangement(feature)
+        Dim hitCount As Integer = 0
+
+        If isArrangement Then
+            hitCount = HolePatternGeometry.GetArrangementPoints(
+                feature, matLength, matWidth).Count
+            label &= " (" & hitCount.ToString() & " hits)"
+        End If
+
+        Dim featureNode = tlEntityList.AppendNode(New Object() {label}, parentNode)
+        featureNode.Tag = feature
+
+        If isArrangement Then
+            featureNode.HasChildren = hitCount > 0
+        End If
+
+        Return featureNode
+    End Function
+
+    Private Sub tlEntityList_BeforeExpand(
+        sender As Object, e As BeforeExpandEventArgs
+    ) Handles tlEntityList.BeforeExpand
+
+        If e.Node Is Nothing OrElse e.Node.Nodes.Count > 0 Then Return
+
+        Dim feature As MachiningFeature = TryCast(e.Node.Tag, MachiningFeature)
+        If Not HolePatternGeometry.IsHoleArrangement(feature) Then Return
+
+        Dim points = HolePatternGeometry.GetArrangementPoints(
+            feature, matLength, matWidth)
+
+        If points.Count = 0 Then
+            e.CanExpand = False
+            e.Node.HasChildren = False
+            Return
+        End If
+
+        tlEntityList.BeginUpdate()
+        Try
+            For i As Integer = 0 To points.Count - 1
+                Dim pt As PointD = points(i)
+                Dim hitName As String = "Hit " & (i + 1).ToString()
+                Dim hitNode = tlEntityList.AppendNode(
+                    New Object() {hitName & "  X=" & pt.X.ToString("F4") &
+                        "  Y=" & pt.Y.ToString("F4")}, e.Node)
+
+                ' Tag is an informational string, not an isSelectable.
+                ' Keep full double precision available in the tooltip.
+                hitNode.Tag = hitName & vbCrLf &
+                    "X: " & pt.X.ToString("R") & vbCrLf &
+                    "Y: " & pt.Y.ToString("R") & vbCrLf &
+                    If(TypeOf feature Is BoltHoleCircleFeature,
+                       "Index Angle: " & HolePatternGeometry.GetArrangementOrientation(feature, i).ToString("R") & vbCrLf,
+                       "") &
+                    "Informational hit - select the parent arrangement."
+            Next
+        Finally
+            tlEntityList.EndUpdate()
+        End Try
+    End Sub
+
+    Private Function IsArrangementHitNode(
+        node As DevExpress.XtraTreeList.Nodes.TreeListNode) As Boolean
+
+        If node Is Nothing OrElse node.ParentNode Is Nothing OrElse
+           Not TypeOf node.Tag Is String Then Return False
+
+        Return HolePatternGeometry.IsHoleArrangement(
+            TryCast(node.ParentNode.Tag, MachiningFeature))
+    End Function
+
+    Private Sub tlEntityList_BeforeCheckNode(
+        sender As Object, e As CheckNodeEventArgs
+    ) Handles tlEntityList.BeforeCheckNode
+
+        If IsArrangementHitNode(e.Node) Then e.CanCheck = False
+    End Sub
+
+    Private Sub tlEntityList_CustomDrawNodeCheckBox(
+        sender As Object, e As CustomDrawNodeCheckBoxEventArgs
+    ) Handles tlEntityList.CustomDrawNodeCheckBox
+
+        If IsArrangementHitNode(e.Node) Then e.Handled = True
+    End Sub
 
     Private Sub tlEntityList_Load(sender As Object, e As EventArgs) Handles tlEntityList.Load
 
@@ -6107,6 +6124,11 @@ Public Class frmMain
 
         If hitInfo Is Nothing OrElse hitInfo.Node Is Nothing Then Return
 
+        If IsArrangementHitNode(hitInfo.Node) Then
+            e.Info = New DevExpress.Utils.ToolTipControlInfo(
+                hitInfo.Node, DirectCast(hitInfo.Node.Tag, String))
+            Return
+        End If
 
         Dim profile As GeoProfile =
     TryCast(hitInfo.Node.Tag, GeoProfile)
@@ -6389,6 +6411,9 @@ Public Class frmMain
         Dim feature As MachiningFeature =
     TryCast(e.Node.Tag, MachiningFeature)
 
+        If IsArrangementHitNode(e.Node) Then
+            feature = TryCast(e.Node.ParentNode.Tag, MachiningFeature)
+        End If
         If feature Is Nothing Then Return
         Dim toolMember = AppData.ToolSetupMembers.FirstOrDefault(
     Function(m) m.ID = feature.ToolSetupMemberID)
@@ -6414,6 +6439,7 @@ Public Class frmMain
         ToolShapes.ConvexHullGeometry.TestDoublePrecisionIntersections()
         ToolShapes.ToolShapePrecisionTests.TestStage3ToolShapes()
         AutoPunchingEngine.TestStage4StandardMatching()
+        HolePatternGeometry.TestRowInXPrecision()
 
     End Sub
 
@@ -6594,6 +6620,17 @@ Public Class frmMain
 
                     End If
 
+                    If parameter.Editor = "PrimaryAxis" Then
+
+                        Dim axisEditor As New DevExpress.XtraEditors.Repository.RepositoryItemComboBox()
+                        axisEditor.Items.Add("X-Axis")
+                        axisEditor.Items.Add("Y-Axis")
+                        axisEditor.TextEditStyle =
+                            DevExpress.XtraEditors.Controls.TextEditStyles.DisableTextEditor
+                        editorRow.Properties.RowEdit = axisEditor
+
+                    End If
+
                     If parameter.Editor = "Direction" Then
 
                         Dim directionEditor As New DevExpress.XtraEditors.Repository.RepositoryItemComboBox()
@@ -6658,6 +6695,7 @@ Public Class frmMain
         End Try
 
         UpdateFormingMirrorRows()
+        UpdateBoltKeepIndexRow()
 
     End Sub
 
@@ -6793,6 +6831,10 @@ Public Class frmMain
         If parameterName = "tool" OrElse parameterName = "soln(0)" OrElse
             parameterName = "soln(1)" Then
             UpdateFormingMirrorRows()
+        End If
+
+        If parameterName = "tool" OrElse parameterName = "keepindex" Then
+            UpdateBoltKeepIndexRow()
         End If
 
     End Sub
@@ -7015,6 +7057,35 @@ Public Class frmMain
         Next
     End Sub
 
+    Private Function CanHoleMemberAutoIndex(memberID As Integer) As Boolean
+        If CurrentJob Is Nothing OrElse AppData.ToolSetupMembers Is Nothing OrElse
+           AppData.StationList Is Nothing Then Return False
+
+        Dim member = AppData.ToolSetupMembers.FirstOrDefault(
+            Function(m) m.ID = memberID AndAlso m.ToolSetupID = CurrentJob.ToolSetupID)
+        If member Is Nothing Then Return False
+
+        Dim station = AppData.StationList.FirstOrDefault(Function(s) s.ID = member.StationID)
+        Return station IsNot Nothing AndAlso station.AutoIndex.GetValueOrDefault(False)
+    End Function
+
+    Private Sub UpdateBoltKeepIndexRow()
+        If _currentHoleArrangement Is Nothing OrElse _currentHoleArrangement.ID <> 307 Then Return
+        Dim keepRow = FindHoleGridRow("keepindex")
+        If keepRow Is Nothing Then Return
+
+        Dim value As HoleParameterValue = Nothing
+        Dim memberID As Integer
+        Dim canAutoIndex As Boolean =
+            _holeParameterValues.TryGetValue("tool", value) AndAlso value IsNot Nothing AndAlso
+            value.EvaluatedValue IsNot Nothing AndAlso Integer.TryParse(value.EvaluatedValue.ToString(), memberID) AndAlso
+            CanHoleMemberAutoIndex(memberID)
+
+        ' If the operator changes to a fixed station with True selected,
+        ' allow clearing it explicitly; Accept rejects True until cleared.
+        keepRow.Properties.ReadOnly = Not canAutoIndex AndAlso Not IsHoleOptionChecked("keepindex")
+    End Sub
+
     Private Function ValidateHoleToolCtg() As Boolean
 
         Dim memberID As Integer =
@@ -7062,7 +7133,7 @@ Public Class frmMain
 
     Private Sub AcceptSingleHole()
 
-        Dim requiredParameters As String() = {"ps_x", "ps_y", "tool"}
+        Dim requiredParameters As String() = {"ps_x", "ps_y", "tool", "toolang"}
 
         For Each parameterName As String In requiredParameters
 
@@ -7448,7 +7519,22 @@ Public Class frmMain
                         AcceptSingleHole()
 
                     Case 302
-                        AcceptRowInX()
+                        AcceptLineOfHoles(HoleRepeatDirection.X)
+
+                    Case 303
+                        AcceptLineOfHoles(HoleRepeatDirection.Y)
+
+                    Case 304
+                        AcceptLineOfHolesAtAngleNormal()
+
+                    Case 305
+                        AcceptLineOfHolesAtAngleParallel()
+
+                    Case 306
+                        AcceptGridOfHoles()
+
+                    Case 307
+                        AcceptBoltHoleCircle()
 
                     Case Else
                         MessageBox.Show(
@@ -8035,14 +8121,246 @@ Public Class frmMain
     End Sub
 
 
-    Private Sub AcceptRowInX()
+    Private Sub AcceptLineOfHolesAtAngleNormal()
+
+        For Each parameterName As String In New String() {"ps_x", "ps_y", "tool", "toolang", "qty", "spacing", "angle"}
+            Dim parameterValue As HoleParameterValue = Nothing
+            If Not _holeParameterValues.TryGetValue(parameterName, parameterValue) OrElse
+               parameterValue Is Nothing OrElse Not parameterValue.IsValid OrElse
+               parameterValue.EvaluatedValue Is Nothing Then
+
+                MessageBox.Show("Please enter a valid value for " & parameterName,
+                                "Create Hole", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                Return
+            End If
+        Next
+
+        Dim targetSheet As JobSheet = GetCurrentJobSheet()
+        If targetSheet Is Nothing Then
+            MessageBox.Show("A production job with exactly one sheet is required.",
+                            "Create Hole", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+            Return
+        End If
+
+        If Not ValidateHoleToolCtg() Then Return
+
+        Dim row As New LineOfHolesAtAngleNormalFeature With {
+            .FeatureType = MachiningFeatureType.LineOfHolesAtAngleNormal,
+            .Description = "At Angle / Dist Normal",
+            .StartX = Convert.ToDouble(_holeParameterValues("ps_x").EvaluatedValue),
+            .StartY = Convert.ToDouble(_holeParameterValues("ps_y").EvaluatedValue),
+            .Count = Convert.ToInt32(_holeParameterValues("qty").EvaluatedValue),
+            .Spacing = Convert.ToDouble(_holeParameterValues("spacing").EvaluatedValue),
+            .Angle = Convert.ToDouble(_holeParameterValues("angle").EvaluatedValue),
+            .ToolSetupMemberID = Convert.ToInt32(_holeParameterValues("tool").EvaluatedValue)
+        }
+        row.Parameters.Orientation = Convert.ToDouble(_holeParameterValues("toolang").EvaluatedValue)
+        row.Parameters.CannedCycle = IsHoleOptionChecked("soln(3)")
+
+        If Not HolePatternGeometry.IsValidAngleNormal(row) Then
+            MessageBox.Show("Enter a positive quantity, valid spacing, and finite coordinates and angles.",
+                            "Create Hole", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+            Return
+        End If
+
+        Dim mm As MM3 = targetSheet.ManufacturingModel
+        row.ID = mm.GetNextFeatureID()
+        mm.ManufacturingGeometry.Add(row)
+        _selectionManager.RegisterMachiningFeature(row)
+        RefreshEntityList()
+        pnlPicmodeler.Invalidate()
+
+    End Sub
+
+    Private Sub AcceptLineOfHolesAtAngleParallel()
+
+        For Each parameterName As String In New String() {"ps_x", "ps_y", "tool", "toolang", "qty", "spacing_x", "spacing_y"}
+            Dim parameterValue As HoleParameterValue = Nothing
+            If Not _holeParameterValues.TryGetValue(parameterName, parameterValue) OrElse
+               parameterValue Is Nothing OrElse Not parameterValue.IsValid OrElse
+               parameterValue.EvaluatedValue Is Nothing Then
+
+                MessageBox.Show("Please enter a valid value for " & parameterName,
+                                "Create Hole", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                Return
+            End If
+        Next
+
+        Dim targetSheet As JobSheet = GetCurrentJobSheet()
+        If targetSheet Is Nothing Then
+            MessageBox.Show("A production job with exactly one sheet is required.",
+                            "Create Hole", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+            Return
+        End If
+
+        If Not ValidateHoleToolCtg() Then Return
+
+        Dim row As New LineOfHolesAtAngleParallelFeature With {
+            .FeatureType = MachiningFeatureType.LineOfHolesAtAngleParallel,
+            .Description = "At Angle / Dist Parallel",
+            .StartX = Convert.ToDouble(_holeParameterValues("ps_x").EvaluatedValue),
+            .StartY = Convert.ToDouble(_holeParameterValues("ps_y").EvaluatedValue),
+            .Count = Convert.ToInt32(_holeParameterValues("qty").EvaluatedValue),
+            .XSpacing = Convert.ToDouble(_holeParameterValues("spacing_x").EvaluatedValue),
+            .YSpacing = Convert.ToDouble(_holeParameterValues("spacing_y").EvaluatedValue),
+            .ToolSetupMemberID = Convert.ToInt32(_holeParameterValues("tool").EvaluatedValue)
+        }
+        row.Parameters.Orientation = Convert.ToDouble(_holeParameterValues("toolang").EvaluatedValue)
+        row.Parameters.CannedCycle = IsHoleOptionChecked("soln(3)")
+
+        If Not HolePatternGeometry.IsValidAngleParallel(row) Then
+            MessageBox.Show("Enter a positive quantity and finite coordinates, spacings and index angle. At least one spacing must be nonzero for multiple hits.",
+                            "Create Hole", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+            Return
+        End If
+
+        Dim mm As MM3 = targetSheet.ManufacturingModel
+        row.ID = mm.GetNextFeatureID()
+        mm.ManufacturingGeometry.Add(row)
+        _selectionManager.RegisterMachiningFeature(row)
+        RefreshEntityList()
+        pnlPicmodeler.Invalidate()
+
+    End Sub
+
+
+    Private Sub AcceptBoltHoleCircle()
+        For Each parameterName As String In New String() {"ps_x", "ps_y", "tool", "toolang",
+                                                          "qty", "radius", "startangle", "incrementangle"}
+            Dim parameterValue As HoleParameterValue = Nothing
+            If Not _holeParameterValues.TryGetValue(parameterName, parameterValue) OrElse
+               parameterValue Is Nothing OrElse Not parameterValue.IsValid OrElse
+               parameterValue.EvaluatedValue Is Nothing Then
+                MessageBox.Show("Please enter a valid value for " & parameterName,
+                                "Create Hole", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                Return
+            End If
+        Next
+
+        Dim targetSheet As JobSheet = GetCurrentJobSheet()
+        If targetSheet Is Nothing Then
+            MessageBox.Show("A production job with exactly one sheet is required.",
+                            "Create Hole", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+            Return
+        End If
+
+        If Not ValidateHoleToolCtg() Then Return
+
+        Dim memberID As Integer = Convert.ToInt32(_holeParameterValues("tool").EvaluatedValue)
+        Dim keepIndex As Boolean = IsHoleOptionChecked("keepindex")
+        If keepIndex AndAlso Not CanHoleMemberAutoIndex(memberID) Then
+            MessageBox.Show("Keep Index Angle requires an auto-index station. Please clear Keep Index Angle.",
+                            "Create Hole", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+            Return
+        End If
+
+        Dim bolt As New BoltHoleCircleFeature With {
+            .FeatureType = MachiningFeatureType.BoltHoleCircle,
+            .Description = "Bolt Hole Circle",
+            .CenterX = Convert.ToDouble(_holeParameterValues("ps_x").EvaluatedValue),
+            .CenterY = Convert.ToDouble(_holeParameterValues("ps_y").EvaluatedValue),
+            .Count = Convert.ToInt32(_holeParameterValues("qty").EvaluatedValue),
+            .Radius = Convert.ToDouble(_holeParameterValues("radius").EvaluatedValue),
+            .StartAngle = Convert.ToDouble(_holeParameterValues("startangle").EvaluatedValue),
+            .IncrementAngle = Convert.ToDouble(_holeParameterValues("incrementangle").EvaluatedValue),
+            .KeepIndexAngle = keepIndex,
+            .ToolSetupMemberID = memberID
+        }
+        bolt.Parameters.Orientation = Convert.ToDouble(_holeParameterValues("toolang").EvaluatedValue)
+        bolt.Parameters.CannedCycle = IsHoleOptionChecked("soln(3)")
+
+        If Not HolePatternGeometry.IsValidBoltHoleCircle(bolt) Then
+            MessageBox.Show("Enter a positive quantity and radius, finite coordinates and angles, " &
+                            "and an increment that is not zero or a full turn for multiple hits.",
+                            "Create Hole", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+            Return
+        End If
+
+        Dim mm As MM3 = targetSheet.ManufacturingModel
+        bolt.ID = mm.GetNextFeatureID()
+        mm.ManufacturingGeometry.Add(bolt)
+        _selectionManager.RegisterMachiningFeature(bolt)
+        RefreshEntityList()
+        pnlPicmodeler.Invalidate()
+    End Sub
+
+    Private Sub AcceptGridOfHoles()
+
+        For Each parameterName As String In New String() {"ps_x", "ps_y", "tool", "toolang", "primaryaxis",
+                                                          "qty_x", "qty_y", "spacing_x", "spacing_y"}
+            Dim parameterValue As HoleParameterValue = Nothing
+            If Not _holeParameterValues.TryGetValue(parameterName, parameterValue) OrElse
+               parameterValue Is Nothing OrElse Not parameterValue.IsValid OrElse
+               parameterValue.EvaluatedValue Is Nothing Then
+
+                MessageBox.Show("Please enter a valid value for " & parameterName,
+                                "Create Hole", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                Return
+            End If
+        Next
+
+        Dim targetSheet As JobSheet = GetCurrentJobSheet()
+        If targetSheet Is Nothing Then
+            MessageBox.Show("A production job with exactly one sheet is required.",
+                            "Create Hole", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+            Return
+        End If
+
+        If Not ValidateHoleToolCtg() Then Return
+
+        Dim axis As String = _holeParameterValues("primaryaxis").EvaluatedValue.ToString()
+        If axis <> "X-Axis" AndAlso axis <> "Y-Axis" Then
+            MessageBox.Show("Select a valid primary axis.",
+                            "Create Hole", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+            Return
+        End If
+
+        Dim grid As New GridOfHolesFeature With {
+            .FeatureType = MachiningFeatureType.GridOfHoles,
+            .Description = "Grid",
+            .StartX = Convert.ToDouble(_holeParameterValues("ps_x").EvaluatedValue),
+            .StartY = Convert.ToDouble(_holeParameterValues("ps_y").EvaluatedValue),
+            .XCount = Convert.ToInt32(_holeParameterValues("qty_x").EvaluatedValue),
+            .YCount = Convert.ToInt32(_holeParameterValues("qty_y").EvaluatedValue),
+            .XSpacing = Convert.ToDouble(_holeParameterValues("spacing_x").EvaluatedValue),
+            .YSpacing = Convert.ToDouble(_holeParameterValues("spacing_y").EvaluatedValue),
+            .PrimaryAxis = If(axis = "Y-Axis", HoleRepeatDirection.Y, HoleRepeatDirection.X),
+            .ToolSetupMemberID = Convert.ToInt32(_holeParameterValues("tool").EvaluatedValue)
+        }
+        grid.Parameters.Orientation = Convert.ToDouble(_holeParameterValues("toolang").EvaluatedValue)
+        grid.Parameters.XMirror = IsHoleOptionChecked("soln(0)")
+        grid.Parameters.YMirror = IsHoleOptionChecked("soln(1)")
+        grid.Parameters.CannedCycle = IsHoleOptionChecked("soln(3)")
+
+        If Not HolePatternGeometry.IsValidGrid(grid, targetSheet.Length, targetSheet.Width) Then
+            MessageBox.Show("Enter positive X/Y quantities and finite coordinates, spacings and index angle. " &
+                            "Each axis with multiple hits must have nonzero spacing.",
+                            "Create Hole", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+            Return
+        End If
+
+        Dim mm As MM3 = targetSheet.ManufacturingModel
+        grid.ID = mm.GetNextFeatureID()
+        mm.ManufacturingGeometry.Add(grid)
+        _selectionManager.RegisterMachiningFeature(grid)
+        RefreshEntityList()
+        pnlPicmodeler.Invalidate()
+
+    End Sub
+
+    Private Sub AcceptLineOfHoles(direction As HoleRepeatDirection)
+
+        Dim isRowY As Boolean = direction = HoleRepeatDirection.Y
+        Dim quantityName As String = If(isRowY, "qty_y", "qty_x")
+        Dim spacingName As String = If(isRowY, "spacing_y", "spacing_x")
 
         Dim requiredParameters As String() = {
         "ps_x",
         "ps_y",
         "tool",
-        "qty_x",
-        "spacing_x",
+        "toolang",
+        quantityName,
+        spacingName,
         "rptd",
         "rptcnt",
         "rptdst"
@@ -8101,15 +8419,15 @@ Public Class frmMain
         Dim rowFeature As New LineOfHolesFeature With {
     .ID = mm.GetNextFeatureID(),
     .FeatureType = MachiningFeatureType.LineOfHoles,
-    .Description = "Row In X",
+    .Description = If(isRowY, "Row In Y", "Row In X"),
     .StartX = Convert.ToDouble(
         _holeParameterValues("ps_x").EvaluatedValue),
     .StartY = Convert.ToDouble(
         _holeParameterValues("ps_y").EvaluatedValue),
     .Count = Convert.ToInt32(
-        _holeParameterValues("qty_x").EvaluatedValue),
+        _holeParameterValues(quantityName).EvaluatedValue),
     .Spacing = Convert.ToDouble(
-        _holeParameterValues("spacing_x").EvaluatedValue),
+        _holeParameterValues(spacingName).EvaluatedValue),
     .ToolSetupMemberID = Convert.ToInt32(
         _holeParameterValues("tool").EvaluatedValue)
 }
@@ -8120,7 +8438,7 @@ Public Class frmMain
        HoleRepeatDirection.Y,
        HoleRepeatDirection.X)
 
-        rowFeature.Direction = rowFeature.Parameters.RepeatDirection
+        rowFeature.Direction = direction
 
         rowFeature.Parameters.RepeatCount =
     Convert.ToInt32(_holeParameterValues("rptcnt").EvaluatedValue)
@@ -8138,7 +8456,9 @@ Public Class frmMain
     Convert.ToBoolean(_holeParameterValues("soln(2)").EvaluatedValue)
 
         rowFeature.Parameters.Orientation =
-    Convert.ToInt32(_holeParameterValues("toolang").EvaluatedValue)
+    Convert.ToDouble(_holeParameterValues("toolang").EvaluatedValue)
+
+        rowFeature.Parameters.CannedCycle = IsHoleOptionChecked("soln(3)")
 
 
         'Debug.WriteLine("=== Row In X Feature ===")
@@ -8163,12 +8483,6 @@ Public Class frmMain
         'Debug.WriteLine(
         '    "Existing Manufacturing Features: " &
         '    mm.ManufacturingGeometry.Count.ToString())
-
-        MessageBox.Show(
-            "Row In X target sheet validated.",
-            "Create Hole",
-            MessageBoxButtons.OK,
-            MessageBoxIcon.Information)
 
         mm.ManufacturingGeometry.Add(rowFeature)
 

@@ -563,9 +563,9 @@ Public Class DXFFileSelectionDialog
 
                     DrawPreviewHoleFeature(DirectCast(feature, HoleFeature), e.Graphics, vt, panelHeight)
 
-                ElseIf TypeOf feature Is LineOfHolesFeature Then
+                ElseIf HolePatternGeometry.IsHoleArrangement(feature) Then
 
-                    DrawPreviewLineOfHolesFeature(DirectCast(feature, LineOfHolesFeature), e.Graphics, vt, panelHeight)
+                    DrawPreviewLineOfHolesFeature(feature, e.Graphics, vt, panelHeight)
 
                 ElseIf TypeOf feature Is ContourFeature Then
 
@@ -975,7 +975,7 @@ Public Class DXFFileSelectionDialog
     End Sub
 
     Private Sub DrawPreviewLineOfHolesFeature(
-        row As LineOfHolesFeature,
+        row As MachiningFeature,
         g As Graphics,
         vt As ViewTransform,
         panelHeight As Integer)
@@ -1001,18 +1001,15 @@ Public Class DXFFileSelectionDialog
 
             pen.DashStyle = DashStyle.Dash
 
-            For Each holeCenter As PointF In
-                HolePatternGeometry.GetLineOfHolesPoints(
-                    row,
-                    _previewJobSheet.Length,
-                    _previewJobSheet.Width)
-
+            Dim centers = HolePatternGeometry.GetArrangementPoints(row, _previewJobSheet.Length, _previewJobSheet.Width)
+            For hitIndex As Integer = 0 To centers.Count - 1
+                Dim holeCenter As PointD = centers(hitIndex)
                 ToolProfileRenderer.DrawToolCuttingProfile(
                     g,
                     shape,
                     holeCenter.X,
                     holeCenter.Y,
-                    0.0,
+                    HolePatternGeometry.GetArrangementOrientation(row, hitIndex) Mod 360.0,
                     vt,
                     panelHeight,
                     pen)
@@ -1294,7 +1291,7 @@ Public Class DXFFileSelectionDialog
             If feature Is Nothing Then Continue For
 
             If Not (TypeOf feature Is HoleFeature OrElse
-                    TypeOf feature Is LineOfHolesFeature OrElse
+                    HolePatternGeometry.IsHoleArrangement(feature) OrElse
                     TypeOf feature Is ContourFeature) Then Continue For
 
             Dim tool As Tool = Nothing
@@ -1318,22 +1315,18 @@ Public Class DXFFileSelectionDialog
                     hole.Y,
                     hole.Angle)
 
-            ElseIf TypeOf feature Is LineOfHolesFeature Then
+            ElseIf HolePatternGeometry.IsHoleArrangement(feature) Then
 
-                Dim row As LineOfHolesFeature =
-                    DirectCast(feature, LineOfHolesFeature)
+                Dim row As MachiningFeature = feature
 
-                For Each center As PointF In
-                    HolePatternGeometry.GetLineOfHolesPoints(
-                        row,
-                        _previewJobSheet.Length,
-                        _previewJobSheet.Width)
-
+                Dim centers = HolePatternGeometry.GetArrangementPoints(row, _previewJobSheet.Length, _previewJobSheet.Width)
+                For hitIndex As Integer = 0 To centers.Count - 1
+                    Dim center As PointD = centers(hitIndex)
                     bounds.IncludeToolProfile(
                         shape,
                         center.X,
                         center.Y,
-                        0.0)
+                        HolePatternGeometry.GetArrangementOrientation(row, hitIndex) Mod 360.0)
 
                 Next
 

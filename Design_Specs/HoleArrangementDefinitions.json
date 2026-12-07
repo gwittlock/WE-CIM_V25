@@ -1,0 +1,688 @@
+{
+  "Arrangements": [
+    {
+      "ID": 301,
+      "Description": "Single Hole",
+      "Parameters": [
+        {
+          "Name": "ps",
+          "Display": "Start Pt",
+          "DataType": 27,
+          "Editor": "Category",
+          "Default": null
+        },
+        {
+          "Name": "ps_x",
+          "Display": "Start X",
+          "DataType": 2,
+          "Editor": "Double",
+          "Default": 0.0
+        },
+        {
+          "Name": "ps_y",
+          "Display": "Start Y",
+          "DataType": 2,
+          "Editor": "Double",
+          "Default": 0.0
+        },
+        {
+          "Name": "nop",
+          "Display": "Tool Information",
+          "DataType": 0,
+          "Editor": "Category"
+        },
+        {
+          "Name": "tool",
+          "Display": "Tool",
+          "DataType": 9,
+          "Editor": "ToolSelector",
+          "Default": null
+        },
+        {
+          "Name": "toolang",
+          "Display": "Index Angle",
+          "DataType": 30,
+          "Editor": "Angle",
+          "Default": 0.0
+        },
+        {
+          "Name": "nop",
+          "Display": "Multiples",
+          "DataType": 0,
+          "Editor": "Category"
+        },
+        {
+          "Name": "soln(0)",
+          "Display": "Mirror X",
+          "DataType": 5,
+          "Editor": "Boolean",
+          "Default": false
+        },
+        {
+          "Name": "soln(1)",
+          "Display": "Mirror Y",
+          "DataType": 5,
+          "Editor": "Boolean",
+          "Default": false
+        },
+        {
+          "Name": "soln(2)",
+          "Display": "Center",
+          "DataType": 5,
+          "Editor": "Boolean",
+          "Default": false
+        }
+      ]
+    },
+    {
+      "ID": 302,
+      "Description": "Row In X",
+      "Parameters": [
+        {
+          "Name": "ps",
+          "Display": "Start Pt",
+          "DataType": 27,
+          "Editor": "Category"
+        },
+        {
+          "Name": "ps_x",
+          "Display": "Start X",
+          "DataType": 2,
+          "Editor": "Double",
+          "Default": 0.0
+        },
+        {
+          "Name": "ps_y",
+          "Display": "Start Y",
+          "DataType": 2,
+          "Editor": "Double",
+          "Default": 0.0
+        },
+        {
+          "Name": "nop",
+          "Display": "Tool Information",
+          "DataType": 0,
+          "Editor": "Category"
+        },
+        {
+          "Name": "tool",
+          "Display": "Tool",
+          "DataType": 9,
+          "Editor": "ToolSelector",
+          "Default": null
+        },
+        {
+          "Name": "toolang",
+          "Display": "Index Angle",
+          "DataType": 30,
+          "Editor": "Angle",
+          "Default": 0.0
+        },
+        {
+          "Name": "nop",
+          "Display": "Parameters",
+          "DataType": 0,
+          "Editor": "Category"
+        },
+        {
+          "Name": "qty_x",
+          "Display": "Quantity",
+          "DataType": 1,
+          "Editor": "Integer",
+          "Default": 1
+        },
+        {
+          "Name": "spacing_x",
+          "Display": "Spacing",
+          "DataType": 2,
+          "Editor": "Double",
+          "Default": 0.0
+        },
+        {
+          "Name": "rptd",
+          "Display": "Repeat Along",
+          "DataType": 0,
+          "Editor": "RepeatDirection",
+          "Default": "X"
+        },
+        {
+          "Name": "rptcnt",
+          "Display": "Repeat Count",
+          "DataType": 1,
+          "Editor": "Integer",
+          "Default": 0
+        },
+        {
+          "Name": "rptdst",
+          "Display": "Repeat Distance",
+          "DataType": 2,
+          "Editor": "Double",
+          "Default": 0.0
+        },
+        {
+          "Name": "nop",
+          "Display": "Multiples",
+          "DataType": 0,
+          "Editor": "Category"
+        },
+        {
+          "Name": "soln(0)",
+          "Display": "Mirror X",
+          "DataType": 5,
+          "Editor": "Boolean",
+          "Default": false
+        },
+        {
+          "Name": "soln(1)",
+          "Display": "Mirror Y",
+          "DataType": 5,
+          "Editor": "Boolean",
+          "Default": false
+        },
+        {
+          "Name": "soln(2)",
+          "Display": "Center",
+          "DataType": 5,
+          "Editor": "Boolean",
+          "Default": false
+        },
+        {
+          "Name": "soln(3)",
+          "Display": "Canned Cycle",
+          "DataType": 5,
+          "Editor": "Boolean",
+          "Default": false
+        }
+      ]
+    },
+    {
+      "ID": 303,
+      "Description": "Row In Y",
+      "Parameters": [
+        {
+          "Name": "ps",
+          "Display": "Start Pt",
+          "DataType": 27,
+          "Editor": "Category"
+        },
+        {
+          "Name": "ps_x",
+          "Display": "Start X",
+          "DataType": 2,
+          "Editor": "Double",
+          "Default": 0.0
+        },
+        {
+          "Name": "ps_y",
+          "Display": "Start Y",
+          "DataType": 2,
+          "Editor": "Double",
+          "Default": 0.0
+        },
+        {
+          "Name": "nop",
+          "Display": "Tool Information",
+          "DataType": 0,
+          "Editor": "Category"
+        },
+        {
+          "Name": "tool",
+          "Display": "Tool",
+          "DataType": 9,
+          "Editor": "ToolSelector",
+          "Default": null
+        },
+        {
+          "Name": "toolang",
+          "Display": "Index Angle",
+          "DataType": 30,
+          "Editor": "Angle",
+          "Default": 0.0
+        },
+        {
+          "Name": "nop",
+          "Display": "Parameters",
+          "DataType": 0,
+          "Editor": "Category"
+        },
+        {
+          "Name": "qty_y",
+          "Display": "Quantity",
+          "DataType": 1,
+          "Editor": "Integer",
+          "Default": 1
+        },
+        {
+          "Name": "spacing_y",
+          "Display": "Spacing",
+          "DataType": 2,
+          "Editor": "Double",
+          "Default": 0.0
+        },
+        {
+          "Name": "rptd",
+          "Display": "Repeat Along",
+          "DataType": 0,
+          "Editor": "RepeatDirection",
+          "Default": "Y"
+        },
+        {
+          "Name": "rptcnt",
+          "Display": "Repeat Count",
+          "DataType": 1,
+          "Editor": "Integer",
+          "Default": 0
+        },
+        {
+          "Name": "rptdst",
+          "Display": "Repeat Distance",
+          "DataType": 2,
+          "Editor": "Double",
+          "Default": 0.0
+        },
+        {
+          "Name": "nop",
+          "Display": "Multiples",
+          "DataType": 0,
+          "Editor": "Category"
+        },
+        {
+          "Name": "soln(0)",
+          "Display": "Mirror X",
+          "DataType": 5,
+          "Editor": "Boolean",
+          "Default": false
+        },
+        {
+          "Name": "soln(1)",
+          "Display": "Mirror Y",
+          "DataType": 5,
+          "Editor": "Boolean",
+          "Default": false
+        },
+        {
+          "Name": "soln(2)",
+          "Display": "Center",
+          "DataType": 5,
+          "Editor": "Boolean",
+          "Default": false
+        },
+        {
+          "Name": "soln(3)",
+          "Display": "Canned Cycle",
+          "DataType": 5,
+          "Editor": "Boolean",
+          "Default": false
+        }
+      ]
+    },
+    {
+      "ID": 304,
+      "Description": "At Angle / Dist Normal",
+      "Parameters": [
+        {
+          "Name": "ps",
+          "Display": "Start Pt",
+          "DataType": 27,
+          "Editor": "Category"
+        },
+        {
+          "Name": "ps_x",
+          "Display": "Start X",
+          "DataType": 2,
+          "Editor": "Double",
+          "Default": 0.0
+        },
+        {
+          "Name": "ps_y",
+          "Display": "Start Y",
+          "DataType": 2,
+          "Editor": "Double",
+          "Default": 0.0
+        },
+        {
+          "Name": "nop",
+          "Display": "Tool Information",
+          "DataType": 0,
+          "Editor": "Category"
+        },
+        {
+          "Name": "tool",
+          "Display": "Tool",
+          "DataType": 9,
+          "Editor": "ToolSelector",
+          "Default": null
+        },
+        {
+          "Name": "toolang",
+          "Display": "Index Angle",
+          "DataType": 30,
+          "Editor": "Angle",
+          "Default": 0.0
+        },
+        {
+          "Name": "nop",
+          "Display": "Parameters",
+          "DataType": 0,
+          "Editor": "Category"
+        },
+        {
+          "Name": "qty",
+          "Display": "Quantity",
+          "DataType": 1,
+          "Editor": "Integer",
+          "Default": 0
+        },
+        {
+          "Name": "spacing",
+          "Display": "Spacing",
+          "DataType": 2,
+          "Editor": "Double",
+          "Default": 0.0
+        },
+        {
+          "Name": "angle",
+          "Display": "Angle",
+          "DataType": 30,
+          "Editor": "Angle",
+          "Default": 0.0
+        },
+        {
+          "Name": "soln(3)",
+          "Display": "Canned Cycle",
+          "DataType": 5,
+          "Editor": "Boolean",
+          "Default": false
+        }
+      ]
+    },
+    {
+      "ID": 305,
+      "Description": "At Angle / Dist Parallel",
+      "Parameters": [
+        {
+          "Name": "ps",
+          "Display": "Start Pt",
+          "DataType": 27,
+          "Editor": "Category"
+        },
+        {
+          "Name": "ps_x",
+          "Display": "Start X",
+          "DataType": 2,
+          "Editor": "Double",
+          "Default": 0.0
+        },
+        {
+          "Name": "ps_y",
+          "Display": "Start Y",
+          "DataType": 2,
+          "Editor": "Double",
+          "Default": 0.0
+        },
+        {
+          "Name": "nop",
+          "Display": "Tool Information",
+          "DataType": 0,
+          "Editor": "Category"
+        },
+        {
+          "Name": "tool",
+          "Display": "Tool",
+          "DataType": 9,
+          "Editor": "ToolSelector",
+          "Default": null
+        },
+        {
+          "Name": "toolang",
+          "Display": "Index Angle",
+          "DataType": 30,
+          "Editor": "Angle",
+          "Default": 0.0
+        },
+        {
+          "Name": "nop",
+          "Display": "Parameters",
+          "DataType": 0,
+          "Editor": "Category"
+        },
+        {
+          "Name": "qty",
+          "Display": "Quantity",
+          "DataType": 1,
+          "Editor": "Integer",
+          "Default": 0
+        },
+        {
+          "Name": "spacing_x",
+          "Display": "X Spacing",
+          "DataType": 2,
+          "Editor": "Double",
+          "Default": 0.0
+        },
+        {
+          "Name": "spacing_y",
+          "Display": "Y Spacing",
+          "DataType": 2,
+          "Editor": "Double",
+          "Default": 0.0
+        },
+        {
+          "Name": "soln(3)",
+          "Display": "Canned Cycle",
+          "DataType": 5,
+          "Editor": "Boolean",
+          "Default": false
+        }
+      ]
+    },
+    {
+      "ID": 306,
+      "Description": "Grid",
+      "Parameters": [
+        {
+          "Name": "ps",
+          "Display": "Start Pt",
+          "DataType": 27,
+          "Editor": "Category"
+        },
+        {
+          "Name": "ps_x",
+          "Display": "Start X",
+          "DataType": 2,
+          "Editor": "Double",
+          "Default": 0.0
+        },
+        {
+          "Name": "ps_y",
+          "Display": "Start Y",
+          "DataType": 2,
+          "Editor": "Double",
+          "Default": 0.0
+        },
+        {
+          "Name": "nop",
+          "Display": "Tool Information",
+          "DataType": 0,
+          "Editor": "Category"
+        },
+        {
+          "Name": "tool",
+          "Display": "Tool",
+          "DataType": 9,
+          "Editor": "ToolSelector",
+          "Default": null
+        },
+        {
+          "Name": "toolang",
+          "Display": "Index Angle",
+          "DataType": 30,
+          "Editor": "Angle",
+          "Default": 0.0
+        },
+        {
+          "Name": "nop",
+          "Display": "Parameters",
+          "DataType": 0,
+          "Editor": "Category"
+        },
+        {
+          "Name": "primaryaxis",
+          "Display": "Primary Axis",
+          "DataType": 0,
+          "Editor": "PrimaryAxis",
+          "Default": "X-Axis"
+        },
+        {
+          "Name": "qty_x",
+          "Display": "X Quantity",
+          "DataType": 1,
+          "Editor": "Integer",
+          "Default": 0
+        },
+        {
+          "Name": "qty_y",
+          "Display": "Y Quantity",
+          "DataType": 1,
+          "Editor": "Integer",
+          "Default": 0
+        },
+        {
+          "Name": "spacing_x",
+          "Display": "X Spacing",
+          "DataType": 2,
+          "Editor": "Double",
+          "Default": 0.0
+        },
+        {
+          "Name": "spacing_y",
+          "Display": "Y Spacing",
+          "DataType": 2,
+          "Editor": "Double",
+          "Default": 0.0
+        },
+        {
+          "Name": "nop",
+          "Display": "Multiples",
+          "DataType": 0,
+          "Editor": "Category"
+        },
+        {
+          "Name": "soln(0)",
+          "Display": "Mirror X",
+          "DataType": 5,
+          "Editor": "Boolean",
+          "Default": false
+        },
+        {
+          "Name": "soln(1)",
+          "Display": "Mirror Y",
+          "DataType": 5,
+          "Editor": "Boolean",
+          "Default": false
+        },
+        {
+          "Name": "soln(3)",
+          "Display": "Canned Cycle",
+          "DataType": 5,
+          "Editor": "Boolean",
+          "Default": false
+        }
+      ]
+    },
+    {
+      "ID": 307,
+      "Description": "Bolt Hole Circle",
+      "Parameters": [
+        {
+          "Name": "ps",
+          "Display": "Start Pt",
+          "DataType": 27,
+          "Editor": "Category"
+        },
+        {
+          "Name": "ps_x",
+          "Display": "Start X",
+          "DataType": 2,
+          "Editor": "Double",
+          "Default": 0.0
+        },
+        {
+          "Name": "ps_y",
+          "Display": "Start Y",
+          "DataType": 2,
+          "Editor": "Double",
+          "Default": 0.0
+        },
+        {
+          "Name": "nop",
+          "Display": "Tool Information",
+          "DataType": 0,
+          "Editor": "Category"
+        },
+        {
+          "Name": "tool",
+          "Display": "Tool",
+          "DataType": 9,
+          "Editor": "ToolSelector",
+          "Default": null
+        },
+        {
+          "Name": "toolang",
+          "Display": "Index Angle",
+          "DataType": 30,
+          "Editor": "Angle",
+          "Default": 0.0
+        },
+        {
+          "Name": "nop",
+          "Display": "Parameters",
+          "DataType": 0,
+          "Editor": "Category"
+        },
+        {
+          "Name": "qty",
+          "Display": "Quantity",
+          "DataType": 1,
+          "Editor": "Integer",
+          "Default": 0
+        },
+        {
+          "Name": "radius",
+          "Display": "Radius",
+          "DataType": 2,
+          "Editor": "Double",
+          "Default": 0.0
+        },
+        {
+          "Name": "startangle",
+          "Display": "Start Angle",
+          "DataType": 30,
+          "Editor": "Angle",
+          "Default": 0.0
+        },
+        {
+          "Name": "incrementangle",
+          "Display": "Angle Increment",
+          "DataType": 30,
+          "Editor": "Angle",
+          "Default": 0.0
+        },
+        {
+          "Name": "keepindex",
+          "Display": "Keep Index Angle",
+          "DataType": 5,
+          "Editor": "Boolean",
+          "Default": false
+        },
+        {
+          "Name": "soln(3)",
+          "Display": "Canned Cycle",
+          "DataType": 5,
+          "Editor": "Boolean",
+          "Default": false
+        }
+      ]
+    }
+  ]
+}

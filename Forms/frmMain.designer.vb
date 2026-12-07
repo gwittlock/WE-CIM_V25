@@ -3861,14 +3861,14 @@ Partial Class frmMain
         'tlEntityList
         '
         Me.tlEntityList.Columns.AddRange(New DevExpress.XtraTreeList.Columns.TreeListColumn() {Me.colEntityName})
-        Me.tlEntityList.Dock = System.Windows.Forms.DockStyle.Left
+        Me.tlEntityList.Dock = System.Windows.Forms.DockStyle.Fill
         Me.tlEntityList.Location = New System.Drawing.Point(0, 0)
         Me.tlEntityList.Name = "tlEntityList"
         Me.tlEntityList.OptionsBehavior.Editable = False
         Me.tlEntityList.OptionsView.ShowCheckBoxes = True
         Me.tlEntityList.OptionsView.ShowColumns = False
         Me.tlEntityList.OptionsView.ShowIndicator = False
-        Me.tlEntityList.Size = New System.Drawing.Size(187, 518)
+        Me.tlEntityList.Size = New System.Drawing.Size(193, 518)
         Me.tlEntityList.TabIndex = 0
         Me.tlEntityList.ToolTipController = Me.toolTipControllerEntityList
         '

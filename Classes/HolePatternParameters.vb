@@ -18,6 +18,7 @@ Public Class HolePatternParameters
 
     Public Property Gap As Double
 
-    Public Property Orientation As Integer
+    Public Property Orientation As Double
+    Public Property CannedCycle As Boolean
 
 End Class

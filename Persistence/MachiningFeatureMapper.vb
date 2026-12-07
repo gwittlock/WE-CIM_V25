@@ -228,6 +228,11 @@
                 HoleRepeatDirection)
         }
 
+        ' Older Row In X creation stored the repeat direction as the row axis.
+        ' Its geometry was always horizontal. Preserve that geometry on load.
+        If String.Equals(record.Description, "Row In X", StringComparison.OrdinalIgnoreCase) Then
+            row.Direction = HoleRepeatDirection.X
+        End If
 
         Dim savedParameters = record.Data("Parameters")
 
@@ -559,8 +564,8 @@
         record.Data("StartX") = feature.StartX
         record.Data("StartY") = feature.StartY
         record.Data("Count") = feature.Count
-        record.Data("Spacing") = feature.Spacing
-        record.Data("Angle") = feature.Angle
+        record.Data("XSpacing") = feature.XSpacing
+        record.Data("YSpacing") = feature.YSpacing
 
         If feature.Tool Is Nothing Then
 
@@ -1176,10 +1181,26 @@
             .ToolSetupMemberID = record.ToolSetupMemberID,
             .StartX = Convert.ToDouble(record.Data("StartX")),
             .StartY = Convert.ToDouble(record.Data("StartY")),
-            .Count = Convert.ToInt32(record.Data("Count")),
-            .Spacing = Convert.ToDouble(record.Data("Spacing")),
-            .Angle = Convert.ToDouble(record.Data("Angle"))
+            .Count = Convert.ToInt32(record.Data("Count"))
         }
+
+        ' New records store independent signed X/Y increments.
+        If record.Data.ContainsKey("XSpacing") OrElse record.Data.ContainsKey("YSpacing") Then
+            If Not record.Data.ContainsKey("XSpacing") OrElse
+               Not record.Data.ContainsKey("YSpacing") Then
+                Throw New InvalidOperationException("At Angle / Dist Parallel record is missing an axis spacing.")
+            End If
+            row.XSpacing = Convert.ToDouble(record.Data("XSpacing"))
+            row.YSpacing = Convert.ToDouble(record.Data("YSpacing"))
+        ElseIf record.Data.ContainsKey("Spacing") AndAlso record.Data.ContainsKey("Angle") Then
+            ' The earlier unused arrangement stored a polar spacing and angle in degrees.
+            Dim distance As Double = Convert.ToDouble(record.Data("Spacing"))
+            Dim radians As Double = (Convert.ToDouble(record.Data("Angle")) Mod 360.0) * Math.PI / 180.0
+            row.XSpacing = distance * Math.Cos(radians)
+            row.YSpacing = distance * Math.Sin(radians)
+        Else
+            Throw New InvalidOperationException("At Angle / Dist Parallel record has no complete spacing definition.")
+        End If
 
         ' Restore the complete hole pattern parameters.
         Dim savedParameters As Object = record.Data("Parameters")

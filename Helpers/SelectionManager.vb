@@ -650,7 +650,7 @@ Public Class SelectionManager
     ptWorld As PointF,
     tolWorld As Single) As MachiningFeature
 
-        Dim bestHole As HoleFeature = Nothing
+        Dim bestHole As MachiningFeature = Nothing
         Dim bestDistance As Double = Double.MaxValue
 
         For Each hole As HoleFeature In
@@ -708,10 +708,10 @@ Public Class SelectionManager
         Next
 
         '-----------------------------------------
-        ' Hit-test parameterized Row in X features
+        ' Hit-test parameterized hole arrangements
         '-----------------------------------------
-        For Each row As LineOfHolesFeature In
-            _machiningFeatures.OfType(Of LineOfHolesFeature)()
+        For Each row As MachiningFeature In
+            _machiningFeatures.Where(Function(feature) HolePatternGeometry.IsHoleArrangement(feature))
 
             Dim tool As Tool = Nothing
             Dim shape As ToolShape = Nothing
@@ -724,17 +724,13 @@ Public Class SelectionManager
                 Continue For
             End If
 
-            Dim angleRadians As Double =
-                row.Parameters.Orientation * Math.PI / 180.0
-
-            Dim cosA As Double = Math.Cos(angleRadians)
-            Dim sinA As Double = Math.Sin(angleRadians)
-
-            For Each holeCenter As PointF In
-                HolePatternGeometry.GetLineOfHolesPoints(
-                    row,
-                    SheetXExtent,
-                    SheetYExtent)
+            Dim centers = HolePatternGeometry.GetArrangementPoints(row, SheetXExtent, SheetYExtent)
+            For hitIndex As Integer = 0 To centers.Count - 1
+                Dim holeCenter As PointD = centers(hitIndex)
+                Dim angleRadians As Double =
+                    (HolePatternGeometry.GetArrangementOrientation(row, hitIndex) Mod 360.0) * Math.PI / 180.0
+                Dim cosA As Double = Math.Cos(angleRadians)
+                Dim sinA As Double = Math.Sin(angleRadians)
 
                 Dim dx As Double = ptWorld.X - holeCenter.X
                 Dim dy As Double = ptWorld.Y - holeCenter.Y
@@ -759,7 +755,7 @@ Public Class SelectionManager
                    distanceToPunch < bestDistance Then
 
                     bestDistance = distanceToPunch
-                    Return row
+                    bestHole = row
 
                 End If
 
@@ -956,11 +952,7 @@ Public Class SelectionManager
 
     Public Sub SelectAll()
 
-        If _geoEntities Is Nothing OrElse
-       _geoEntities.Count = 0 Then
-            Return
-        End If
-
+        ' Manufacturing features may exist without any native geometry.
         For Each ent As GeoEntity In _geoEntities
 
             If ent Is Nothing Then
@@ -1105,11 +1097,15 @@ Public Class SelectionManager
 
             If _machiningFeatures IsNot Nothing Then
 
-                For Each hole As HoleFeature In _machiningFeatures
+                For Each feature As MachiningFeature In _machiningFeatures
 
-                    _machiningFeatures.OfType(Of HoleFeature)()
+                    If TypeOf feature Is HoleFeature OrElse
+                       HolePatternGeometry.IsHoleArrangement(feature) Then
 
-                    ApplySelection(hole)
+                        _selected.Add(feature)
+                        feature.IsSelected = True
+
+                    End If
 
                 Next
 
@@ -1492,39 +1488,34 @@ Public Class SelectionManager
 
             If _machiningFeatures IsNot Nothing Then
 
-                For Each hole As HoleFeature In
-                _machiningFeatures.OfType(Of HoleFeature)()
+                For Each feature As MachiningFeature In _machiningFeatures
 
-                    Dim matches As Boolean = False
+                    If Not TypeOf feature Is HoleFeature AndAlso
+                       Not HolePatternGeometry.IsHoleArrangement(feature) Then Continue For
 
-                    If isReverseWindow Then
+                    Dim tool As Tool = Nothing
+                    Dim shape As ToolShape = Nothing
+                    If Not ToolShapeResolver.TryResolve(feature.ToolSetupMemberID, tool, shape) Then Continue For
 
-                        ' Right-to-left:
-                        ' Any portion of the round punch
-                        ' intersecting the window qualifies.
-
-                        matches =
-                        IsRoundHoleIntersectingWindow(
-                            hole, worldRect)
-
+                    Dim centers As List(Of PointD)
+                    Dim angleForHit As Func(Of Integer, Double)
+                    If TypeOf feature Is HoleFeature Then
+                        Dim hole = DirectCast(feature, HoleFeature)
+                        centers = New List(Of PointD) From {New PointD(hole.X, hole.Y)}
+                        angleForHit = Function(i) hole.Angle
                     Else
-
-                        ' Left-to-right:
-                        ' The entire round punch must
-                        ' be enclosed by the window.
-
-                        matches =
-                        IsRoundHoleFullyInsideWindow(
-                            hole, worldRect)
-
+                        centers = HolePatternGeometry.GetArrangementPoints(feature, SheetXExtent, SheetYExtent)
+                        Dim arrangement As MachiningFeature = feature
+                        angleForHit = Function(i) HolePatternGeometry.GetArrangementOrientation(arrangement, i)
                     End If
 
-                    If Not matches Then Continue For
+                    If Not HoleArrangementMatchesWindow(shape.CuttingProfile,
+                        centers, angleForHit, worldRect, isReverseWindow) Then Continue For
 
                     If deselect Then
-                        ApplyDeselection(hole)
+                        ApplyDeselection(feature)
                     Else
-                        ApplySelection(hole)
+                        ApplySelection(feature)
                     End If
 
                 Next
@@ -1571,7 +1562,8 @@ Public Class SelectionManager
             '-----------------------------------------
             If (selectionFilter And SelectionFilter.Hole) <> SelectionFilter.None Then
 
-                If TypeOf selectable Is HoleFeature Then
+                If TypeOf selectable Is HoleFeature OrElse
+                   HolePatternGeometry.IsHoleArrangement(TryCast(selectable, MachiningFeature)) Then
 
                     toRemove.Add(selectable)
                     Continue For
@@ -1960,69 +1952,195 @@ Public Class SelectionManager
 #End Region
 
 
-    Private Function IsRoundHoleIntersectingWindow(
-    hole As HoleFeature,
-    worldRect As RectangleF) As Boolean
+    ' The same profile geometry is used for single holes and arrangements.
+    ' Forward windows require all hits; reverse windows require any hit.
+    Friend Shared Function HoleArrangementMatchesWindow(
+        profile As IPath2D,
+        centers As List(Of PointD),
+        angleDegrees As Double,
+        worldRect As RectangleF,
+        reverseWindow As Boolean) As Boolean
 
-        If hole Is Nothing Then Return False
+        Return HoleArrangementMatchesWindow(profile, centers,
+            Function(i) angleDegrees, worldRect, reverseWindow)
+    End Function
 
-        Dim diameter As Double = 0
+    Friend Shared Function HoleArrangementMatchesWindow(
+        profile As IPath2D,
+        centers As List(Of PointD),
+        angleForHit As Func(Of Integer, Double),
+        worldRect As RectangleF,
+        reverseWindow As Boolean) As Boolean
 
-        If Not AutoPunchingEngine.TryGetRoundPunchDiameter(
-        hole, diameter) Then
+        If profile Is Nothing OrElse profile.Segments.Count() = 0 OrElse
+           centers Is Nothing OrElse centers.Count = 0 OrElse angleForHit Is Nothing OrElse
+           worldRect.Width <= 0 OrElse worldRect.Height <= 0 Then Return False
 
-            Return False
+        For hitIndex As Integer = 0 To centers.Count - 1
+            Dim center As PointD = centers(hitIndex)
+            Dim radians As Double = (angleForHit(hitIndex) Mod 360.0) * Math.PI / 180.0
+            Dim cosA As Double = Math.Cos(radians)
+            Dim sinA As Double = Math.Sin(radians)
 
-        End If
+            Dim matches As Boolean = HoleProfileMatchesWindow(
+                profile, center, radians, cosA, sinA, worldRect, reverseWindow)
 
-        Dim radius As Double = diameter / 2.0
+            If reverseWindow AndAlso matches Then Return True
+            If Not reverseWindow AndAlso Not matches Then Return False
 
-        ' Find the closest point on the window
-        ' rectangle to the punch center.
+        Next
 
-        Dim closestX As Double =
-        Math.Max(worldRect.Left,
-                 Math.Min(hole.X, worldRect.Right))
-
-        Dim closestY As Double =
-        Math.Max(worldRect.Top,
-                 Math.Min(hole.Y, worldRect.Bottom))
-
-        ' Calculate squared distance from the
-        ' punch center to the closest point.
-
-        Dim dx As Double = hole.X - closestX
-        Dim dy As Double = hole.Y - closestY
-
-        Dim distanceSquared As Double =
-        dx * dx + dy * dy
-
-        Return distanceSquared <= radius * radius
+        Return Not reverseWindow
 
     End Function
 
-    Private Function IsRoundHoleFullyInsideWindow(
-    hole As HoleFeature,
-    worldRect As RectangleF) As Boolean
+    Private Shared Function HoleProfileMatchesWindow(
+        profile As IPath2D,
+        center As PointD,
+        radians As Double,
+        cosA As Double,
+        sinA As Double,
+        rect As RectangleF,
+        reverseWindow As Boolean) As Boolean
 
-        If hole Is Nothing Then Return False
+        ' Work relative to the insertion point, in world-aligned axes.
+        Dim left As Double = CDbl(rect.Left) - center.X
+        Dim right As Double = CDbl(rect.Right) - center.X
+        Dim top As Double = CDbl(rect.Top) - center.Y
+        Dim bottom As Double = CDbl(rect.Bottom) - center.Y
 
-        Dim diameter As Double = 0
+        Dim rotate As Func(Of PointD, PointD) =
+            Function(p) New PointD(p.X * cosA - p.Y * sinA,
+                                   p.X * sinA + p.Y * cosA)
 
-        If Not AutoPunchingEngine.TryGetRoundPunchDiameter(
-        hole, diameter) Then
+        Dim inside As Func(Of PointD, Boolean) =
+            Function(p) p.X >= left AndAlso p.X <= right AndAlso
+                        p.Y >= top AndAlso p.Y <= bottom
 
-            Return False
+        For Each segment As IPathSegment In profile.Segments
 
-        End If
+            Dim line = TryCast(segment, LineSegment2D)
+            Dim arc = TryCast(segment, ArcSegment2D)
 
-        Dim radius As Double = diameter / 2.0
+            If line IsNot Nothing Then
 
-        ' The entire punch must be inside the window.
-        Return (hole.X - radius >= worldRect.Left) AndAlso
-           (hole.X + radius <= worldRect.Right) AndAlso
-           (hole.Y - radius >= worldRect.Top) AndAlso
-           (hole.Y + radius <= worldRect.Bottom)
+                Dim a As PointD = rotate(line.StartPointD)
+                Dim b As PointD = rotate(line.EndPointD)
+
+                If reverseWindow Then
+                    If LineIntersectsHoleWindow(a, b, left, right, top, bottom) Then Return True
+                Else
+                    If Not inside(a) OrElse Not inside(b) Then Return False
+                End If
+
+            ElseIf arc IsNot Nothing Then
+
+                Dim c As PointD = rotate(arc.CenterD)
+                Dim a As PointD = rotate(arc.StartPointD)
+                Dim b As PointD = rotate(arc.EndPointD)
+                Dim r As Double = arc.Radius
+                Dim startAngle As Double = arc.StartAngle + radians
+                Dim sweep As Double = Geometry2D.GetDirectedArcSweep(
+                    arc.StartAngle, arc.EndAngle, arc.IsClockwise)
+
+                Dim onArc As Func(Of Double, Boolean) =
+                    Function(testAngle)
+                        Dim turn As Double = 2.0 * Math.PI
+                        Dim delta As Double = If(arc.IsClockwise,
+                            startAngle - testAngle, testAngle - startAngle)
+                        delta = ((delta Mod turn) + turn) Mod turn
+                        Return sweep >= turn OrElse delta <= sweep + 0.000000000001 OrElse
+                               turn - delta <= 0.000000000001
+                    End Function
+
+                If reverseWindow Then
+
+                    If inside(a) OrElse inside(b) Then Return True
+
+                    ' Arc intersections with vertical window edges.
+                    For Each x As Double In New Double() {left, right}
+                        Dim dx As Double = x - c.X
+                        Dim d As Double = r * r - dx * dx
+                        If d < 0.0 Then Continue For
+                        Dim dy As Double = Math.Sqrt(d)
+                        For Each y As Double In New Double() {c.Y - dy, c.Y + dy}
+                            If y >= top AndAlso y <= bottom AndAlso
+                               onArc(Math.Atan2(y - c.Y, dx)) Then Return True
+                        Next
+                    Next
+
+                    ' Arc intersections with horizontal window edges.
+                    For Each y As Double In New Double() {top, bottom}
+                        Dim dy As Double = y - c.Y
+                        Dim d As Double = r * r - dy * dy
+                        If d < 0.0 Then Continue For
+                        Dim dx As Double = Math.Sqrt(d)
+                        For Each x As Double In New Double() {c.X - dx, c.X + dx}
+                            If x >= left AndAlso x <= right AndAlso
+                               onArc(Math.Atan2(dy, x - c.X)) Then Return True
+                        Next
+                    Next
+
+                Else
+
+                    If Not inside(a) OrElse Not inside(b) Then Return False
+
+                    ' Endpoints alone are not sufficient to enclose an arc.
+                    If onArc(0.0) AndAlso c.X + r > right Then Return False
+                    If onArc(Math.PI / 2.0) AndAlso c.Y + r > bottom Then Return False
+                    If onArc(Math.PI) AndAlso c.X - r < left Then Return False
+                    If onArc(3.0 * Math.PI / 2.0) AndAlso c.Y - r < top Then Return False
+
+                End If
+
+            Else
+                ' A profile with unsupported geometry cannot be selected by window.
+                Return False
+            End If
+
+        Next
+
+        If Not reverseWindow Then Return True
+
+        ' Reverse window may lie entirely inside a filled tool profile.
+        ' Use the existing containment predicate in tool-local coordinates.
+        Dim localCorner As New PointF(
+            CSng(left * cosA + top * sinA),
+            CSng(-left * sinA + top * cosA))
+        Return Geometry2D.IsPointInsidePath(profile, localCorner)
+
+    End Function
+
+    Private Shared Function LineIntersectsHoleWindow(
+        a As PointD,
+        b As PointD,
+        left As Double,
+        right As Double,
+        top As Double,
+        bottom As Double) As Boolean
+
+        Dim dx As Double = b.X - a.X
+        Dim dy As Double = b.Y - a.Y
+        Dim p() As Double = {-dx, dx, -dy, dy}
+        Dim q() As Double = {a.X - left, right - a.X, a.Y - top, bottom - a.Y}
+        Dim tMin As Double = 0.0
+        Dim tMax As Double = 1.0
+
+        For i As Integer = 0 To 3
+            If p(i) = 0.0 Then
+                If q(i) < 0.0 Then Return False
+            Else
+                Dim t As Double = q(i) / p(i)
+                If p(i) < 0.0 Then
+                    tMin = Math.Max(tMin, t)
+                Else
+                    tMax = Math.Min(tMax, t)
+                End If
+                If tMin > tMax Then Return False
+            End If
+        Next
+
+        Return True
 
     End Function
 

@@ -346,10 +346,10 @@ Public Class HelperFunctions
 
         If features Is Nothing Then Return RectangleF.Empty
 
-        Dim minX As Single = Single.MaxValue
-        Dim minY As Single = Single.MaxValue
-        Dim maxX As Single = Single.MinValue
-        Dim maxY As Single = Single.MinValue
+        Dim minX As Double = Double.MaxValue
+        Dim minY As Double = Double.MaxValue
+        Dim maxX As Double = Double.MinValue
+        Dim maxY As Double = Double.MinValue
 
         For Each feature As MachiningFeature In features
 
@@ -360,16 +360,14 @@ Public Class HelperFunctions
                 Dim hole = DirectCast(feature, HoleFeature)
 
                 UpdateBounds(
-                New PointF(CSng(hole.X), CSng(hole.Y)),
+                New PointD(hole.X, hole.Y),
                 minX, minY, maxX, maxY)
 
-            ElseIf TypeOf feature Is LineOfHolesFeature Then
+            ElseIf HolePatternGeometry.IsHoleArrangement(feature) Then
 
-                Dim row = DirectCast(feature, LineOfHolesFeature)
-
-                For Each point As PointF In
-                HolePatternGeometry.GetLineOfHolesPoints(
-                    row,
+                For Each point As PointD In
+                HolePatternGeometry.GetArrangementPoints(
+                    feature,
                     sheetXExtent,
                     sheetYExtent)
 
@@ -390,11 +388,11 @@ Public Class HelperFunctions
                 If Not bounds.IsEmpty Then
 
                     UpdateBounds(
-                    New PointF(bounds.Left, bounds.Top),
+                    New PointD(bounds.Left, bounds.Top),
                     minX, minY, maxX, maxY)
 
                     UpdateBounds(
-                    New PointF(bounds.Right, bounds.Bottom),
+                    New PointD(bounds.Right, bounds.Bottom),
                     minX, minY, maxX, maxY)
 
                 End If
@@ -403,12 +401,13 @@ Public Class HelperFunctions
 
         Next
 
-        If minX = Single.MaxValue Then
+        If minX = Double.MaxValue Then
             Return RectangleF.Empty
         End If
 
-        Return RectangleF.FromLTRB(
-        minX, minY, maxX, maxY)
+        Return New RectangleF(
+        CSng(minX), CSng(minY),
+        CSng(maxX - minX), CSng(maxY - minY))
 
     End Function
 

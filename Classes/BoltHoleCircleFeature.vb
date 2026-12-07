@@ -15,7 +15,18 @@ Public Class BoltHoleCircleFeature
 
     Public Property IncrementAngle As Double
 
+    ' Legacy MM3 field. It records the requested rotating orientation,
+    ' not whether the assigned station is physically auto-index capable.
     Public Property AutoIndex As Boolean
+
+    Public Property KeepIndexAngle As Boolean
+        Get
+            Return AutoIndex
+        End Get
+        Set(value As Boolean)
+            AutoIndex = value
+        End Set
+    End Property
 
     Public Property Tool As WE_ENG_V25_0.Core.Models.Tool
 

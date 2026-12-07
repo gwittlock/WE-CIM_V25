@@ -146,8 +146,42 @@ Public NotInheritable Class ToolProfileRenderer
                     Dim sweepAngle As Single =
                         CSng(-sweepRadians * 180.0 / Math.PI)
 
-                    If Math.Abs(sweepRadians) >=
-                       (2.0 * Math.PI - 0.000001) Then
+                    Dim isFullCircle As Boolean =
+                        Math.Abs(sweepRadians) >= (2.0 * Math.PI - 0.000001)
+
+                    ' GDI+ can reject subpixel arcs, particularly with a dashed
+                    ' pen in the MM3 preview. Approximate only the displayed
+                    ' segment; never modify the manufacturing profile.
+                    If rect.Width < 1.0F OrElse rect.Height < 1.0F Then
+
+                        If radius <= 0.0F OrElse sweepRadians = 0.0 Then Continue For
+
+                        Dim subpixelStart As PointF
+                        Dim subpixelEnd As PointF
+
+                        If isFullCircle Then
+                            ' Represent a subpixel circle by its screen diameter.
+                            subpixelStart = New PointF(center.X - radius, center.Y)
+                            subpixelEnd = New PointF(center.X + radius, center.Y)
+                        Else
+                            ' A subpixel arc is visually indistinguishable from
+                            ' its chord. Use the rotated native arc endpoints.
+                            Dim a1 As Double = arc.StartAngle + angleRadians
+                            Dim a2 As Double = arc.EndAngle + angleRadians
+                            subpixelStart = New PointF(
+                                CSng(center.X + radius * Math.Cos(a1)),
+                                CSng(center.Y - radius * Math.Sin(a1)))
+                            subpixelEnd = New PointF(
+                                CSng(center.X + radius * Math.Cos(a2)),
+                                CSng(center.Y - radius * Math.Sin(a2)))
+                        End If
+
+                        ' The projected endpoints may coincide at Single precision.
+                        If subpixelStart.X <> subpixelEnd.X OrElse subpixelStart.Y <> subpixelEnd.Y Then
+                            g.DrawLine(pen, subpixelStart, subpixelEnd)
+                        End If
+
+                    ElseIf isFullCircle Then
 
                         g.DrawEllipse(pen, rect)
 
