@@ -1,0 +1,12079 @@
+Imports System.Data.OleDb
+Imports System.Drawing.Drawing2D
+Imports System.IO
+Imports System.Reflection
+Imports DevExpress.Utils
+Imports DevExpress.XtraBars
+Imports DevExpress.XtraBars.Helpers
+Imports DevExpress.XtraBars.Ribbon
+Imports DevExpress.XtraTreeList
+Imports DevExpress.XtraVerticalGrid.Events
+Imports FabV25_WIN8.AppData
+Imports FabV25_WIN8.CadEntity
+Imports FabV25_WIN8.WE_ENG_V25_0.Core.Helpers
+Imports FabV25_WIN8.WE_ENG_V25_0.Core.Models
+Imports FabV25_WIN8.WE_ENG_V25_0.Core.Services
+
+' IxMilia DXF imports
+Imports IxMilia.Dxf
+Imports IxMilia.Dxf.Entities
+Imports Newtonsoft.Json
+Imports Formatting = Newtonsoft.Json.Formatting
+
+Imports System.Linq
+Imports FabV25_WIN8.ToolShapes
+Imports DevExpress.XtraVerticalGrid.Rows
+
+Public Class frmMain
+    Inherits RibbonForm
+
+    Private _materialDisplayColor As Color = System.Drawing.Color.LightGray
+
+    ' Application lifecycle
+    Private _uiInitialized As Boolean = False
+
+    Dim currentScale As Double
+
+    Private _minX As Double
+    Private _minY As Double
+    Private _offsetX As Double
+    Private _offsetY As Double
+    Private _scale As Single = 1.0F
+    Private _ox As Double
+    Private _oy As Double
+    Private Const ZoomFactor As Single = 1.1F
+    Private Const MinScale As Single = 0.01F
+    Private Const MaxScale As Single = 1000.0F
+
+
+    Private isPanning As Boolean
+    Private panStartMouse As Point
+    Private panStartOffsetX As Double
+    Private panStartOffsetY As Double
+
+    Private _measureActive As Boolean = False
+    Private _measureCurrentScreen As Point
+    Private _updatingEntityListSelection As Boolean = False
+    Private _selectionManager As New SelectionManager()
+    Private _selectionEnabled As Boolean = False
+    'Bitwise selection-filter state.
+    Public _selectionFilter As Long
+
+    ' Hot dot display toggle
+    Private _hotSpotEnabled As Boolean = False
+
+
+    ' Current snap point in world coordinates
+    Private _currentHotDot As PointF? = Nothing
+    ' ---------- Snap ----------
+    Private _snapEnabled As Boolean = True
+    Private _activeSnap As SnapResult? = Nothing   ' Nullable structure
+    Private _snapScreenPoint As PointF? = Nothing
+
+    ' Radius in pixels for the hot dot
+    Private Const HotDotRadius As Integer = 4
+
+    Private lastMousePos As Point
+    Private _panStart As Point
+    Private _offsetStartX As Double
+    Private _offsetStartY As Double
+    Private _gapPairs As List(Of Tuple(Of DxfPoint, DxfPoint))
+
+    ' Each profile is a list of connected entities
+    Private _profiles As New List(Of List(Of ImportedEntity))
+
+    'Private _importedProfiles As List(Of CamProfile)
+
+    Private _inquireMode As Boolean = False
+
+
+    ' View history stacks
+    Private _viewHistory As New Stack(Of ViewTransform)
+    Private _redoHistory As New Stack(Of ViewTransform)
+
+    Private Const MaxHistorySize As Integer = 20
+
+    Private _isRestoringView As Boolean = False ' to prevent pushing when restoring
+    Private _windowSelecting As Boolean = False
+    Private _windowStart As Point
+    Private _windowEnd As Point
+
+    Private _selectWindowActive As Boolean = False
+    Private _selectWindowStart As Point
+    Private _selectWindowEnd As Point
+
+
+    Private _currentTool As String = "None"
+
+    Private _isMeasuring As Boolean = False
+    Private _measureStartWorld As PointF
+    Private _measureEndWorld As PointF
+    Private _measureTooltip As String = ""
+
+
+    ' Replace old LineF lists
+    Public CurrentDXFEntities As New List(Of CadEntity)         ' Entities for main panel
+    Public CurrentPreviewEntities As New List(Of CadEntity)     ' Entities for file open preview
+
+    Private _loadedDxf As DxfFile = Nothing
+
+    Public Property IsDefaultMapped As Boolean
+
+    Const NORMAL_WIDTH As Single = 1.0F
+    Const DEFAULT_WIDTH As Single = 2.5F
+
+
+    Private _modelBounds As RectangleF
+
+    Private _offset As PointF
+
+
+    Private lastEntity As ImportedEntity = Nothing
+    '------------------------------------------
+    Private WithEvents entityTip As New System.Windows.Forms.ToolTip()
+    Private lastHoverEntity As CadEntity = Nothing
+
+    Private _hoverMouseWorld As PointF
+    Private _modelerToolTip As New System.Windows.Forms.ToolTip() With {
+    .ShowAlways = False,
+    .InitialDelay = 400,
+    .ReshowDelay = 100,
+    .AutoPopDelay = 4000
+}
+
+    Private _selectionMode As GeometryTypeEnum? = Nothing
+
+    Private Const HitTolerancePx As Single = 6.0F
+
+    Public PicModelerScale As Single = 1.0F
+    Public OffsetX As Single = 0
+    Public OffsetY As Single = 0
+    Private _profileSelectionEnabled As Boolean = False
+
+    Private _entityPropertiesForm As frmEntityProperties
+
+    Private _activeCreateOperation As String = ""
+    Private _activeAssociation As IGeoAssociation = Nothing
+    Private _activeToolSetupMemberID As Integer = 0
+
+    Private _activeCutSide As String = "Center"
+    Private _activeOverlap As Double = 0.02
+    Private _activeDOff As Integer = 0
+    Private _activeDistance As Double = 0.0
+    Private _activeToolIndexAngle As Double = 0.0
+
+
+    Private _holeParameterValues As New Dictionary(Of String, HoleParameterValue)(StringComparer.OrdinalIgnoreCase)
+    Private _currentHoleArrangement As HoleArrangementDefinition = Nothing
+
+    Private _holeArrangementDefinitions As HoleArrangementDefinitions
+
+
+    Private _updatingHoleGrid As Boolean = False
+
+    Private _ctgTestGeometry As List(Of GeoEntity) = Nothing
+
+    Private _clampCTGGeometry As List(Of GeoEntity) = Nothing
+
+    Private _workZonesForm As frmWorkZones
+
+    Private _showInstanceText As Boolean = True
+    Private _showHandles As Boolean = True
+
+    Private ReadOnly _workZoneAssignFlash As New HashSet(Of isSelectable)
+    Private Declare Function LockWindowUpdate Lib "user32.dll" (ByVal hWndLock As IntPtr) As Boolean
+
+    Public Sub New()
+        Me.Location = Screen.AllScreens(UBound(Screen.AllScreens)).Bounds.Location
+        'App.Title = "WE-CIM"
+        Me.Text = "WE-CIM Fabrication Software"
+
+        InitSkins()
+
+        InitializeComponent()
+
+
+        Me.InitSkinGallery()
+
+        AddHandler _selectionManager.SelectionChanged, AddressOf OnSelectionChanged
+        AddHandler _selectionManager.HoverChanged, AddressOf OnHoverChanged
+
+        Me.splitContainerControl.SuspendLayout()
+        Me.splitContainerControl.PanelVisibility = DevExpress.XtraEditors.SplitPanelVisibility.Panel2
+
+        Me.splitContainerControl.ResumeLayout()
+
+    End Sub
+    Sub InitSkins()
+        Try
+            DevExpress.Skins.SkinManager.EnableFormSkins()
+            DevExpress.UserSkins.BonusSkins.Register()
+
+        Catch ex As Exception
+            MessageBox.Show("InitSkins: " & ex.Message)
+        End Try
+
+    End Sub
+    Private Sub InitSkinGallery()
+        Dim indx As Integer = 0
+        Try
+            indx = 0
+            SkinHelper.InitSkinGallery(rgbiSkins, True)
+            AddHandler rgbiSkins.GalleryInitDropDownGallery, AddressOf rgbiSkins_GalleryInitDropDownGallery
+            Dim i As Integer = 0
+            For Each itemItem As GalleryItem In rgbiSkins.Gallery.Groups(0).Items
+                If itemItem.Caption.Contains("DevExpress") Then
+                    Dim item As GalleryItem = itemItem
+                    item.Caption = itemItem.Caption.Replace("DevExpress", "WE_CIM")
+                    item.Hint = item.Caption
+                    If (indx <= 1) Then
+
+                        item.Image = New Bitmap(rgbSkins.Images(indx), New System.Drawing.Size(16, 16))
+                        item.HoverImage = New Bitmap(rgbSkins.Images(indx), New System.Drawing.Size(48, 48))
+                        indx = indx + 1
+                    End If
+                End If
+            Next itemItem
+        Catch ex As Exception
+            MessageBox.Show("InitSkinGallery: " & ex.Message)
+        End Try
+    End Sub
+
+    Private Sub OnSelectionChanged(
+    selectedItems As IEnumerable(Of isSelectable))
+
+        ' Update the selection count.
+        statusSelection.Caption = "Selection: " & GetEffectiveSelectionCount(selectedItems).ToString()
+
+
+        ' Refresh the drawing.
+        pnlPicmodeler.Invalidate()
+
+        SyncEntityListSelection()
+    End Sub
+
+
+    Private Sub rgbiSkins_GalleryInitDropDownGallery(ByVal sender As Object, ByVal e As DevExpress.XtraBars.Ribbon.InplaceGalleryEventArgs) Handles rgbiSkins.GalleryInitDropDownGallery
+
+    End Sub
+
+
+    Private Sub frmMain_Load(sender As Object, e As EventArgs) Handles Me.Load
+
+        Try
+
+            Me.KeyPreview = True
+            dockPanelEntityList.Visible = False
+            dockPanelCreateHole.Visible = False
+            dockPanelWorkZones.Visible = False
+            '==================================================
+            ' GROUP 1 - FINAL GEOMETRY REGRESSION
+            '==================================================
+
+            'ToolShapes.Geometry2D.TestPointContainment()
+            'ToolShapes.Geometry2D.TestProfileContainment()
+
+            'PartGeometryBuilder.TestProfileSignedArea()
+            'PartGeometryBuilder.TestProfileBounds()
+            'PartGeometryBuilder.TestContainmentPath()
+            'PartGeometryBuilder.TestReliableProfileBounds()
+            'PartGeometryBuilder.TestConservativeBoundsPath()
+            'PartGeometryBuilder.TestGeoProfileClassification()
+            'PartGeometryBuilder.TestRejectedClosedProfileCapture()
+            'PartGeometryBuilder.TestBranchedGeometry()
+            'PartGeometryBuilder.TestProfileDirection()
+
+            'ToolShapes.Geometry2D.TestDirectedArcSweep()
+            'ToolShapes.Geometry2D.TestArcProperties()
+            'ToolShapes.Geometry2D.TestArcAngularMembership()
+            'ToolShapes.ConvexHullGeometry.TestArcParameterization()
+
+            PartGeometryBuilder.TestGeoProfilePathConversion()
+
+            '==================================================
+            ' END GROUP 1 REGRESSION
+            '==================================================
+
+            EnableDoubleBuffering(pnlPicmodeler)
+
+            _cadEntities = New List(Of CadEntity)
+            _visibleEntities = New List(Of CadEntity)
+
+            _uiInitialized = True
+            _sceneReady = False   ' Nothing loaded yet
+
+            '-----------------------------
+            ' 1. Load all core JSON data
+            '-----------------------------
+            'LoadJsonData()
+            AppData.LoadAllJson()
+
+            '-----------------------------
+            ' 2. Optional: Validate data
+            '-----------------------------
+            ValidationService.ValidateAllData()
+
+
+            '-----------------------------
+            ' 3. AppState is now ready
+            '    No central combo boxes here
+            '-----------------------------
+            panelWidth = pnlPicmodeler.Width
+            panelHeight = pnlPicmodeler.Height
+
+            statusDate.Caption = "Date: " & Now.ToString("MMMM dd, yyyy")
+            statusTime.Caption = "Time: " & Now.ToString("hh:mm tt")
+
+            Dim savedMaterialColor As Integer = CInt(RegGetString("Preferences\ViewOptions", "MaterialColor", _materialDisplayColor.ToArgb()))
+
+            _materialDisplayColor = System.Drawing.Color.FromArgb(savedMaterialColor)
+            bbiMaterialColor.EditValue = _materialDisplayColor
+            ConfigurationManagerForm.MaterialDisplayColor = _materialDisplayColor
+
+            Logging.Log("AppState loaded successfully.")
+
+
+
+
+
+        Catch ex As Exception
+            MessageBox.Show($"Error loading application data: {ex.Message}", "Startup Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            Logging.Log($"Startup error: {ex.ToString()}")
+        End Try
+
+    End Sub
+
+    Private Sub bbConfigMan_ItemClick(sender As Object, e As ItemClickEventArgs) Handles bbConfigMan.ItemClick
+        ConfigurationManagerForm.MaterialDisplayColor = _materialDisplayColor
+        ConfigurationManagerForm.Show(Me)
+    End Sub
+    Private Sub iOpen_ItemClick(sender As Object, e As ItemClickEventArgs) Handles iOpen.ItemClick
+
+        FileOpen()
+
+
+    End Sub
+
+
+
+    Private Sub frmMain_FormClosing(sender As Object, e As FormClosingEventArgs) Handles Me.FormClosing
+        Me.Dispose()
+
+    End Sub
+
+    Private Sub frmMain_FormClosed(sender As Object, e As FormClosedEventArgs) Handles Me.FormClosed
+        End
+    End Sub
+
+
+    Private Class ComboBoxItem
+        Public Property Text As String
+        Public Property Value As Integer
+
+        Public Sub New(t As String, v As Integer)
+            Text = t
+            Value = v
+        End Sub
+
+        Public Overrides Function ToString() As String
+            Return Text
+        End Function
+    End Class
+
+    Private Sub btmHeatTransfer_ItemClick(sender As Object, e As ItemClickEventArgs) Handles btmHeatTransfer.ItemClick
+        Dim mdbFile = "C:\1wittlockeng\Customers\Greg King\BoundingBoxNest\CMDB-Global.mdb"
+        Dim tableName = "Tool Crib"
+        Dim outputFolder = "C:\_Gary\AI\FabV25Test\Data"
+        'Dim attributeTypes As List(Of ToolAttributeType)
+        Dim attributeTypes As List(Of ToolAttributeType) = LoadTableWrapped(Of ToolAttributeType)("ToolAttributeTypes.json")
+
+        ConvertToolCribTableToJson(mdbFile, tableName, outputFolder, attributeTypes)
+    End Sub
+    Public Sub ConvertToolCribTableToJson(mdbFile As String, tableName As String, outputFolder As String, attributeTypes As List(Of ToolAttributeType))
+        ' Build the connection string for Access MDB
+        Dim connStr As String = $"Provider=Microsoft.ACE.OLEDB.12.0;Data Source={mdbFile};"
+        Using conn As New OleDbConnection(connStr)
+            conn.Open()
+
+            ' Load the table into a DataTable
+            Dim dt As New DataTable()
+            Using cmd As New OleDbCommand($"SELECT * FROM [{tableName}]", conn)
+                Using adapter As New OleDbDataAdapter(cmd)
+                    adapter.Fill(dt)
+                End Using
+            End Using
+
+            ' Prepare Tools
+            Dim toolCribList As New List(Of Tool)()
+
+            For Each row As DataRow In dt.Rows
+                Dim attributes As New Dictionary(Of String, Object)()
+
+                ' Populate attributes based on ToolAttributeType mapping
+                For Each attrType In attributeTypes
+                    Dim columnName = attrType.Description.Trim() ' Column name in MDB
+                    Dim keyName = attrType.Field.Trim()          ' Dictionary key
+
+                    If dt.Columns.Contains(columnName) Then
+                        Dim value = row(columnName)
+                        If value Is DBNull.Value Then value = Nothing
+                        attributes(keyName) = value
+                    Else
+                        attributes(keyName) = Nothing
+                    End If
+                Next
+
+                ' Create Tool
+                Dim tool As New Tool With {
+                    .ID = CInt(row("ID")),
+                    .Description = row("Description").ToString(),
+                    .TypeID = CInt(row("Type ID")),
+                    .Attributes = attributes
+                }
+
+                toolCribList.Add(tool)
+            Next
+
+            ' Ensure output folder exists
+            If Not Directory.Exists(outputFolder) Then Directory.CreateDirectory(outputFolder)
+
+            ' Write JSON
+            Dim savePath = Path.Combine(outputFolder, "ToolCrib.json")
+            Dim json = JsonConvert.SerializeObject(toolCribList, Formatting.Indented)
+            File.WriteAllText(savePath, json)
+        End Using
+    End Sub
+
+
+    Private Sub ResetModelView()
+
+        If _modelBounds.IsEmpty Then Return
+
+        Dim panelSize = pnlPicmodeler.Size   'pnlPicmodelerPanel.ClientSize
+        If panelSize.Width = 0 OrElse panelSize.Height = 0 Then Return
+
+        Dim scaleX = panelSize.Width / _modelBounds.Width
+        Dim scaleY = panelSize.Height / _modelBounds.Height
+
+        _scale = CSng(Math.Min(scaleX, scaleY) * 0.9F)
+
+        _offset = New PointF(
+            -_modelBounds.Left * _scale + (panelSize.Width - _modelBounds.Width * _scale) / 2,
+            -_modelBounds.Top * _scale + (panelSize.Height - _modelBounds.Height * _scale) / 2
+        )
+
+    End Sub
+
+    Private Sub pnlPicModeler_Paint(sender As Object, e As PaintEventArgs) Handles pnlPicmodeler.Paint
+
+        ' UI not ready yet (very early startup)
+        If Not _uiInitialized Then Return
+
+        '    Debug.WriteLine(
+        '"PAINT: DoPrepareUI=" & _DoPrepareUI.ToString() &
+        '" Scale=" & myTransform.Scale.ToString() &
+        '" OffsetX=" & myTransform.OffsetX.ToString() &
+        '" OffsetY=" & myTransform.OffsetY.ToString())
+
+        '' Scene not loaded yet → draw empty workspace
+        'If Not _sceneReady OrElse CurrentJob Is Nothing Then
+        '    DrawEmptyWorkspace(e.Graphics)
+        '    Return
+        'End If
+
+        ' --------------------------------------------
+        ' 1) First-time preparation
+        ' --------------------------------------------
+
+
+        ' --------------------------------------------
+        ' 2) Ensure essential objects exist
+        ' --------------------------------------------
+        If Not _DoDrawUI OrElse CurrentJob Is Nothing Then
+            ' Nothing to draw yet
+            e.Graphics.Clear(System.Drawing.Color.Black)
+            Return
+        End If
+
+        ' --------------------------------------------
+        ' 3) Draw base scene
+        ' --------------------------------------------
+        RenderScene(e.Graphics) ' Draw sheets, workzones, clamps, entities, etc.
+
+        ' --------------------------------------------
+        ' 4) Draw overlays in proper order
+        ' --------------------------------------------
+
+        ' ViewWindow rubber-band
+        If _windowSelecting Then
+            DrawRubberBand(_windowStart, _windowEnd, e.Graphics)
+        End If
+
+        ' Measure line & tooltip
+        If _isMeasuring Then
+            DrawMeasureLine(_measureStartWorld, _measureEndWorld, e.Graphics)
+            DrawOverlayText(e.Graphics, _measureTooltip, _measureEndWorld)
+        End If
+
+        ' Any additional overlays
+        DrawOverlay(e.Graphics)
+
+        ' White assignment confirmation lasts for one repaint.
+        If _workZoneAssignFlash.Count > 0 Then
+            _workZoneAssignFlash.Clear()
+        End If
+
+    End Sub
+
+
+
+    ' Central overlay routine
+    Private Sub DrawOverlay(g As Graphics)
+        'Debug.WriteLine("DRAW OVERLAY CALLED")
+
+        ' --------------------------
+        ' 1) Hot-Dot
+        ' --------------------------
+        If _activeSnap.HasValue AndAlso _hotSpotEnabled Then
+            DrawSnapIndicator(g, _activeSnap.Value)
+        End If
+
+        ' --------------------------
+        ' 2) Measurement line + tooltip
+        ' --------------------------
+        If _isMeasuring Then
+            DrawMeasureLine(_measureStartWorld, _measureEndWorld, g)
+            DrawOverlayText(g, _measureTooltip, WorldToScreen(_measureEndWorld.X, _measureEndWorld.Y,
+                                                          myTransform, pnlPicmodeler.Height))
+        End If
+
+        ' --------------------------
+        ' 3) ViewWindow rubber-band
+        ' --------------------------
+        If _windowSelecting Then
+            DrawRubberBand(_windowStart, _windowEnd, g)
+        End If
+
+        ' 4) Hover direction arrow
+        ' --------------------------
+        DrawHoverLineArrow(g)
+
+    End Sub
+
+    ''' <summary>
+    ''' Draw a simple overlay text with background for readability.
+    ''' </summary>
+    Private Sub DrawOverlayText(text As String, screenPt As PointF, g As Graphics)
+        Using brushBack As New SolidBrush(System.Drawing.Color.FromArgb(160, System.Drawing.Color.Black))
+            Using brushText As New SolidBrush(System.Drawing.Color.White)
+                Using fnt As New Font("Segoe UI", 9, FontStyle.Regular)
+                    Dim size As SizeF = g.MeasureString(text, fnt)
+                    Dim rect As New RectangleF(screenPt.X + 5, screenPt.Y - size.Height / 2, size.Width + 4, size.Height + 2)
+                    g.FillRectangle(brushBack, rect)
+                    g.DrawString(text, fnt, brushText, rect.X + 2, rect.Y + 1)
+                End Using
+            End Using
+        End Using
+    End Sub
+
+    Private Sub RenderScene(g As Graphics)
+
+        If CurrentJob Is Nothing Then Exit Sub
+
+        g.SmoothingMode = Drawing2D.SmoothingMode.AntiAlias
+        g.Clear(System.Drawing.Color.Black)
+
+        ' -------------------------------------------------
+        ' 1) BASE SCENE
+        ' -------------------------------------------------
+        DrawSheetAndWorkzones(g, matLength, matWidth)
+        DrawProductionGeometry(g, myTransform, panelHeight)
+
+
+        ' Draw machine clamps
+        ' Draw machine clamps for each WorkZone
+        If CurrentJob IsNot Nothing AndAlso
+            CurrentJob.WorkZones IsNot Nothing Then
+
+            For i As Integer = 0 To CurrentJob.WorkZones.Count - 1
+
+                Dim wz As WorkZone = CurrentJob.WorkZones(i)
+
+                Dim zoneColor As Color =
+                    WorkzoneColors(i Mod WorkzoneColors.Length)
+
+                DrawMachineClamps(g, wz, zoneColor)
+
+            Next
+
+            'For i As Integer = 0 To CurrentJob.WorkZones.Count - 1
+
+            '    Dim wz As WorkZone = CurrentJob.WorkZones(i)
+
+            '    Dim zoneColor As Color = WorkzoneColors(i Mod WorkzoneColors.Length)
+
+            '    DrawMachineClamps(g, wz, zoneColor)
+
+            'Next
+
+        End If
+
+        '' -------------------------------------------------
+        '' 2) HOVER HIGHLIGHT (still View-owned for now)
+        '' -------------------------------------------------
+        ''If _hoverEntity IsNot Nothing Then
+        ''    DrawEntityHighlight(g, _hoverEntity)
+        ''End If
+
+        '' -------------------------------------------------
+        '' 3) SELECTION HIGHLIGHT (SelectionManager-owned)
+        '' -------------------------------------------------
+        'If _selectionManager.HasSelection Then
+
+        '    Using pen As New Pen(System.Drawing.Color.Yellow, 2.0F)
+
+        '        For Each sel In _selectionManager.Selected
+
+        '            Dim ent As CadEntity = TryCast(sel, CadEntity)
+        '            If ent Is Nothing Then Continue For
+
+        '            Select Case ent.GeometryType
+
+        '                Case GeometryTypeEnum.Line
+
+        '                    Dim line As CadLine = TryCast(ent, CadLine)
+        '                    If line Is Nothing Then Continue For
+
+        '                    Dim p1 = WorldToScreen(line.StartPoint.X, line.StartPoint.Y, myTransform, panelHeight)
+        '                    Dim p2 = WorldToScreen(line.EndPoint.X, line.EndPoint.Y, myTransform, panelHeight)
+
+        '                    g.DrawLine(pen, p1, p2)
+
+        '                Case GeometryTypeEnum.Circle
+
+        '                    Dim circle As CadCircle = TryCast(ent, CadCircle)
+        '                    If circle Is Nothing Then Continue For
+
+        '                    Dim center = WorldToScreen(circle.Center.X, circle.Center.Y, myTransform, panelHeight)
+        '                    Dim r As Single = CSng(circle.Radius * myTransform.Scale)
+
+        '                    g.DrawEllipse(pen,
+        '                              CSng(center.X - r),
+        '                              CSng(center.Y - r),
+        '                              CSng(r * 2),
+        '                              CSng(r * 2))
+
+        '                Case GeometryTypeEnum.Arc
+
+        '                    Dim arc As CadArc = TryCast(ent, CadArc)
+        '                    If arc Is Nothing Then Continue For
+
+        '                    Dim center = WorldToScreen(arc.Center.X, arc.Center.Y, myTransform, panelHeight)
+        '                    Dim r As Single = CSng(arc.Radius * myTransform.Scale)
+
+        '                    Dim sweep As Single = CSng(arc.EndAngle - arc.StartAngle)
+
+        '                    If sweep < 0 Then
+        '                        sweep += 360
+        '                    End If
+
+        '                    Dim startAngle As Single = CSng(-arc.StartAngle)
+        '                    Dim sweepAngle As Single = CSng(-sweep)
+
+        '                    g.DrawArc(pen,
+        '                                    CSng(center.X - r),
+        '                                    CSng(center.Y - r),
+        '                                    CSng(r * 2),
+        '                                    CSng(r * 2),
+        '                                    startAngle,
+        '                                    sweepAngle)
+
+        '                Case GeometryTypeEnum.Point
+
+        '                    Dim point As CadPoint = TryCast(ent, CadPoint)
+        '                    If point Is Nothing Then Continue For
+
+        '                    Dim screenPt As PointF =
+        '                        WorldToScreen(
+        '                            point.Position.X,
+        '                            point.Position.Y,
+        '                            myTransform,
+        '                            panelHeight)
+
+        '                    Const pointSize As Single = 8.0F
+
+        '                    g.DrawRectangle(
+        '                        pen,
+        '                        screenPt.X - pointSize / 2.0F,
+        '                        screenPt.Y - pointSize / 2.0F,
+        '                        pointSize,
+        '                        pointSize)
+
+        '            End Select
+
+        '        Next
+
+        '    End Using
+
+        'End If
+
+        ' Select By Window rubber-band
+        If _selectWindowActive AndAlso
+           _currentTool = "SelectWindow" AndAlso
+           _selectWindowStart <> System.Drawing.Point.Empty Then
+
+            DrawRubberBand(
+                _selectWindowStart,
+                _selectWindowEnd,
+                g)
+
+        End If
+
+    End Sub
+
+    Private Sub DrawEntityHighlight(g As Graphics, ent As CadEntity)
+
+        Using pen As New Pen(System.Drawing.Color.Red, 2.0F)
+            pen.DashStyle = DashStyle.Dash
+            DrawCadEntity(g, ent, pen)
+        End Using
+
+    End Sub
+
+
+    Private Sub DrawEntitySelection(g As Graphics, ent As CadEntity)
+
+        Using pen As New Pen(System.Drawing.Color.LimeGreen, 2.5F)
+            DrawCadEntity(g, ent, pen)
+        End Using
+
+    End Sub
+
+    Private Sub DrawCadEntity(g As Graphics, ent As CadEntity, pen As Pen)
+
+        Select Case ent.GeometryType
+
+            Case CadEntity.EntityType.Line
+
+                Dim l = DirectCast(ent, CadLine)
+
+                Dim p1 = WorldToScreen(
+                l.StartPoint.X,
+                l.StartPoint.Y,
+                myTransform,
+                pnlPicmodeler.Height)
+
+                Dim p2 = WorldToScreen(
+                l.EndPoint.X,
+                l.EndPoint.Y,
+                myTransform,
+                pnlPicmodeler.Height)
+
+                g.DrawLine(pen, p1, p2)
+
+
+            Case CadEntity.EntityType.Circle
+
+                Dim c = DirectCast(ent, CadCircle)
+
+                Dim center = WorldToScreen(
+                c.Center.X,
+                c.Center.Y,
+                myTransform,
+                pnlPicmodeler.Height)
+
+                Dim r = CSng(c.Radius * myTransform.Scale)
+
+                g.DrawEllipse(
+                pen,
+                center.X - r,
+                center.Y - r,
+                2 * r,
+                2 * r)
+
+
+
+            Case CadEntity.EntityType.Arc
+
+                Dim a = DirectCast(ent, CadArc)
+
+                Dim center = WorldToScreen(
+        a.Center.X,
+        a.Center.Y,
+        myTransform,
+        pnlPicmodeler.Height)
+
+                Dim r = CSng(a.Radius * myTransform.Scale)
+
+                Dim sweep As Single
+
+                ' World-space sweep
+                If a.IsClockwise Then
+
+                    sweep = a.StartAngle - a.EndAngle
+
+                    If sweep < 0 Then
+                        sweep += 360
+                    End If
+
+                Else
+
+                    sweep = a.EndAngle - a.StartAngle
+
+                    If sweep < 0 Then
+                        sweep += 360
+                    End If
+
+                End If
+
+                Dim startDeg As Single =
+        -a.StartAngle
+
+                Dim sweepDeg As Single
+
+                ' World Y+ is up, screen Y+ is down.
+                If a.IsClockwise Then
+                    sweepDeg = sweep
+                Else
+                    sweepDeg = -sweep
+                End If
+
+                g.DrawArc(
+        pen,
+        center.X - r,
+        center.Y - r,
+        2 * r,
+        2 * r,
+        startDeg,
+        sweepDeg)
+
+
+            Case CadEntity.EntityType.Point
+
+                Dim p = DirectCast(ent, CadPoint)
+
+                Dim screenPt =
+                    WorldToScreen(
+                        p.Position.X,
+                        p.Position.Y,
+                        myTransform,
+                        pnlPicmodeler.Height)
+
+                Const pointSize As Single = 8.0F
+
+                g.DrawRectangle(
+                    pen,
+                    screenPt.X - pointSize / 2.0F,
+                    screenPt.Y - pointSize / 2.0F,
+                    pointSize,
+                    pointSize)
+        End Select
+
+    End Sub
+
+
+    Private Sub DrawGeoEntities(
+    entities As IEnumerable(Of GeoEntity),
+    g As Graphics,
+    vt As ViewTransform,
+    panelHeight As Integer,
+    Optional overrideColor As Nullable(Of Color) = Nothing)
+
+        If entities Is Nothing Then Return
+
+        Dim layer As Layer
+
+
+        For Each entity As GeoEntity In entities
+
+            If entity Is Nothing Then Continue For
+
+            layer = TryCast(entity.Association, Layer)
+
+            If layer IsNot Nothing AndAlso Not layer.Visible Then
+                Continue For
+            End If
+
+
+
+            If TypeOf entity Is GeoLine Then
+
+                DrawGeoLine(
+                        DirectCast(entity, GeoLine),
+                        g,
+                        vt,
+                        panelHeight,
+                        overrideColor)
+
+            ElseIf TypeOf entity Is GeoArc Then
+
+                DrawGeoArc(
+        DirectCast(entity, GeoArc),
+        g,
+        vt,
+        panelHeight,
+        overrideColor)
+
+            ElseIf TypeOf entity Is GeoCircle Then
+
+                DrawGeoCircle(
+        DirectCast(entity, GeoCircle),
+        g,
+        vt,
+        panelHeight,
+        overrideColor)
+
+            ElseIf TypeOf entity Is GeoPoint Then
+
+                DrawGeoPoint(
+        DirectCast(entity, GeoPoint),
+        g,
+        vt,
+        panelHeight,
+        overrideColor)
+
+            End If
+
+        Next
+
+    End Sub
+
+    Private Sub DrawGeoLine(
+    l As GeoLine,
+    g As Graphics,
+    vt As ViewTransform,
+    panelHeight As Integer,
+    Optional overrideColor As Nullable(Of Color) = Nothing)
+
+        If l Is Nothing OrElse
+       l.StartPoint Is Nothing OrElse
+       l.EndPoint Is Nothing Then
+            Exit Sub
+        End If
+
+        Dim p1 = WorldToScreen(
+        l.StartPoint.X,
+        l.StartPoint.Y,
+        vt,
+        panelHeight)
+
+        Dim p2 = WorldToScreen(
+        l.EndPoint.X,
+        l.EndPoint.Y,
+        vt,
+        panelHeight)
+
+        Dim drawColor As System.Drawing.Color =
+    If(overrideColor.HasValue, overrideColor.Value, l.Color)
+
+        Dim drawWidth As Single = 1.0F
+        Dim drawDashed As Boolean = False
+        '    Debug.WriteLine(
+        '"FLASH CHECK: Count=" & _workZoneAssignFlash.Count.ToString() &
+        '", ContainsLine=" & _workZoneAssignFlash.Contains(l).ToString())
+
+
+        If _workZoneAssignFlash.Contains(l) Then
+
+            drawColor = System.Drawing.Color.White
+            drawWidth = 1.0F
+
+        ElseIf l.Selected OrElse IsEntityInSelectedProfile(l) Then
+
+            drawColor = System.Drawing.Color.Red
+            drawWidth = 1.0F
+
+        ElseIf l.IsHovered OrElse IsEntityInHoveredProfile(l) Then
+
+            drawColor = System.Drawing.Color.Red
+            drawWidth = 2.0F
+            drawDashed = True
+
+        End If
+
+
+        '    If l.Selected OrElse IsEntityInSelectedProfile(l) Then
+        '        Debug.WriteLine(
+        '$"DrawGeoLine: Selected={l.Selected}, " &
+        '$"ProfileSelected={IsEntityInSelectedProfile(l)}")
+
+        '        drawColor = System.Drawing.Color.Red
+        '        drawWidth = 1.0F
+
+        '    ElseIf l.IsHovered OrElse IsEntityInHoveredProfile(l) Then
+
+        '        drawColor = System.Drawing.Color.Red
+        '        drawWidth = 2.0F
+        '        drawDashed = True
+
+        '    End If
+
+        Using pen As New Pen(drawColor, drawWidth)
+
+            If drawDashed Then
+                pen.DashStyle = DashStyle.Dash
+            End If
+
+            g.DrawLine(pen, p1, p2)
+
+        End Using
+
+    End Sub
+
+
+    Private Sub DrawGeoArc(
+    a As GeoArc,
+    g As Graphics,
+    vt As ViewTransform,
+    panelHeight As Integer,
+    Optional overrideColor As Nullable(Of Color) = Nothing)
+
+        If a Is Nothing OrElse a.Center Is Nothing Then
+            Exit Sub
+        End If
+
+        Dim centerScreen = WorldToScreen(
+        a.Center.X,
+        a.Center.Y,
+        vt,
+        panelHeight)
+
+        Dim r As Single = CSng(a.Radius * vt.Scale)
+
+        Dim p1 As New PointF(centerScreen.X - r, centerScreen.Y - r)
+        Dim p2 As New PointF(centerScreen.X + r, centerScreen.Y + r)
+
+        Dim rect As RectangleF = HelperFunctions.RectFromPoints(p1, p2)
+
+        Dim sweep As Single
+
+        If a.IsClockwise Then
+
+            sweep = CSng(a.StartAngle - a.EndAngle)
+
+            If sweep < 0 Then
+                sweep += 360
+            End If
+
+        Else
+
+            sweep = CSng(a.EndAngle - a.StartAngle)
+
+            If sweep < 0 Then
+                sweep += 360
+            End If
+
+        End If
+
+        Dim startAngle As Single = CSng(-a.StartAngle)
+
+        Dim sweepAngle As Single
+
+        If a.IsClockwise Then
+            sweepAngle = sweep
+        Else
+            sweepAngle = -sweep
+        End If
+
+        Dim displaySelected As Boolean = a.Selected OrElse IsEntityInSelectedProfile(a)
+        Dim drawColor As System.Drawing.Color = a.Color
+        Dim drawWidth As Single = 1.0F
+        Dim drawDashed As Boolean = False
+
+        If _workZoneAssignFlash.Contains(a) Then
+
+            drawColor = System.Drawing.Color.White
+            drawWidth = 1.0F
+
+        ElseIf displaySelected Then
+
+            drawColor = System.Drawing.Color.Red
+            drawWidth = 1.0F
+
+        ElseIf a.IsHovered OrElse IsEntityInHoveredProfile(a) Then
+
+            drawColor = System.Drawing.Color.Red
+            drawWidth = 2.0F
+            drawDashed = True
+
+        End If
+
+        Using pen As New Pen(drawColor, drawWidth)
+
+
+            If displaySelected Then
+
+                pen.DashStyle = DashStyle.Dot
+
+            ElseIf drawDashed Then
+
+                pen.DashStyle = DashStyle.Dash
+
+            End If
+
+
+            '        Debug.WriteLine(
+            '"DrawGeoArc: Selected=" & a.Selected.ToString() &
+            '" Color=" & pen.Color.Name &
+            '" DashStyle=" & pen.DashStyle.ToString())
+
+            g.DrawArc(pen, rect, startAngle, sweepAngle)
+
+        End Using
+
+
+    End Sub
+
+    Private Sub DrawGeoCircle(
+    c As GeoCircle,
+    g As Graphics,
+    vt As ViewTransform,
+    panelHeight As Integer,
+    Optional overrideColor As Nullable(Of Color) = Nothing)
+
+        If c Is Nothing OrElse c.Center Is Nothing Then
+            Exit Sub
+        End If
+
+        Dim center = WorldToScreen(
+        c.Center.X,
+        c.Center.Y,
+        vt,
+        panelHeight)
+
+        Dim r As Single = CSng(c.Radius * vt.Scale)
+
+        Dim p1 As New PointF(center.X - r, center.Y - r)
+        Dim p2 As New PointF(center.X + r, center.Y + r)
+
+        Dim rect = HelperFunctions.RectFromPoints(p1, p2)
+
+
+        Dim displaySelected As Boolean = c.Selected OrElse IsEntityInSelectedProfile(c)
+
+
+        Dim drawColor As System.Drawing.Color = If(overrideColor.HasValue, overrideColor.Value, c.Color)
+        Dim drawWidth As Single = 1.0F
+        Dim drawDashed As Boolean = False
+        If _workZoneAssignFlash.Contains(c) Then
+
+            drawColor = System.Drawing.Color.White
+            drawWidth = 1.0F
+
+        ElseIf displaySelected Then
+
+            drawColor = System.Drawing.Color.Red
+            drawWidth = 1.0F
+
+        ElseIf c.IsHovered OrElse IsEntityInHoveredProfile(c) Then
+
+            drawColor = System.Drawing.Color.Red
+            drawWidth = 2.0F
+            drawDashed = True
+
+        End If
+
+        Using pen As New Pen(drawColor, drawWidth)
+
+            If displaySelected Then
+
+                pen.DashStyle = DashStyle.Dot
+
+            ElseIf drawDashed Then
+
+                pen.DashStyle = DashStyle.Dash
+
+            End If
+
+            g.DrawEllipse(pen, rect)
+
+        End Using
+
+
+    End Sub
+
+    Private Sub DrawProductionGeometry(
+    g As Graphics,
+    vt As ViewTransform,
+    panelHeight As Integer)
+
+        If CurrentProductionJob Is Nothing Then Exit Sub
+
+        For Each sheet As JobSheet In CurrentProductionJob.JobSheets
+
+            If sheet Is Nothing Then Continue For
+
+            Dim mm As MM3 = sheet.ManufacturingModel
+
+            If mm Is Nothing Then Continue For
+
+            '---------------------------------------------
+            ' Draw nominal Part Geometry from MM3
+            '---------------------------------------------
+            'Draw nominal geometry from the owning Part.
+            For Each part As Part In sheet.Parts
+
+                If part Is Nothing Then Continue For
+
+                DrawGeoEntities(
+                    part.Geometry,
+                    g,
+                    vt,
+                    panelHeight)
+
+            Next
+
+
+            _selectionManager.SheetXExtent = matLength
+            _selectionManager.SheetYExtent = matWidth
+
+            '---------------------------------------------
+            ' Draw Manufacturing Geometry from MM3
+            '---------------------------------------------
+            For Each feature As MachiningFeature In mm.ManufacturingGeometry
+
+                If feature Is Nothing Then Continue For
+
+                If TypeOf feature Is HoleFeature Then
+
+                    DrawHoleFeature(
+                        DirectCast(feature, HoleFeature),
+                        g,
+                        vt,
+                        panelHeight)
+
+                ElseIf TypeOf feature Is LineOfHolesFeature Then
+
+                    DrawLineOfHolesFeature(
+                        DirectCast(feature, LineOfHolesFeature),
+                        g,
+                        vt,
+                        panelHeight,
+                        matLength,
+                        matWidth)
+
+                ElseIf TypeOf feature Is ContourFeature Then
+
+                    DrawContourFeature(
+                        DirectCast(feature, ContourFeature),
+                        g,
+                        vt,
+                        panelHeight)
+
+
+                End If
+
+
+
+            Next
+
+            '---------------------------------------------
+            ' Draw Pattern Instances
+            '---------------------------------------------
+            For Each instance As PatternInstance In mm.PatternInstances
+
+                If instance Is Nothing Then Continue For
+
+                'Find the Pattern definition.
+                Dim pattern As Pattern =
+                    mm.Patterns.FirstOrDefault(
+                        Function(p) p.ID = instance.PatternID)
+
+                If pattern Is Nothing Then Continue For
+
+                'Draw lines belonging to this Instance.
+                For Each entity As GeoEntity In pattern.Geometry
+
+                    If TypeOf entity Is GeoLine Then
+
+                        DrawPatternInstanceLine(
+            DirectCast(entity, GeoLine),
+            instance,
+            g,
+            vt,
+            panelHeight)
+
+                    ElseIf TypeOf entity Is GeoCircle Then
+
+                        DrawPatternInstanceCircle(
+                            DirectCast(entity, GeoCircle),
+                            instance,
+                            g,
+                            vt,
+                            panelHeight)
+
+
+                    ElseIf TypeOf entity Is GeoArc Then
+
+                        DrawPatternInstanceArc(
+                            DirectCast(entity, GeoArc),
+                            instance,
+                            g,
+                            vt,
+                            panelHeight)
+
+                    ElseIf TypeOf entity Is GeoPoint Then
+
+                        DrawPatternInstancePoint(
+                            DirectCast(entity, GeoPoint),
+                            instance,
+                            g,
+                            vt,
+                            panelHeight)
+
+                    End If
+
+                Next
+
+                'Draw the Pattern Instance anchor marker.
+                DrawPatternInstanceHandle(
+                    instance,
+                    g,
+                    vt,
+                    panelHeight)
+
+                DrawPatternInstanceText(
+                        pattern,
+                        instance,
+                        g,
+                        vt,
+                        panelHeight)
+
+            Next
+
+        Next
+
+    End Sub
+
+
+
+    Public Sub DrawSheetAndWorkzones(g As Graphics, sheetWidth As Double, sheetHeight As Double)
+        Dim margin As Integer = 20
+
+        ' --- Draw sheet background ---
+        Dim bl As PointF = WorldToScreen(0, 0, myTransform, panelHeight)
+        Dim tr As PointF = WorldToScreen(sheetWidth, sheetHeight, myTransform, panelHeight)
+        Dim sheetRect = HelperFunctions.RectFromPoints(bl, tr)
+        Using materialBrush As New SolidBrush(_materialDisplayColor)
+            g.FillRectangle(materialBrush, sheetRect)
+        End Using
+        g.DrawRectangle(Pens.Blue, sheetRect.X, sheetRect.Y, sheetRect.Width, sheetRect.Height)
+
+        ' --- Draw workzones ---
+        For i = 0 To CurrentJob.WorkZones.Count - 1
+            Dim wz = CurrentJob.WorkZones(i)
+            Dim wzColor As Color = WorkzoneColors(i Mod WorkzoneColors.Length)
+            Dim wzBrush As New SolidBrush(System.Drawing.Color.FromArgb(50, wzColor))
+            Dim wzPen As New Pen(wzColor, 2)
+
+            '        Debug.WriteLine(
+            '$"Drawing WorkZone {wz.Index + 1}: " &
+            '$"XMin={wz.XMin}, XMax={wz.XMax}, " &
+            '$"YMin={wz.YMin}, YMax={wz.YMax}")
+
+
+            ' Flip Y for workzone bottom-left origin
+            Dim wzBL As PointF = WorldToScreen(wz.XMin, sheetHeight - wz.YMax, myTransform, panelHeight)
+            Dim wzTR As PointF = WorldToScreen(wz.XMax, sheetHeight - wz.YMin, myTransform, panelHeight)
+            Dim wzRect = HelperFunctions.RectFromPoints(wzBL, wzTR)
+
+            g.FillRectangle(wzBrush, wzRect)
+            g.DrawRectangle(wzPen, wzRect.X, wzRect.Y, wzRect.Width, wzRect.Height)
+
+            DrawWorkZoneHolddowns(g, wz, CurrentJob.MachineDefinition)
+
+        Next
+    End Sub
+
+
+
+    Public Sub BuildDrawables()
+
+
+        Debug.WriteLine("ENTERED BuildDrawables")
+
+        ' ---------------------------------
+        ' IDENTIFY CAD GEOMETRY TYPES
+        ' ---------------------------------
+        For Each cad In _cadEntities
+
+            If TypeOf cad Is CadLine Then
+
+                cad.GeometryType = GeometryTypeEnum.Line
+
+            ElseIf TypeOf cad Is CadCircle Then
+
+                cad.GeometryType = GeometryTypeEnum.Circle
+
+            ElseIf TypeOf cad Is CadArc Then
+
+                cad.GeometryType = GeometryTypeEnum.Arc
+
+            ElseIf TypeOf cad Is CadPoint Then
+
+                cad.GeometryType = GeometryTypeEnum.Point
+
+            Else
+
+                cad.GeometryType = GeometryTypeEnum.Unknown
+
+            End If
+
+        Next
+
+        Dim cadPointCount As Integer = 0
+
+        For Each cad As CadEntity In _cadEntities
+
+            If TypeOf cad Is CadPoint Then
+                cadPointCount += 1
+            End If
+
+        Next
+
+        Debug.WriteLine("CAD POINT COUNT = " & cadPointCount)
+
+
+        ' ---------------------------------
+        ' BUILD NATIVE GEO SPATIAL INDEX
+        ' ---------------------------------
+
+        Dim geoEntities As New List(Of GeoEntity)
+        Dim geoProfiles As New List(Of GeoProfile)
+        Dim machiningFeatures As New List(Of MachiningFeature)
+        Dim patternInstances As New List(Of PatternInstance)
+        Dim patterns As New List(Of Pattern)
+
+        If CurrentProductionJob IsNot Nothing Then
+
+            For Each jobSheet As JobSheet In CurrentProductionJob.JobSheets
+
+                If jobSheet Is Nothing Then Continue For
+
+                Dim mm As MM3 = jobSheet.ManufacturingModel
+
+                If mm IsNot Nothing Then
+
+                    For Each part As Part In jobSheet.Parts
+
+                        If part Is Nothing Then Continue For
+
+                        geoEntities.AddRange(part.Geometry)
+
+                    Next
+
+                    machiningFeatures.AddRange(mm.ManufacturingGeometry)
+                    patternInstances.AddRange(mm.PatternInstances)
+                    patterns.AddRange(mm.Patterns)
+
+                End If
+
+                ' Profiles remain associated with their Parts.
+                For Each part As Part In jobSheet.Parts
+
+                    If part Is Nothing Then Continue For
+
+                    geoProfiles.AddRange(part.GeoProfiles)
+
+                Next
+
+            Next
+
+        End If
+
+        _hotSpotManager = New HotSpotManager(geoEntities)
+        _selectionManager.SetGeoEntities(geoEntities)
+        _selectionManager.SetGeoProfiles(geoProfiles)
+        _selectionManager.SetMachiningFeatures(machiningFeatures)
+        _selectionManager.SetPatternInstances(patternInstances)
+        _selectionManager.SetPatterns(patterns)
+        _selectionManager.BuildGeoSpatialIndex()
+
+        Debug.WriteLine(
+    "NATIVE GEO ENTITIES REGISTERED = " &
+    geoEntities.Count)
+
+
+        Debug.WriteLine(
+    "MACHINING FEATURES REGISTERED = " &
+    machiningFeatures.Count)
+
+        Debug.WriteLine(
+            "HOLE FEATURES REGISTERED = " &
+            machiningFeatures.OfType(Of HoleFeature)().Count())
+
+
+    End Sub
+
+
+    Private Sub DrawEmptyWorkspace(g As Graphics)
+        Using f As New Font("Segoe UI", 10)
+            g.DrawString(
+            "Load a DXF to begin",
+            f,
+            Brushes.Gray,
+            New PointF(20, 20)
+        )
+        End Using
+    End Sub
+
+    ' Transforms a DXF circle or arc radius to panel pixels
+    Public Function TransformRadius(radius As Double, scale As Double) As Single
+        Return CSng(radius * scale)
+    End Function
+
+
+    Private Function GetDirectiveByID(id As Integer) As AppData.Directive
+        Return _selectedLayerSetup.Layers.
+        FirstOrDefault(Function(d) d.ID = id)
+    End Function
+    '    Private Sub DrawLine(
+    '    l As DxfLine,
+    '    g As Graphics,
+    '    scale As Double,
+    '    ox As Double,
+    '    oy As Double,
+    '    color As Color,
+    '    isDefaultMapped As Boolean
+    ')
+
+
+    '        Dim p1 = ToScreen(l.P1, scale, ox, oy)
+    '        Dim p2 = ToScreen(l.P2, scale, ox, oy)
+
+    '        Dim w As Single = If(isDefaultMapped, 3.0F, 1.0F)
+
+    '        Using pen As New Pen(color, w)
+    '            g.DrawLine(pen, p1, p2)
+    '        End Using
+    '    End Sub
+
+
+
+
+
+
+    Private Sub DrawCadPoint(
+    pt As CadPoint,
+    g As Graphics,
+    vt As ViewTransform,
+    panelHeight As Integer)
+
+        Dim screenPt As PointF =
+        WorldToScreen(
+            pt.Position.X,
+            pt.Position.Y,
+            vt,
+            panelHeight)
+
+        Const PointSize As Single = 6.0F
+
+        g.FillRectangle(
+        Brushes.Black,
+        screenPt.X - PointSize / 2.0F,
+        screenPt.Y - PointSize / 2.0F,
+        PointSize,
+        PointSize)
+
+    End Sub
+
+    Private Sub DrawGeoPoint(
+    pt As GeoPoint,
+    g As Graphics,
+    vt As ViewTransform,
+    panelHeight As Integer,
+    Optional overrideColor As Nullable(Of Color) = Nothing)
+
+        If pt Is Nothing Then Exit Sub
+
+        Dim screenPt As PointF =
+        WorldToScreen(
+            pt.X,
+            pt.Y,
+            vt,
+            panelHeight)
+
+        Const PointSize As Single = 6.0F
+
+        Dim rect As New RectangleF(
+        screenPt.X - PointSize / 2.0F,
+        screenPt.Y - PointSize / 2.0F,
+        PointSize,
+        PointSize)
+
+        Dim drawColor As System.Drawing.Color = If(overrideColor.HasValue, overrideColor.Value, pt.Color)
+        Dim drawWidth As Single = 1.0F
+        Dim drawDashed As Boolean = False
+
+        If _workZoneAssignFlash.Contains(pt) Then
+
+            drawColor = System.Drawing.Color.White
+            drawWidth = 1.0F
+
+        ElseIf pt.Selected Then
+
+            drawColor = System.Drawing.Color.Red
+            drawWidth = 1.0F
+
+        ElseIf pt.IsHovered Then
+
+            drawColor = System.Drawing.Color.Red
+            drawWidth = 2.0F
+            drawDashed = True
+
+        End If
+        Using pen As New Pen(drawColor, drawWidth)
+
+            If pt.Selected Then
+
+                pen.DashStyle = DashStyle.Dot
+
+            ElseIf drawDashed Then
+
+                pen.DashStyle = DashStyle.Dash
+
+            End If
+
+            g.DrawRectangle(
+        pen,
+        rect.X,
+        rect.Y,
+        rect.Width,
+        rect.Height)
+
+        End Using
+
+    End Sub
+
+    ' Helper to draw the default marker (e.g., a "!") at a point
+    Private Sub DrawDefaultMarker(g As Graphics, pt As PointF, scale As Double)
+        Const markerSize As Single = 8.0F
+        Using brush As New SolidBrush(System.Drawing.Color.Red)
+            g.DrawString("!", New Font("Arial", markerSize), brush, pt.X - markerSize / 2, pt.Y - markerSize / 2)
+        End Using
+    End Sub
+
+
+    Private Function DxfToPointF(p As IxMilia.Dxf.DxfPoint) As PointF
+        Return New PointF(CSng(p.X), CSng(p.Y))
+    End Function
+
+    Private Function HitTestCadEntity(mouseScreen As PointF,
+                                  tolPx As Single,
+                                  ByRef hitDistWorld As Single) As CadEntity
+
+        Dim tolWorld As Single = tolPx / myTransform.Scale
+
+        If myTransform.Scale <= 0.000001 OrElse
+   Single.IsNaN(myTransform.Scale) OrElse
+   Single.IsInfinity(myTransform.Scale) Then
+
+            Debug.Print("HitTestCadEntity ABORT - invalid transform scale = " &
+                myTransform.Scale.ToString())
+
+            Return Nothing
+        End If
+
+
+        Dim worldPt As PointF =
+    ScreenToWorld(mouseScreen, myTransform, pnlPicmodeler.Height)
+
+        If Single.IsNaN(worldPt.X) OrElse
+   Single.IsNaN(worldPt.Y) OrElse
+   Single.IsInfinity(worldPt.X) OrElse
+   Single.IsInfinity(worldPt.Y) Then
+
+            Debug.Print("HitTestCadEntity ABORT - invalid world point")
+            Return Nothing
+        End If
+
+
+        If Single.IsNaN(tolWorld) OrElse
+   Single.IsInfinity(tolWorld) Then
+
+            Debug.Print("HitTestCadEntity ABORT - invalid tolerance")
+            Return Nothing
+        End If
+        'Dim tolWorld As Single = tolPx / myTransform.Scale
+        ' =========================================================
+        ' SCREEN -> WORLD
+        ' =========================================================
+        Dim mouseWorld As PointF =
+        ScreenToWorld(
+            mouseScreen,
+            myTransform,
+            pnlPicmodeler.ClientSize.Height
+        )
+
+        ' =========================================================
+        ' PIXEL TOLERANCE -> WORLD TOLERANCE
+        '
+        ' Scale = pixels per world unit
+        ' Therefore:
+        '
+        '     tolWorld = tolPx / Scale
+        ' =========================================================
+        Dim scale As Single =
+        If(myTransform.Scale > 0.0001F,
+           myTransform.Scale,
+           0.0001F)
+
+        'Dim tolWorld As Single = tolPx / scale
+
+        ' Minimum usable tolerance in model units.
+        tolWorld = Math.Max(tolWorld, 0.1F)
+
+        hitDistWorld = Single.MaxValue
+
+        Debug.Print("========================================")
+        Debug.Print("HitTestCadEntity")
+        Debug.Print($"Screen     = {mouseScreen.X:F3}, {mouseScreen.Y:F3}")
+        Debug.Print($"World      = {mouseWorld.X:F3}, {mouseWorld.Y:F3}")
+        Debug.Print($"Scale      = {scale:F6}")
+        Debug.Print($"TolPx      = {tolPx:F3}")
+        Debug.Print($"TolWorld   = {tolWorld:F6}")
+        Debug.Print("========================================")
+
+        ' =========================================================
+        ' HIT CANDIDATES
+        ' =========================================================
+        Dim results As New List(Of HitResult)
+
+        For Each ent As CadEntity In _cadEntities
+
+            Dim d As Single = Single.MaxValue
+
+            Select Case ent.GeometryType
+
+            ' =================================================
+            ' LINE
+            ' =================================================
+                Case GeometryTypeEnum.Line
+
+                    Dim line As CadLine =
+                    DirectCast(ent, CadLine)
+
+                    d =
+                    DistancePointToLineWorld(
+                        mouseWorld,
+                        line.StartPoint,
+                        line.EndPoint
+                    )
+
+
+            ' =================================================
+            ' CIRCLE
+            ' =================================================
+                Case GeometryTypeEnum.Circle
+
+                    Dim circle As CadCircle =
+                    DirectCast(ent, CadCircle)
+
+                    Dim centerDistance As Single =
+                    Distance(
+                        mouseWorld,
+                        circle.Center
+                    )
+
+                    d =
+                    Math.Abs(
+                        centerDistance -
+                        circle.Radius
+                    )
+
+
+            ' =================================================
+            ' ARC
+            ' =================================================
+                Case GeometryTypeEnum.Arc
+
+                    Dim arc As CadArc =
+                    DirectCast(ent, CadArc)
+
+                    Dim centerDistance As Single =
+                    Distance(
+                        mouseWorld,
+                        arc.Center
+                    )
+
+                    Dim radialDistance As Single =
+                    Math.Abs(
+                        centerDistance -
+                        arc.Radius
+                    )
+
+                    ' ---------------------------------------------
+                    ' Determine angle of mouse point around arc
+                    ' ---------------------------------------------
+                    Dim angle As Double =
+                    Math.Atan2(
+                        mouseWorld.Y - arc.Center.Y,
+                        mouseWorld.X - arc.Center.X
+                    ) * 180.0 / Math.PI
+
+                    ' Normalize to 0-360.
+                    angle = angle Mod 360.0
+
+                    If angle < 0 Then
+                        angle += 360.0
+                    End If
+
+                    Dim startAngle As Double =
+                    arc.StartAngle Mod 360.0
+
+                    If startAngle < 0 Then
+                        startAngle += 360.0
+                    End If
+
+                    Dim endAngle As Double =
+                    arc.EndAngle Mod 360.0
+
+                    If endAngle < 0 Then
+                        endAngle += 360.0
+                    End If
+
+                    ' ---------------------------------------------
+                    ' Determine whether point lies on arc sweep
+                    ' ---------------------------------------------
+                    Dim inArc As Boolean
+
+                    If Not arc.IsClockwise Then
+
+                        ' -----------------------------------------
+                        ' Counter-clockwise
+                        ' -----------------------------------------
+                        If startAngle <= endAngle Then
+
+                            inArc =
+                            angle >= startAngle AndAlso
+                            angle <= endAngle
+
+                        Else
+
+                            ' Arc crosses 0 degrees.
+                            inArc =
+                            angle >= startAngle OrElse
+                            angle <= endAngle
+
+                        End If
+
+                    Else
+
+                        ' -----------------------------------------
+                        ' Clockwise
+                        ' -----------------------------------------
+                        If endAngle <= startAngle Then
+
+                            inArc =
+                            angle <= startAngle AndAlso
+                            angle >= endAngle
+
+                        Else
+
+                            ' Arc crosses 0 degrees.
+                            inArc =
+                            angle <= startAngle OrElse
+                            angle >= endAngle
+
+                        End If
+
+                    End If
+
+                    If inArc Then
+                        d = radialDistance
+                    Else
+                        d = Single.MaxValue
+                    End If
+
+
+                    ' =================================================
+                    ' UNSUPPORTED ENTITY
+                    ' =================================================
+                Case Else
+
+                    d = Single.MaxValue
+
+            End Select
+
+            ' =====================================================
+            ' ADD HIT CANDIDATE
+            ' =====================================================
+            If d <= tolWorld Then
+
+                results.Add(
+                New HitResult With {
+                    .Entity = ent,
+                    .Distance = d
+                }
+            )
+
+                Debug.Print(
+                $"HIT CANDIDATE: " &
+                $"{ent.GetType().Name} " &
+                $"Distance={d:F6}"
+            )
+
+            End If
+
+        Next
+
+        ' =========================================================
+        ' RESOLVE CLOSEST HIT
+        ' =========================================================
+        Dim best As HitResult =
+        results.
+        OrderBy(Function(h) h.Distance).
+        FirstOrDefault()
+
+        If best Is Nothing Then
+
+            Debug.Print("NO HIT ON CLICK")
+            Return Nothing
+
+        End If
+
+        hitDistWorld = best.Distance
+
+        Debug.Print(
+        $"BEST HIT: {best.Entity.GetType().Name} " &
+        $"Distance={best.Distance:F6}"
+    )
+
+        Return best.Entity
+
+    End Function
+
+
+
+
+    Public Class HitResult
+        Public Property Entity As CadEntity
+        Public Property Distance As Single
+    End Class
+    Private Function PassesFilter(ent As CadEntity, filter As SELECTION_FILTER) As Boolean
+
+        If filter = SELECTION_FILTER.SEL_ALL Then Return True
+
+        Select Case ent.GeometryType
+
+            Case GeometryTypeEnum.Line
+                Return (filter And SELECTION_FILTER.SEL_LINE) <> 0
+
+            Case GeometryTypeEnum.Arc
+                Return (filter And SELECTION_FILTER.SEL_ARC) <> 0
+
+            Case GeometryTypeEnum.Circle
+                ' You need to decide this:
+                ' Is a circle a HOLE or just geometry?
+                Return (filter And SELECTION_FILTER.SEL_HOLE) <> 0
+
+            Case Else
+                Return False
+
+        End Select
+
+    End Function
+
+
+    Private Sub pnlPicmodeler_MouseMove(sender As Object, e As MouseEventArgs) Handles pnlPicmodeler.MouseMove
+
+
+        ' --------------------------
+        ' 1) Handle panning
+        ' --------------------------
+        If isPanning Then
+            SaveCurrentView()
+
+            Dim dxScreen As Integer = e.X - panStartMouse.X
+            Dim dyScreen As Integer = e.Y - panStartMouse.Y
+
+            myTransform.OffsetX = panStartOffsetX + dxScreen
+            myTransform.OffsetY = panStartOffsetY - dyScreen
+
+            lastMousePos = e.Location
+            pnlPicmodeler.Invalidate()
+            Return
+        End If
+
+        ' --------------------------
+        ' 2) Update model coordinates display
+        ' --------------------------
+        Dim modelPt As PointF = ScreenToWorld(e.Location, myTransform, pnlPicmodeler.ClientSize.Height)
+        _hoverMouseWorld = modelPt
+        statusLocation.Caption = $"Location: X={modelPt.X:0.###}, Y={modelPt.Y:0.###}"
+
+        ' 3) ViewWindow rubber-band
+        ' --------------------------
+        If _windowSelecting Then
+            _windowEnd = e.Location
+            pnlPicmodeler.Invalidate()
+            Debug.WriteLine("VIEW WINDOW STARTED")
+        End If
+
+        ' 3a) Select By Window rubber-band
+        If _selectWindowActive AndAlso
+                                             _currentTool = "SelectWindow" Then
+
+            _selectWindowEnd = e.Location
+            pnlPicmodeler.Invalidate()
+            Debug.WriteLine("WINDOW SELECTION STARTED")
+        End If
+
+
+        ' --------------------------
+        ' 4) Active Snap
+        ' --------------------------
+
+        If Not _hotSpotEnabled Then
+            _activeSnap = Nothing
+            _snapScreenPoint = Nothing
+        Else
+            Dim snapTolPx As Single = 12
+            _activeSnap = GetActiveSnap(e.Location, snapTolPx)
+        End If
+
+        If _activeSnap.HasValue Then
+            _snapScreenPoint = WorldToScreen(
+            _activeSnap.Value.WorldPoint.X,
+            _activeSnap.Value.WorldPoint.Y,
+            myTransform,
+            pnlPicmodeler.Height)
+
+            pnlPicmodeler.Cursor = Cursors.Cross
+        Else
+            _snapScreenPoint = Nothing
+            pnlPicmodeler.Cursor = Cursors.Default
+        End If
+
+        ' Debug.Print($"Active snap is : {_activeSnap}")
+
+        pnlPicmodeler.Invalidate()
+
+
+
+        ' --------------------------
+        ' 5) Measurement tool
+        ' --------------------------
+        If _isMeasuring Then
+            _measureEndWorld = If(_activeSnap.HasValue,
+                             _activeSnap.Value.WorldPoint,
+                             modelPt)
+
+            Dim dx As Double = _measureEndWorld.X - _measureStartWorld.X
+            Dim dy As Double = _measureEndWorld.Y - _measureStartWorld.Y
+            Dim dist As Double = Math.Sqrt(dx * dx + dy * dy)
+
+            _measureTooltip = $"ΔX={dx:F3}, ΔY={dy:F3}, Δ={dist:F3}"
+        End If
+
+        ' --------------------------
+        ' 6) Hover detection (ALWAYS ACTIVE)
+        ' --------------------------
+        Dim tolWorld As Single = HitTolerancePx / myTransform.Scale
+
+        _selectionManager.UpdateHover(modelPt, tolWorld)
+
+        ' ---------------------------------
+        ' TEMPORARY NATIVE GEO HIT TEST
+        ' ---------------------------------
+
+        Dim nativeHit As Boolean =
+            _selectionManager.TestGeoHitAtPoint(modelPt, tolWorld)
+
+        'If nativeHit Then
+        '    Debug.WriteLine("NATIVE GEO HIT = TRUE")
+        'End If
+
+
+
+    End Sub
+
+
+
+    '------------------------------------------
+    ' Generate tooltip text with color swatch
+    '------------------------------------------
+    Private Function GetImportedEntityInfo(entity As ImportedEntity) As String
+        Dim sb As New System.Text.StringBuilder()
+        sb.AppendLine($"CAM Layer: {entity.CAMLayer}")
+        sb.AppendLine($"Directive ID: {entity.DirectiveID}")
+
+        ' Show color as HTML-style or RGB
+        sb.AppendLine($"Color: #{entity.DisplayColor.R:X2}{entity.DisplayColor.G:X2}{entity.DisplayColor.B:X2}")
+
+        Select Case entity.GeometryType
+            Case ImportedEntity.GeometryTypeEnum.Line
+                If entity.Line IsNot Nothing Then
+                    Dim startPt As PointF = ToPointFFromDxfPoint(entity.Line.P1)
+                    Dim endPt As PointF = ToPointFFromDxfPoint(entity.Line.P2)
+                    sb.AppendLine($"Line: Start({startPt.X:F2},{startPt.Y:F2}), End({endPt.X:F2},{endPt.Y:F2})")
+                End If
+
+            Case ImportedEntity.GeometryTypeEnum.Circle
+                If entity.Circle IsNot Nothing Then
+                    Dim centerPt As PointF = ToPointFFromDxfPoint(entity.Circle.Center)
+                    sb.AppendLine($"Circle: Center({centerPt.X:F2},{centerPt.Y:F2}), Radius {entity.Circle.Radius:F2}")
+                End If
+
+            Case ImportedEntity.GeometryTypeEnum.Arc
+                If entity.Arc IsNot Nothing Then
+                    Dim centerPt As PointF = ToPointFFromDxfPoint(entity.Arc.Center)
+                    sb.AppendLine($"Arc: Center({centerPt.X:F2},{centerPt.Y:F2}), Radius {entity.Arc.Radius:F2}")
+                End If
+
+            Case Else
+                sb.AppendLine("Unknown Geometry")
+        End Select
+
+        Return sb.ToString()
+    End Function
+
+
+    '------------------------------------------
+    ' Distance between two PointF
+    '------------------------------------------
+    Private Function Distance(p1 As PointF, p2 As PointF) As Single
+        Dim dx = p1.X - p2.X
+        Dim dy = p1.Y - p2.Y
+        Return CSng(Math.Sqrt(dx * dx + dy * dy))
+    End Function
+
+    '------------------------------------------
+    ' Distance from point to line segment
+
+    Private Function DistancePointToLine(p As PointF, a As PointF, b As PointF) As Single
+        Dim dx = b.X - a.X
+        Dim dy = b.Y - a.Y
+
+        If dx = 0 AndAlso dy = 0 Then
+            Return Distance(p, a)
+        End If
+
+        Dim t = ((p.X - a.X) * dx + (p.Y - a.Y) * dy) / (dx * dx + dy * dy)
+        t = Math.Max(0, Math.Min(1, t))
+
+        Dim proj As New PointF(a.X + t * dx, a.Y + t * dy)
+        Return Distance(p, proj)
+    End Function
+
+    Private Function DistancePointToLineWorld(
+    p As PointF,
+    a As PointF,
+    b As PointF
+) As Single
+
+        Dim dx = b.X - a.X
+        Dim dy = b.Y - a.Y
+
+        If dx = 0 AndAlso dy = 0 Then
+            Return Distance(p, a)
+        End If
+
+        Dim t = ((p.X - a.X) * dx + (p.Y - a.Y) * dy) / (dx * dx + dy * dy)
+        t = Math.Max(0.0F, Math.Min(1.0F, t))
+
+        Dim proj As New PointF(
+        a.X + t * dx,
+        a.Y + t * dy
+    )
+
+        Return Distance(p, proj)
+    End Function
+
+    Private Function DistancePointToLineWorld(
+    p As PointF,
+    a As PointD,
+    b As PointD) As Double
+
+        Dim dx As Double = b.X - a.X
+        Dim dy As Double = b.Y - a.Y
+
+        If dx = 0 AndAlso dy = 0 Then
+            Return Distance(p, a)
+        End If
+
+        Dim t As Double =
+        ((CDbl(p.X) - a.X) * dx +
+         (CDbl(p.Y) - a.Y) * dy) /
+        (dx * dx + dy * dy)
+
+        t = Math.Max(0.0, Math.Min(1.0, t))
+
+        Dim proj As New PointD(
+        a.X + t * dx,
+        a.Y + t * dy)
+
+        Return Distance(p, proj)
+
+    End Function
+
+    '------------------------------------------
+    ' Convert Double() array to PointF
+    '------------------------------------------
+    Private Function ToPointF(coords As Double()) As PointF
+        If coords Is Nothing OrElse coords.Length < 2 Then Return PointF.Empty
+        Return New PointF(CSng(coords(0)), CSng(coords(1)))
+    End Function
+    '------------------------------------------
+    ' Convert DxfPoint to PointF
+    '------------------------------------------
+    Private Function ToPointFFromDxfPoint(p As DxfPoint) As PointF
+        Return New PointF(CSng(p.X), CSng(p.Y))
+    End Function
+
+
+    ' Convert Double() array (e.g., Line P1/P2) to PointF
+    Private Function ToPointFFromArray(coords As Double()) As PointF
+        If coords Is Nothing OrElse coords.Length < 2 Then Return PointF.Empty
+        Return New PointF(CSng(coords(0)), CSng(coords(1)))
+    End Function
+
+    Private Sub pnlPicmodeler_MouseClick(sender As Object, e As MouseEventArgs) Handles pnlPicmodeler.MouseClick
+
+        Debug.Print($"Screen Click: {e.Location.X}, {e.Location.Y}")
+        Debug.Print($"Panel Height Used: {pnlPicmodeler.ClientSize.Height}")
+        Debug.Print($"OffsetY: {myTransform.OffsetY}, Scale: {myTransform.Scale}")
+        '' Trigger redraw to show selection
+        'pnlPicmodeler.Invalidate()
+    End Sub
+
+
+
+    'Private Function BuildEntityToolTip(ent As CadEntity) As String
+
+    'If ent Is Nothing Then Return String.Empty
+
+    'Select Case ent.GeometryType
+
+    '    Case ImportedEntity.GeometryTypeEnum.Line
+    '        Return "Line" & Environment.NewLine &
+    '           $"P1: X={ent.Line.P1.X:0.###}, Y={ent.Line.P1.Y:0.###}" & Environment.NewLine &
+    '           $"P2: X={ent.Line.P2.X:0.###}, Y={ent.Line.P2.Y:0.###}"
+
+    '    Case ImportedEntity.GeometryTypeEnum.Circle
+    '        Return "Circle" & Environment.NewLine &
+    '           $"Center: X={ent.Circle.Center.X:0.###}, Y={ent.Circle.Center.Y:0.###}" & Environment.NewLine &
+    '           $"Radius: {ent.Circle.Radius:0.###}"
+
+    '    Case ImportedEntity.GeometryTypeEnum.Arc
+    '        Return "Arc" & Environment.NewLine &
+    '           $"Center: X={ent.Arc.Center.X:0.###}, Y={ent.Arc.Center.Y:0.###}" & Environment.NewLine &
+    '           $"Radius: {ent.Arc.Radius:0.###}" & Environment.NewLine &
+    '           $"Start: {ent.Arc.StartAngle:0.###}°  End: {ent.Arc.EndAngle:0.###}°"
+
+    '    Case Else
+    '        Return ent.GeometryType.ToString()
+
+    'End Select
+
+    '    Dim info = ent.GetInspectionInfo()
+
+    '    Dim sb As New StringBuilder()
+    '    For Each kvp In info
+    '        sb.AppendLine($"{kvp.Key}: {kvp.Value}")
+    '    Next
+
+    '    BuildEntityToolTip = sb.ToString
+
+    'End Function
+
+    Private Sub BuildEntityToolTip(ent As ImportedEntity)
+
+        ' Fence-post safety
+        If ent Is Nothing Then
+            entityTip.Hide(pnlPicmodeler)
+            pnlPicmodeler.Cursor = Cursors.Default
+            Return
+        End If
+
+        Dim sb As New System.Text.StringBuilder()
+
+        '--------------------------------------------
+        ' Header
+        '--------------------------------------------
+        sb.AppendLine($"Type: {ent.GeometryType}")
+        sb.AppendLine($"Layer: {ent.CAMLayer}")
+
+        If ent.DirectiveID >= 0 Then
+            sb.AppendLine($"Directive ID: {ent.DirectiveID}")
+        End If
+
+        sb.AppendLine(New String("-"c, 28))
+
+        '--------------------------------------------
+        ' Geometry-specific data
+        '--------------------------------------------
+        Select Case ent.GeometryType
+
+            Case ImportedEntity.GeometryTypeEnum.Line
+                Dim ln = ent.Line
+                If ln IsNot Nothing Then
+                    Dim dx = ln.P2.X - ln.P1.X
+                    Dim dy = ln.P2.Y - ln.P1.Y
+                    Dim length = Math.Sqrt(dx * dx + dy * dy)
+                    Dim angle = Math.Atan2(dy, dx) * 180.0 / Math.PI
+
+                    sb.AppendLine($"Start: ({F(ln.P1.X)}, {F(ln.P1.Y)})")
+                    sb.AppendLine($"End:   ({F(ln.P2.X)}, {F(ln.P2.Y)})")
+                    sb.AppendLine($"Length: {F(length)}")
+                    sb.AppendLine($"Angle:  {F(angle)}°")
+                End If
+
+            Case ImportedEntity.GeometryTypeEnum.Circle
+                Dim c = ent.Circle
+                If c IsNot Nothing Then
+                    sb.AppendLine($"Center: ({F(c.Center.X)}, {F(c.Center.Y)})")
+                    sb.AppendLine($"Radius: {F(c.Radius)}")
+                End If
+
+            Case ImportedEntity.GeometryTypeEnum.Arc
+                Dim a = ent.Arc
+                If a IsNot Nothing Then
+                    sb.AppendLine($"Center: ({F(a.Center.X)}, {F(a.Center.Y)})")
+                    sb.AppendLine($"Radius: {F(a.Radius)}")
+                    sb.AppendLine($"Start Angle: {F(a.StartAngle)}°")
+                    sb.AppendLine($"End Angle:   {F(a.EndAngle)}°")
+                End If
+
+            Case Else
+                sb.AppendLine("Geometry: Unknown")
+
+        End Select
+
+        '--------------------------------------------
+        ' Show tooltip
+        '--------------------------------------------
+        entityTip.Show(
+        sb.ToString(),
+        pnlPicmodeler,
+        pnlPicmodeler.PointToClient(Cursor.Position),
+        2000
+    )
+
+        ' Change cursor while hovering entity
+        pnlPicmodeler.Cursor = Cursors.Help
+
+    End Sub
+
+    Private Sub HandleEntitySelected(ent As CadEntity)
+
+        If ent Is Nothing Then Exit Sub
+
+        ' Placeholder for selection behavior
+        ' Examples (future):
+        '   PropertyGrid.SelectedObject = ent
+        '   Show context menu
+        '   Update status bar
+        '   Highlight entity
+
+    End Sub
+
+    ' Convert machine coordinates to screen coordinates
+    Public Function WorldToScreen(x As Double, y As Double, vt As ViewTransform, panelHeight As Integer) As PointF
+        Dim sx As Single = CSng(x * vt.Scale + vt.OffsetX)
+        Dim sy As Single = CSng(panelHeight - (y * vt.Scale + vt.OffsetY))
+        Return New PointF(sx, sy)
+    End Function
+
+
+    Private Sub ViewFull()
+        SaveViewIfChanged()
+
+        Dim margin As Integer = 20
+        matWidth = GetMaterialWidth(MaterialSheets, _SelectedMaterialID)
+        matLength = GetMaterialLength(MaterialSheets, _SelectedMaterialID)
+
+        Dim scaleX As Double = (panelWidth - 2 * margin) / matLength
+        Dim scaleY As Double = (panelHeight - 2 * margin) / matWidth
+        Dim scale As Double = Math.Min(scaleX, scaleY)
+
+
+        Dim offsetX As Double = (panelWidth - matLength * scale) / 2
+        Dim offsetY As Double = panelHeight - (matWidth * scale) - margin
+
+
+        myTransform.Scale = scale
+        myTransform.OffsetX = offsetX
+        myTransform.OffsetY = offsetY
+
+        RedrawAll()
+    End Sub
+
+    Private Sub ViewPrevious()
+        If _viewHistory.Count = 0 Then Return
+
+        ' Save the current view to redo stack
+        _redoHistory.Push(myTransform)
+
+        ' Pop the last view from history
+        myTransform = _viewHistory.Pop()
+
+        ' Redraw everything
+        RedrawAll()
+    End Sub
+
+
+    Private Sub ViewNext()
+        If _redoHistory.Count = 0 Then Return
+
+        ' Save current view to history
+        _viewHistory.Push(myTransform)
+
+        ' Pop from redo stack
+        myTransform = _redoHistory.Pop()
+
+        ' Redraw everything
+        RedrawAll()
+    End Sub
+    Private Function IsSelectionAllowedForCurrentTool() As Boolean
+
+        If Not _selectionEnabled Then Return False
+
+        Debug.Print("CurrentTool = [" & _currentTool & "]")
+
+        Select Case _currentTool
+
+            Case "", "Select", "Selection", "Pointer", "None"
+                Return True
+
+            Case "Measure",
+             "ViewWindow",
+             "DrawLine",
+             "DrawArc",
+             "Edit",
+             "Trim",
+             "Move"
+                Return False
+
+            Case Else
+                ' Default permissive behavior
+                Return True
+
+        End Select
+
+    End Function
+    Private Sub pnlPicmodeler_MouseDown(sender As Object, e As MouseEventArgs) Handles pnlPicmodeler.MouseDown
+
+        Debug.Print("LET'S LOOK AT THIS CUZ! WE CAN SEE WHAT IT WAS ON THE MOUSE DOWN>")
+        Debug.Print("MouseDown - SelectionEnabled = " & _selectionEnabled.ToString())
+
+
+        Debug.Print("MOUSEDOWN CURRENT TOOL = [" & _currentTool & "]")
+        Debug.Print("MOUSEDOWN SELECTION ENABLED = " & _selectionEnabled.ToString())
+        ' -----------------------------
+        ' 1) PANNING
+        ' -----------------------------
+        If e.Button = MouseButtons.Left OrElse e.Button = MouseButtons.Right Then
+            If (Control.ModifierKeys And Keys.Control) = Keys.Control AndAlso
+           (Control.ModifierKeys And Keys.Shift) = Keys.Shift Then
+
+                _windowSelecting = False
+                isPanning = True
+                SaveViewIfChanged()
+
+                panStartMouse = e.Location
+                panStartOffsetX = myTransform.OffsetX
+                panStartOffsetY = myTransform.OffsetY
+
+                lastMousePos = e.Location
+                Return
+            End If
+        End If
+
+        If e.Button = MouseButtons.Left AndAlso
+   Not _selectionEnabled AndAlso
+   _currentTool = "None" Then
+
+            Debug.Print("ACTIVE CREATE OPERATION = [" & _activeCreateOperation & "]")
+
+
+            Select Case _activeCreateOperation
+
+                Case "Hole"
+                    If TryReturnGraphicPointToHoleControl(e.Location) Then
+                        Return
+                    End If
+
+                Case "Line"
+                    If TryReturnGraphicPointToLineControl(e.Location) Then
+                        Return
+                    End If
+
+                Case "Arc"
+                    If TryReturnGraphicPointToArcControl(e.Location) Then
+                        Return
+                    End If
+
+            End Select
+
+        End If
+
+        ' -----------------------------
+        ' 2) MEASURE TOOL
+        ' -----------------------------
+        If _currentTool = "Measure" AndAlso e.Button = MouseButtons.Left Then
+
+            _isMeasuring = True
+            _windowSelecting = False
+
+            _measureStartWorld =
+            If(_activeSnap.HasValue,
+               _activeSnap.Value.WorldPoint,
+               ScreenToWorld(e.Location, myTransform, pnlPicmodeler.ClientSize.Height))
+
+            _measureEndWorld = _measureStartWorld
+
+            pnlPicmodeler.Invalidate()
+            Return
+        End If
+
+        ' -----------------------------
+        ' 3) VIEW WINDOW
+        ' -----------------------------
+        If _currentTool = "ViewWindow" AndAlso e.Button = MouseButtons.Left Then
+
+            _windowSelecting = True
+            _windowStart = e.Location
+            _windowEnd = e.Location
+
+            pnlPicmodeler.Invalidate()
+            Return
+        End If
+
+        ' 3a) SELECT BY WINDOW
+        If _selectWindowActive AndAlso
+                                           _currentTool = "SelectWindow" AndAlso
+                                           e.Button = MouseButtons.Left Then
+
+            _selectWindowStart = e.Location
+            _selectWindowEnd = e.Location
+
+            pnlPicmodeler.Invalidate()
+            Return
+        End If
+        ' -----------------------------
+        ' 4) SELECTION
+        ' -----------------------------
+        If Not _selectionEnabled Then
+            Debug.Print("SELECTION BLOCKED: _selectionEnabled = False")
+            Return
+        End If
+
+        If e.Button = MouseButtons.Right Then
+            Debug.Print("SELECTION BLOCKED: Right mouse button")
+            Return
+        End If
+
+        Debug.Print("Selection Mode = " & _selectionMode.ToString())
+        Debug.Print("Current Tool = [" & _currentTool & "]")
+
+        Dim selectionAllowed As Boolean = IsSelectionAllowedForCurrentTool()
+
+        Debug.Print("IsSelectionAllowedForCurrentTool = " & selectionAllowed.ToString())
+
+        If Not selectionAllowed Then
+            Debug.Print("SELECTION BLOCKED: Current tool does not allow selection")
+            Return
+        End If
+
+        Debug.Print("Selection Allowed = " & selectionAllowed.ToString())
+
+        Dim worldPt = ScreenToWorld(
+        e.Location,
+        myTransform,
+        pnlPicmodeler.ClientSize.Height)
+
+        Dim scale As Single = Math.Max(CSng(myTransform.Scale), 0.0001F)
+
+        ' Keep selection tolerance consistent with HitTestCadEntity.
+        Dim tolWorld As Single = HitTolerancePx / scale
+        'tolWorld = Math.Max(tolWorld, 0.1F)
+        tolWorld = Math.Max(tolWorld, 0.1F)
+
+        ' Ctrl explicitly requests deselection.
+        Dim deselect As Boolean =
+    (Control.ModifierKeys And Keys.Control) = Keys.Control
+
+
+        ' MessageBox.Show("TEST: SelectAtPoint is about to execute")
+        'Debug.WriteLine("TEST: Selection Filter = " & _selectionFilter.ToString())
+        'Debug.WriteLine("TEST: Profile Selection = " & _profileSelectionEnabled.ToString())
+        '    MessageBox.Show(
+        '"Selection Filter = " & _selectionFilter.ToString() &
+        'vbCrLf &
+        '"Profile Selection = " & _profileSelectionEnabled.ToString(),
+        '"Selection Diagnostics")
+        Dim hit As isSelectable =
+    _selectionManager.SelectAtPoint(
+        worldPt,
+        tolWorld,
+        _selectionMode,
+        _selectionFilter,
+        deselect,
+        _profileSelectionEnabled)
+
+        Debug.Print(
+    "POINT SELECTION RESULT: " &
+    If(hit Is Nothing,
+       "NO HIT",
+       hit.GetType().Name) &
+    " | Tolerance=" & tolWorld.ToString("F4") &
+    " | Filter=" & _selectionFilter.ToString())
+
+
+
+        Debug.Print("Profile Selection Enabled = " &
+    _profileSelectionEnabled.ToString())
+
+        UpdateEntityProperties()
+
+        pnlPicmodeler.Invalidate()
+
+    End Sub
+
+    Private Sub pnlPicmodeler_MouseUp(sender As Object, e As MouseEventArgs) Handles pnlPicmodeler.MouseUp
+        Dim PopUpPoint As Point
+
+        If isPanning Then
+            isPanning = False
+            pnlPicmodeler.Cursor = Cursors.Default
+            Return
+        End If
+
+        If e.Button = Windows.Forms.MouseButtons.Right Then
+            PopUpPoint.X = System.Windows.Forms.Cursor.Position.X
+
+            PopUpPoint.Y = System.Windows.Forms.Cursor.Position.Y
+
+            'super incattation of right mose click for popups
+            mnuPopUp3.ShowPopup(PopUpPoint)
+        End If
+
+        ' End pan
+
+        If _isMeasuring Then
+            _isMeasuring = False
+            pnlPicmodeler.Invalidate()
+            Return
+        End If
+
+        If _windowSelecting Then
+            _windowSelecting = False
+
+            ApplyViewWindow(_windowStart, _windowEnd)
+
+            ' View Window is a single-use command.
+            _currentTool = "None"
+
+            pnlPicmodeler.Invalidate()
+            Return
+        End If
+
+        ' Select By Window
+        If _selectWindowActive AndAlso
+                                           _currentTool = "SelectWindow" AndAlso
+                                           e.Button = MouseButtons.Left Then
+
+            ' Convert the screen rectangle to world coordinates.
+            Dim w1 As PointF = ScreenToWorld(
+            _selectWindowStart,
+            myTransform,
+            pnlPicmodeler.ClientSize.Height)
+
+            Dim w2 As PointF = ScreenToWorld(
+            _selectWindowEnd,
+            myTransform,
+            pnlPicmodeler.ClientSize.Height)
+
+            ' Normalize the world rectangle.
+            Dim minX As Single = Math.Min(w1.X, w2.X)
+            Dim maxX As Single = Math.Max(w1.X, w2.X)
+            Dim minY As Single = Math.Min(w1.Y, w2.Y)
+            Dim maxY As Single = Math.Max(w1.Y, w2.Y)
+
+            Dim worldRect As New RectangleF(minX, minY, maxX - minX, maxY - minY)
+
+            ' Perform the actual selection.
+
+            Dim isReverseWindow As Boolean = _selectWindowEnd.X < _selectWindowStart.X
+
+            ' Debug.WriteLine($"Selection Window: Reverse={isReverseWindow}")
+
+            Dim deselect As Boolean = (Control.ModifierKeys And Keys.Control) = Keys.Control
+
+            _selectionManager.SelectGeoByWindow(worldRect, _selectionFilter, isReverseWindow, deselect, _profileSelectionEnabled)
+            ' Window Selection is a single-use command.
+            _selectWindowActive = False
+
+            _selectWindowStart = System.Drawing.Point.Empty
+            _selectWindowEnd = System.Drawing.Point.Empty
+
+            Debug.WriteLine("Selection Enabled = " & _selectionEnabled.ToString())
+            Debug.WriteLine("Select Button Checked = " & tbSelect_Enable.Checked.ToString())
+            Debug.WriteLine("Current Tool Before Reset = [" & _currentTool & "]")
+
+            _currentTool = "None"
+
+            pnlPicmodeler.Invalidate()
+            Return
+        End If
+
+    End Sub
+
+    Private Sub ZoomToRectangle(rect As Rectangle)
+        If _cadEntities Is Nothing OrElse _cadEntities.Count = 0 Then Return
+        If rect.Width < 2 OrElse rect.Height < 2 Then Return
+
+        SaveCurrentView()
+
+        Dim panelWidth = pnlPicmodeler.ClientSize.Width
+        Dim panelHeight = pnlPicmodeler.ClientSize.Height
+
+        ' Convert screen coordinates to model coordinates
+        Dim x1 As Double = (rect.Left - _offsetX) / _scale + _minX
+        Dim x2 As Double = (rect.Right - _offsetX) / _scale + _minX
+        Dim y1 As Double = _minY + (panelHeight - rect.Top - _offsetY) / _scale
+        Dim y2 As Double = _minY + (panelHeight - rect.Bottom - _offsetY) / _scale
+
+        Dim zoomMinX = Math.Min(x1, x2)
+        Dim zoomMaxX = Math.Max(x1, x2)
+        Dim zoomMinY = Math.Min(y1, y2)
+        Dim zoomMaxY = Math.Max(y1, y2)
+
+        Dim scaleX = panelWidth / (zoomMaxX - zoomMinX)
+        Dim scaleY = panelHeight / (zoomMaxY - zoomMinY)
+        _scale = Math.Min(scaleX, scaleY) * 0.9F
+
+        _minX = zoomMinX
+        _minY = zoomMinY
+        _offsetX = (panelWidth - (zoomMaxX - zoomMinX) * _scale) / 2
+        _offsetY = (panelHeight - (zoomMaxY - zoomMinY) * _scale) / 2
+
+        RedrawAll()
+    End Sub
+
+    Private Function ScreenToModel(pt As Point) As DxfPoint
+        Dim safeScale As Single = If(_scale = 0, 1.0F, _scale)
+        Dim modelX As Double = _minX + (pt.X - _offsetX) / safeScale
+        Dim modelY As Double = _minY + (pnlPicmodeler.ClientSize.Height - pt.Y - _offsetY) / safeScale
+        Return New DxfPoint(modelX, modelY, 0)
+    End Function
+
+    Private Sub ViewRefresh()
+        ' Simply invalidate the panel to trigger a repaint
+        pnlPicmodeler.Invalidate()
+    End Sub
+
+    Private Sub tbViewFull_Click(sender As Object, e As EventArgs) Handles tbViewFull.Click
+        ViewFull()
+
+    End Sub
+
+    Private Sub tbViewWindow_Click(sender As Object, e As EventArgs) Handles tbViewWindow.Click
+        _currentTool = "ViewWindow"
+    End Sub
+
+    Private Sub bbiMeasure_ItemClick(sender As Object, e As ItemClickEventArgs) Handles bbiMeasure.ItemClick
+        _windowSelecting = False
+
+        _currentTool = "Measure"
+    End Sub
+
+    Public Function AllowPan(Button As Integer, Shift As Integer) As Boolean
+
+        _windowSelecting = False
+
+        AllowPan =
+            (Button = MouseButtons.Left) And
+            (My.Computer.Keyboard.CtrlKeyDown) And
+            (My.Computer.Keyboard.ShiftKeyDown)
+
+    End Function
+
+    Private Function ModelToScreen(p As DxfPoint) As PointF
+        Dim panelHeight = pnlPicmodeler.ClientSize.Height
+        Return New PointF(
+        CSng((p.X - _minX) * _scale + _offsetX),
+        CSng(panelHeight - ((p.Y - _minY) * _scale) - _offsetY)
+    )
+    End Function
+
+
+    Public Sub EnableDoubleBuffering(ByVal control As Control)
+        Dim propertyInfo As PropertyInfo = GetType(Control).GetProperty("DoubleBuffered",
+            BindingFlags.Instance Or BindingFlags.NonPublic)
+        propertyInfo.SetValue(control, True, Nothing)
+    End Sub
+
+    Private Sub tbViewPrevious_Click(sender As Object, e As EventArgs) Handles tbViewPrevious.Click
+        ViewPrevious()
+    End Sub
+
+
+    Private Sub tbViewRefresh_Click(sender As Object, e As EventArgs) Handles tbViewRefresh.Click
+        ViewRefresh()
+    End Sub
+
+    Private Sub pnlPicmodeler_MouseWheel(sender As Object, e As MouseEventArgs) Handles pnlPicmodeler.MouseWheel
+
+        ' Ctrl + Shift required
+
+        If (ModifierKeys And Keys.Control) = 0 OrElse
+       (ModifierKeys And Keys.Shift) = 0 Then Exit Sub
+
+        Dim zoomFactor As Double =
+        If(e.Delta > 0, 1.1, 1 / 1.1)
+
+        ' Save the current view before changing
+        SaveCurrentView()
+
+        ZoomAtMouse(e.Location, zoomFactor)
+
+    End Sub
+    Public Sub ViewPart()
+
+        If CurrentProductionJob Is Nothing Then Exit Sub
+
+        Dim bounds As RectangleF = RectangleF.Empty
+        Dim hasBounds As Boolean = False
+
+        For Each sheet As JobSheet In CurrentProductionJob.JobSheets
+
+            If sheet Is Nothing Then Continue For
+
+            Dim mm As MM3 = sheet.ManufacturingModel
+            If mm Is Nothing Then Continue For
+
+            ' Part Geometry
+            For Each part As Part In sheet.Parts
+
+                If part Is Nothing Then Continue For
+
+                Dim partBounds As RectangleF =
+        HelperFunctions.GetGeoBounds(part.Geometry)
+
+                If Not partBounds.IsEmpty Then
+
+                    If hasBounds Then
+                        bounds = RectangleF.Union(bounds, partBounds)
+                    Else
+                        bounds = partBounds
+                        hasBounds = True
+                    End If
+
+                End If
+
+            Next
+
+            ' Manufacturing Geometry
+            Dim manufacturingBounds As RectangleF =
+            HelperFunctions.GetManufacturingBounds(
+                mm.ManufacturingGeometry,
+                CDbl(sheet.Length),
+                CDbl(sheet.Width))
+
+            If Not manufacturingBounds.IsEmpty Then
+
+                If hasBounds Then
+                    bounds = RectangleF.Union(
+                    bounds,
+                    manufacturingBounds)
+                Else
+                    bounds = manufacturingBounds
+                    hasBounds = True
+                End If
+
+            End If
+
+        Next
+
+        If Not hasBounds Then Exit Sub
+
+        If bounds.Width <= 0 OrElse bounds.Height <= 0 Then
+            Exit Sub
+        End If
+
+        SaveViewIfChanged()
+
+        Dim margin As Integer = 20
+
+        Dim scaleX As Double =
+        (panelWidth - 2 * margin) / bounds.Width
+
+        Dim scaleY As Double =
+        (panelHeight - 2 * margin) / bounds.Height
+
+        Dim scale As Double = Math.Min(scaleX, scaleY)
+
+        Dim offsetX As Double =
+        margin - bounds.X * scale
+
+        Dim offsetY As Double =
+        panelHeight -
+        (bounds.Y + bounds.Height) * scale -
+        margin
+
+        myTransform.Scale = scale
+        myTransform.OffsetX = offsetX
+        myTransform.OffsetY = offsetY
+
+        RedrawAll()
+
+    End Sub
+
+
+
+
+    Private Sub ZoomAtMouse(mousePt As Point, zoomFactor As Double)
+
+        Dim oldScale As Double = myTransform.Scale
+        Dim newScale As Double = oldScale * zoomFactor
+
+        ' Clamp scale if you want
+        If newScale < 0.01 OrElse newScale > 1000 Then Exit Sub
+
+        ' Get world point under mouse (using OLD transform)
+        Dim worldPt As PointF =
+        ScreenToWorld(mousePt, myTransform, pnlPicmodeler.ClientSize.Height)
+
+        ' Apply new scale
+        myTransform.Scale = newScale
+
+        ' Recompute offsets so mouse stays fixed
+        myTransform.OffsetX = mousePt.X - worldPt.X * newScale
+        myTransform.OffsetY =
+        pnlPicmodeler.ClientSize.Height - mousePt.Y - worldPt.Y * newScale
+
+        RedrawAll()
+
+    End Sub
+
+
+
+
+    Private Sub Zoom(factor As Double)
+        Dim cx As Double = panelWidth / 2
+        Dim cy As Double = panelHeight / 2
+
+        myTransform.OffsetX = cx + (myTransform.OffsetX - cx) * factor
+        myTransform.OffsetY = cy + (myTransform.OffsetY - cy) * factor
+        myTransform.Scale *= factor
+
+        RedrawAll()
+    End Sub
+
+    Private Sub ZoomIn()
+        SaveViewIfChanged()
+        Zoom(1.25)
+    End Sub
+
+    Private Sub ZoomOut()
+        SaveViewIfChanged()
+        Zoom(0.8)
+    End Sub
+
+    Private Sub ZoomAtPoint(screenCenter As Point, zoomAmount As Single)
+        ' Convert screen point to model coordinates
+        Dim modelCenter As DxfPoint = ScreenToModel(screenCenter)
+
+        ' Apply zoom
+        _scale *= zoomAmount
+
+        ' Optional: clamp scale to avoid extreme zoom
+        _scale = Math.Max(0.01F, Math.Min(1000.0F, _scale))
+
+        ' Recalculate offsets to keep the zoom centered on the chosen point
+        _offsetX = screenCenter.X - (modelCenter.X - _minX) * _scale
+        _offsetY = screenCenter.Y - (pnlPicmodeler.ClientSize.Height - modelCenter.Y - _minY) * _scale
+
+        pnlPicmodeler.Invalidate()
+    End Sub
+
+    Private Sub tbViewZoomIn_Click(sender As Object, e As EventArgs) Handles tbViewZoomIn.Click
+        Dim center As New Point(pnlPicmodeler.ClientSize.Width \ 2, pnlPicmodeler.ClientSize.Height \ 2)
+        'ZoomIn(center)
+        ZoomIn()
+    End Sub
+
+    Private Sub tbViewZoomOut_Click(sender As Object, e As EventArgs) Handles tbViewZoomOut.Click
+        Dim center As New Point(pnlPicmodeler.ClientSize.Width \ 2, pnlPicmodeler.ClientSize.Height \ 2)
+        ' ZoomOut(center)
+        ZoomOut()
+
+
+    End Sub
+
+    Private Sub pnlPicmodeler_DoubleClick(sender As Object, e As EventArgs) Handles pnlPicmodeler.DoubleClick
+
+        'ZoomIn(MousePosition)
+
+    End Sub
+
+    Public Sub ApplyFilterTolerance(
+    entities As List(Of ImportedEntity),
+    filterTol As Double)
+        Dim LineLength As Double
+        Dim ArcLength As Double
+
+        For i As Integer = entities.Count - 1 To 0 Step -1
+            Dim e = entities(i)
+
+            Select Case e.GeometryType
+
+                Case ImportedEntity.GeometryTypeEnum.Line
+                    If e.Line Is Nothing Then Continue For
+                    Dim length = GetLineLength(e.Line)
+                    If length < filterTol Then entities.RemoveAt(i)
+
+                Case ImportedEntity.GeometryTypeEnum.Arc
+                    If e.Arc Is Nothing Then Continue For
+                    Dim length = GetArcLength(e.Arc)
+                    If length < filterTol Then entities.RemoveAt(i)
+
+                Case ImportedEntity.GeometryTypeEnum.Circle
+                    ' FilterTolerance does not apply to circles
+
+            End Select
+        Next
+    End Sub
+
+    Public Function GetLineLength(line As DxfLine) As Double
+        Dim dx As Double = line.P2.X - line.P1.X
+        Dim dy As Double = line.P2.Y - line.P1.Y
+        Dim dz As Double = line.P2.Z - line.P1.Z
+
+        Return Math.Sqrt(dx * dx + dy * dy + dz * dz)
+
+    End Function
+
+    ' Calculate circumference of a DXF Circle
+    Public Function GetCircleCircumference(circle As DxfCircle) As Double
+        Return 2 * Math.PI * circle.Radius
+    End Function
+
+    ' Calculate arc length of a DXF Arc
+    Public Function GetArcLength(arc As DxfArc) As Double
+        Dim theta As Double = arc.EndAngle - arc.StartAngle
+        If theta < 0 Then theta += 360  ' Handle arcs crossing 0° (always counterclockwise in DXF)
+
+        Return (theta / 360) * (2 * PI * arc.Radius)
+    End Function
+
+    Public Sub ApplyCleanTolerance(
+    entities As List(Of ImportedEntity),
+    cleanTol As Double)
+
+        If entities Is Nothing OrElse entities.Count < 2 Then Return
+
+        For i As Integer = 0 To entities.Count - 2
+            Dim e1 = entities(i)
+
+            For j As Integer = i + 1 To entities.Count - 1
+                Dim e2 = entities(j)
+
+                If Not String.Equals(e1.CAMLayer,
+                     e2.CAMLayer,
+                     StringComparison.OrdinalIgnoreCase) Then
+                    Continue For
+                End If
+
+                '--------------------------------------------------
+                ' Line - Line
+                '--------------------------------------------------
+                If e1.GeometryType = ImportedEntity.GeometryTypeEnum.Line AndAlso
+               e2.GeometryType = ImportedEntity.GeometryTypeEnum.Line Then
+
+                    CleanLineLine(e1.Line, e2.Line, cleanTol)
+                End If
+
+                '--------------------------------------------------
+                ' Line - Arc
+                '--------------------------------------------------
+                If e1.GeometryType = ImportedEntity.GeometryTypeEnum.Line AndAlso
+               e2.GeometryType = ImportedEntity.GeometryTypeEnum.Arc Then
+
+                    CleanLineArc(e1.Line, e2.Arc, cleanTol)
+                End If
+
+                If e1.GeometryType = ImportedEntity.GeometryTypeEnum.Arc AndAlso
+               e2.GeometryType = ImportedEntity.GeometryTypeEnum.Line Then
+
+                    CleanLineArc(e2.Line, e1.Arc, cleanTol)
+                End If
+
+                '--------------------------------------------------
+                ' Arc - Arc
+                '--------------------------------------------------
+                If e1.GeometryType = ImportedEntity.GeometryTypeEnum.Arc AndAlso
+               e2.GeometryType = ImportedEntity.GeometryTypeEnum.Arc Then
+
+                    CleanArcArc(e1.Arc, e2.Arc, cleanTol)
+                End If
+
+            Next
+        Next
+    End Sub
+
+    Private Function Distance(
+    p1 As PointF,
+    p2 As PointD) As Double
+
+        Dim dx As Double = CDbl(p1.X) - p2.X
+        Dim dy As Double = CDbl(p1.Y) - p2.Y
+
+        Return Math.Sqrt(dx * dx + dy * dy)
+
+    End Function
+
+    Private Function Distance(p1 As DxfPoint, p2 As DxfPoint) As Double
+        Dim dx = p2.X - p1.X
+        Dim dy = p2.Y - p1.Y
+        Dim dz = p2.Z - p1.Z
+        Return Math.Sqrt(dx * dx + dy * dy + dz * dz)
+    End Function
+
+    Private Sub SnapPoints(ByRef p1 As DxfPoint, ByRef p2 As DxfPoint)
+        Dim mx = (p1.X + p2.X) / 2.0
+        Dim my = (p1.Y + p2.Y) / 2.0
+        Dim mz = (p1.Z + p2.Z) / 2.0
+
+        p1 = New DxfPoint(mx, my, mz)
+        p2 = New DxfPoint(mx, my, mz)
+    End Sub
+
+    Private Sub CleanLineLine(
+    l1 As DxfLine,
+    l2 As DxfLine,
+    tol As Double)
+
+        If Distance(l1.P2, l2.P1) < tol Then
+            SnapPoints(l1.P2, l2.P1)
+        End If
+
+        If Distance(l1.P1, l2.P2) < tol Then
+            SnapPoints(l1.P1, l2.P2)
+        End If
+
+        If Distance(l1.P1, l2.P1) < tol Then
+            SnapPoints(l1.P1, l2.P1)
+        End If
+
+        If Distance(l1.P2, l2.P2) < tol Then
+            SnapPoints(l1.P2, l2.P2)
+        End If
+    End Sub
+
+    Private Sub CleanLineArc(
+    line As DxfLine,
+    arc As DxfArc,
+    tol As Double)
+
+        Dim arcStart = GetArcStartPoint(arc)
+        Dim arcEnd = GetArcEndPoint(arc)
+
+        If Distance(line.P1, arcStart) < tol Then
+            SnapPoints(line.P1, arcStart)
+            SnapArcStartPoint(arc, arcStart)
+        End If
+
+        If Distance(line.P2, arcStart) < tol Then
+            SnapPoints(line.P2, arcStart)
+            SnapArcStartPoint(arc, arcStart)
+        End If
+
+        If Distance(line.P1, arcEnd) < tol Then
+            SnapPoints(line.P1, arcEnd)
+            SnapArcEndPoint(arc, arcEnd)
+        End If
+
+        If Distance(line.P2, arcEnd) < tol Then
+            SnapPoints(line.P2, arcEnd)
+            SnapArcEndPoint(arc, arcEnd)
+        End If
+    End Sub
+
+    Private Sub CleanArcArc(
+    a1 As DxfArc,
+    a2 As DxfArc,
+    tol As Double)
+
+        Dim a1s = GetArcStartPoint(a1)
+        Dim a1e = GetArcEndPoint(a1)
+        Dim a2s = GetArcStartPoint(a2)
+        Dim a2e = GetArcEndPoint(a2)
+
+        If Distance(a1e, a2s) < tol Then
+            SnapPoints(a1e, a2s)
+            SnapArcEndPoint(a1, a1e)
+            SnapArcStartPoint(a2, a2s)
+        End If
+
+        If Distance(a1s, a2e) < tol Then
+            SnapPoints(a1s, a2e)
+            SnapArcStartPoint(a1, a1s)
+            SnapArcEndPoint(a2, a2e)
+        End If
+    End Sub
+
+    Private Function GetArcStartPoint(arc As DxfArc) As DxfPoint
+        Dim ang = arc.StartAngle * Math.PI / 180.0
+        Return New DxfPoint(
+        arc.Center.X + arc.Radius * Math.Cos(ang),
+        arc.Center.Y + arc.Radius * Math.Sin(ang),
+        arc.Center.Z)
+    End Function
+
+    Private Function GetArcEndPoint(arc As DxfArc) As DxfPoint
+        Dim ang = arc.EndAngle * Math.PI / 180.0
+        Return New DxfPoint(
+        arc.Center.X + arc.Radius * Math.Cos(ang),
+        arc.Center.Y + arc.Radius * Math.Sin(ang),
+        arc.Center.Z)
+    End Function
+
+    Private Sub SnapArcStartPoint(arc As DxfArc, target As DxfPoint)
+        ' Compute new StartAngle based on target point
+        Dim dx = target.X - arc.Center.X
+        Dim dy = target.Y - arc.Center.Y
+        arc.StartAngle = Math.Atan2(dy, dx) * 180.0 / Math.PI
+    End Sub
+
+    Private Sub SnapArcEndPoint(arc As DxfArc, target As DxfPoint)
+        ' Compute new EndAngle based on target point
+        Dim dx = target.X - arc.Center.X
+        Dim dy = target.Y - arc.Center.Y
+        arc.EndAngle = Math.Atan2(dy, dx) * 180.0 / Math.PI
+    End Sub
+
+    ' Returns a list of endpoint pairs that are within gapTol
+    '-------------------------------------------------
+    ' Apply gap tolerance: store _gapPairs as points
+    '-------------------------------------------------
+    '-------------------------------------------------
+    ' Apply gap tolerance to entity list
+    '-------------------------------------------------
+    Public Function ApplyGapTolerance(entities As List(Of ImportedEntity),
+                                  gapTolerance As Double) As List(Of Tuple(Of ImportedEntity, ImportedEntity))
+        ' Compute pairs that are within gap tolerance
+        Dim gapPairs = ComputeGapPairs(entities, gapTolerance)
+
+        ' This is where you could optionally "snap" entities together or store the pairs
+        ' For now, just return the list
+        Return gapPairs
+    End Function
+
+    '-------------------------------------------------
+    ' Helper: get "start point" of an entity
+    '-------------------------------------------------
+    Private Function GetEntityStartPoint(e As ImportedEntity) As DxfPoint
+        Select Case e.GeometryType
+            Case ImportedEntity.GeometryTypeEnum.Line
+                Return e.Line.P1
+            Case ImportedEntity.GeometryTypeEnum.Arc
+                ' Return start point of arc (compute from center, radius, start angle)
+                Dim rad As Double = e.Arc.StartAngle * Math.PI / 180.0
+                Return New DxfPoint(
+                e.Arc.Center.X + e.Arc.Radius * Math.Cos(rad),
+                e.Arc.Center.Y + e.Arc.Radius * Math.Sin(rad),
+                0
+            )
+            Case ImportedEntity.GeometryTypeEnum.Circle
+                ' Arbitrarily pick a point on circle as "start"
+                Return New DxfPoint(e.Circle.Center.X + e.Circle.Radius, e.Circle.Center.Y, 0)
+            Case Else
+                Return New DxfPoint(0, 0, 0)
+        End Select
+    End Function
+
+
+    '-------------------------------------------------
+    ' Helper: compute minimal distance between 2 entities
+    '-------------------------------------------------
+    Private Function MinDistanceBetweenEntities(e1 As ImportedEntity, e2 As ImportedEntity) As Double
+        ' Very simple approach: use start points
+        Dim p1 = GetEntityStartPoint(e1)
+        Dim p2 = GetEntityStartPoint(e2)
+
+        Dim dx = p1.X - p2.X
+        Dim dy = p1.Y - p2.Y
+        Dim dz = p1.Z - p2.Z
+
+        Return Math.Sqrt(dx * dx + dy * dy + dz * dz)
+    End Function
+
+    Private Function GetEndpoints(ent As ImportedEntity) As List(Of DxfPoint)
+        Dim pts As New List(Of DxfPoint)
+
+        Select Case ent.GeometryType
+            Case ImportedEntity.GeometryTypeEnum.Line
+                pts.Add(ent.Line.P1)
+                pts.Add(ent.Line.P2)
+
+            Case ImportedEntity.GeometryTypeEnum.Arc
+                pts.Add(GetArcStartPoint(ent.Arc))
+                pts.Add(GetArcEndPoint(ent.Arc))
+
+            Case ImportedEntity.GeometryTypeEnum.Circle
+                ' Circles are continuous; optionally skip or include a representative point
+                ' pts.Add(ent.Circle.Center)  ' usually ignored for profile chaining
+        End Select
+
+        Return pts
+    End Function
+
+    '-----------------------------------------
+    ' Build all profiles based on gap pairs
+    '-----------------------------------------
+    Public Function BuildProfiles(entities As List(Of ImportedEntity), gapTol As Double) As List(Of List(Of ImportedEntity))
+
+        Dim profiles As New List(Of List(Of ImportedEntity))()
+        Dim visited As New HashSet(Of ImportedEntity)()
+        Dim gapPairs As List(Of Tuple(Of ImportedEntity, ImportedEntity)) = ComputeGapPairs(entities, gapTol)
+
+        For Each e As ImportedEntity In entities
+            If visited.Contains(e) Then Continue For
+
+            Dim profile As New List(Of ImportedEntity)()
+            Dim stack As New Stack(Of ImportedEntity)()
+            stack.Push(e)
+
+            While stack.Count > 0
+                Dim current As ImportedEntity = stack.Pop()
+                If visited.Contains(current) Then Continue While
+
+                visited.Add(current)
+                profile.Add(current)
+
+                ' Add connected entities from gapPairs
+                For Each pair As Tuple(Of ImportedEntity, ImportedEntity) In gapPairs
+                    If pair.Item1 Is current AndAlso Not visited.Contains(pair.Item2) Then
+                        stack.Push(pair.Item2)
+                    ElseIf pair.Item2 Is current AndAlso Not visited.Contains(pair.Item1) Then
+                        stack.Push(pair.Item1)
+                    End If
+                Next
+            End While
+
+            profiles.Add(profile)
+        Next
+
+        Return profiles
+    End Function
+
+
+
+    '-----------------------------------------
+    ' Assign CW/CCW directions to profiles
+    '-----------------------------------------
+    '-----------------------------------------
+    ' Assign CW/CCW directions to CadEntity profiles
+    '-----------------------------------------
+    Public Sub AssignProfileDirections(
+    profiles As List(Of List(Of CadEntity)),
+    directionSetting As String)
+
+        'For Each profile As List(Of CadEntity) In profiles
+
+        '    Select Case directionSetting.ToLower()
+
+        '        Case "cw"
+        '            For Each e As CadEntity In profile
+        '                e.WindingDirection = "CW"
+        '            Next
+
+        '        Case "ccw"
+        '            For Each e As CadEntity In profile
+        '                e.WindingDirection = "CCW"
+        '            Next
+
+        '        Case "auto"
+        '            ' Signed area determines orientation
+        '            Dim signedArea As Double = ComputeSignedArea(profile)
+
+        '            ' Positive area → CCW, Negative → CW
+        '            Dim profileDirection As String =
+        '            If(signedArea >= 0, "CCW", "CW")
+
+        '            For Each e As CadEntity In profile
+        '                e.WindingDirection = profileDirection
+        '            Next
+
+        '    End Select
+
+        'Next
+    End Sub
+
+
+    'Private Function ComputeProfileCentroid(profile As List(Of ImportedEntity)) As DxfPoint
+    '    ' Simple average of all entity points
+    '    Dim sumX As Double = 0
+    '    Dim sumY As Double = 0
+    '    Dim count As Integer = 0
+
+    '    For Each e As ImportedEntity In profile
+    '        Dim endpoints = CamBuilder.GetEntityEndpoints(e)
+    '        sumX += endpoints.Item1.X + endpoints.Item2.X
+    '        sumY += endpoints.Item1.Y + endpoints.Item2.Y
+    '        count += 2
+    '    Next
+
+
+    '    Return New DxfPoint(sumX / count, sumY / count, 0)
+    'End Function
+
+
+    Private Function PointInsideProfile(pt As PointF, profile As List(Of ImportedEntity)) As Boolean
+        Dim crossings As Integer = 0
+        Dim points As New List(Of PointF)
+
+        ' Build points list from profile
+        For Each ent In profile
+            Select Case ent.GeometryType
+                Case ImportedEntity.GeometryTypeEnum.Line
+                    points.Add(New PointF(CSng(ent.Line.P1.X), CSng(ent.Line.P1.Y)))
+                    points.Add(New PointF(CSng(ent.Line.P2.X), CSng(ent.Line.P2.Y)))
+
+                Case ImportedEntity.GeometryTypeEnum.Arc
+                    ' Approximate arc with center point only (simpler)
+                    points.Add(New PointF(CSng(ent.Arc.Center.X), CSng(ent.Arc.Center.Y)))
+
+                Case ImportedEntity.GeometryTypeEnum.Circle
+                    points.Add(New PointF(CSng(ent.Circle.Center.X), CSng(ent.Circle.Center.Y)))
+            End Select
+        Next
+
+        ' Remove duplicates
+        points = points.Distinct().ToList()
+
+        ' Ray-casting
+        Dim n As Integer = points.Count
+        For i As Integer = 0 To n - 1
+            Dim j As Integer = (i + 1) Mod n
+            If (((points(i).Y > pt.Y) Xor (points(j).Y > pt.Y)) AndAlso
+                 (pt.X < ((points(j).X - points(i).X) * (pt.Y - points(i).Y) / (points(j).Y - points(i).Y) + points(i).X))) Then
+                crossings += 1
+            End If
+        Next
+
+        Return (crossings Mod 2) = 1
+    End Function
+
+    Private Sub pnlPicmodeler_MouseEnter(sender As Object, e As EventArgs) Handles pnlPicmodeler.MouseEnter
+        pnlPicmodeler.Focus()
+
+    End Sub
+
+
+    '    Private Function ScreenToWorld(
+    '    pt As Point,
+    '    vt As ViewTransform,
+    '    panelHeight As Integer
+    ') As PointF
+
+    '        Dim worldX As Single =
+    '        CSng((pt.X - vt.OffsetX) / vt.Scale)
+
+    '        Dim worldY As Single =
+    '        CSng((panelHeight - pt.Y - vt.OffsetY) / vt.Scale)
+
+    '        Return New PointF(worldX, worldY)
+
+    '    End Function
+    Private Function ScreenToWorld(pt As PointF, vt As ViewTransform, panelHeight As Integer) As PointF
+
+        Dim worldX As Single =
+        CSng((pt.X - vt.OffsetX) / vt.Scale)
+
+        Dim worldY As Single =
+        CSng((panelHeight - pt.Y - vt.OffsetY) / vt.Scale)
+
+        Return New PointF(worldX, worldY)
+
+    End Function
+
+
+    Private Function F(v As Double) As String
+        Return v.ToString("0.###")
+    End Function
+
+    Private Sub pnlPicmodeler_MouseLeave(sender As Object, e As EventArgs) Handles pnlPicmodeler.MouseLeave
+        If _inquireMode Then
+            entityTip.Hide(pnlPicmodeler)
+        End If
+
+        pnlPicmodeler.Cursor = If(_inquireMode, Cursors.Help, Cursors.Default)
+    End Sub
+
+    Private Sub bbInquire_ItemClick(sender As Object, e As ItemClickEventArgs) Handles bbInquire.ItemClick
+        ShowEntityPropertiesForm()
+
+    End Sub
+    Private Sub frmMain_KeyDown(
+    sender As Object,
+    e As KeyEventArgs) Handles Me.KeyDown
+
+        Select Case e.KeyCode
+            Case Keys.Delete
+
+                If DeleteSelectedEntities() Then
+                    e.Handled = True
+                    e.SuppressKeyPress = True
+                End If
+
+                Return
+            Case Keys.Escape
+
+                ' Preserve existing Inquire Mode behavior.
+                If _inquireMode Then
+
+                    ExitInquireMode()
+
+                    e.Handled = True
+                    e.SuppressKeyPress = True
+                    Return
+
+                End If
+
+                ' Exit persistent Window Selection mode.
+                If _selectWindowActive AndAlso
+               _currentTool = "SelectWindow" Then
+
+                    _selectWindowActive = False
+
+                    _selectWindowStart = System.Drawing.Point.Empty
+                    _selectWindowEnd = System.Drawing.Point.Empty
+
+                    _currentTool = ""
+
+                    pnlPicmodeler.Cursor = Cursors.Default
+                    pnlPicmodeler.Invalidate()
+
+                    e.Handled = True
+                    e.SuppressKeyPress = True
+                    Return
+
+                End If
+
+        End Select
+
+    End Sub
+
+    Private ReadOnly Property IsInquireMode As Boolean
+        Get
+            Return _inquireMode
+        End Get
+    End Property
+
+    Private Sub ExitInquireMode()
+        _inquireMode = False
+
+        entityTip.Hide(pnlPicmodeler)
+        pnlPicmodeler.Cursor = Cursors.Default
+        pnlPicmodeler.Invalidate()
+    End Sub
+
+
+    ' ------------------------------
+    ' From ImportedEntity
+    ' ------------------------------
+    Private Sub SetupPanelHandlers()
+        ' Redraw when panel is created
+        AddHandler pnlPicmodeler.HandleCreated, Sub() RedrawAll()
+
+        ' Redraw on panel resize
+        AddHandler pnlPicmodeler.Resize, Sub() RedrawAll()
+
+        ' Optional: force redraw when invalidated (e.g., uncovered)
+        'AddHandler pnlPicmodeler.Invalidated, Sub() RedrawAll()
+    End Sub
+
+    Private Sub bbViewFull_ItemClick(sender As Object, e As ItemClickEventArgs) Handles bbViewFull.ItemClick
+        ViewFull()
+
+    End Sub
+
+
+    Private Sub ApplyViewWindow(p1 As Point, p2 As Point)
+
+        ' Convert screen points → world points
+        Dim w1 = ScreenToWorld(p1, myTransform, panelHeight)
+        Dim w2 = ScreenToWorld(p2, myTransform, panelHeight)
+
+        ' Normalize world rectangle
+        Dim minX = Math.Min(w1.X, w2.X)
+        Dim maxX = Math.Max(w1.X, w2.X)
+        Dim minY = Math.Min(w1.Y, w2.Y)
+        Dim maxY = Math.Max(w1.Y, w2.Y)
+
+        Dim worldWidth = maxX - minX
+        Dim worldHeight = maxY - minY
+
+        If worldWidth <= 0 OrElse worldHeight <= 0 Then Exit Sub
+
+        ' Compute new scale
+        Dim margin As Integer = 20
+        Dim scaleX = (panelWidth - 2 * margin) / worldWidth
+        Dim scaleY = (panelHeight - 2 * margin) / worldHeight
+        Dim newScale = Math.Min(scaleX, scaleY)
+
+        ' Compute new offsets
+        Dim newOffsetX = margin - minX * newScale
+        Dim newOffsetY = margin - minY * newScale
+
+        myTransform = New ViewTransform With {
+            .Scale = newScale,
+            .OffsetX = newOffsetX,
+            .OffsetY = newOffsetY
+        }
+
+        pnlPicmodeler.Invalidate()
+    End Sub
+
+    Private Sub bbViewWindow_ItemClick(sender As Object, e As ItemClickEventArgs) Handles bbViewWindow.ItemClick
+        _currentTool = "ViewWindow"
+    End Sub
+
+    Private Sub SaveCurrentView()
+        ' Push a copy of the current transform onto the history stack
+        _viewHistory.Push(myTransform)
+
+        ' Clear redo stack when a new view is saved
+        _redoHistory.Clear()
+    End Sub
+
+
+    Private Function AreTransformsEqual(a As ViewTransform, b As ViewTransform) As Boolean
+        Const epsilon As Double = 0.0001
+        Return Math.Abs(a.Scale - b.Scale) < epsilon AndAlso
+           Math.Abs(a.OffsetX - b.OffsetX) < epsilon AndAlso
+           Math.Abs(a.OffsetY - b.OffsetY) < epsilon
+    End Function
+
+    Private Function CloneViewTransform(vt As ViewTransform) As ViewTransform
+        Return New ViewTransform With {
+        .Scale = vt.Scale,
+        .OffsetX = vt.OffsetX,
+        .OffsetY = vt.OffsetY
+    }
+    End Function
+
+    Private Sub SaveViewIfChanged()
+        ' Compare the current transform with the last saved one
+        If _viewHistory.Count = 0 OrElse Not AreTransformsEqual(myTransform, _viewHistory.Peek()) Then
+            SaveCurrentView()
+        End If
+    End Sub
+
+    Private Sub DrawOverlayText(g As Graphics, text As String, anchor As PointF)
+
+        Using f As New Font("Segoe UI", 9),
+          bg As New SolidBrush(System.Drawing.Color.FromArgb(200, System.Drawing.Color.LightYellow)),
+          fg As New SolidBrush(System.Drawing.Color.Black)
+
+            Dim size = g.MeasureString(text, f)
+            Dim r As New RectangleF(anchor.X + 8, anchor.Y + 8, size.Width + 6, size.Height + 4)
+
+            g.FillRectangle(bg, r)
+            g.DrawRectangle(Pens.Black, Rectangle.Round(r))
+            g.DrawString(text, f, fg, r.Left + 3, r.Top + 2)
+        End Using
+        DrawHoverLineArrow(g)
+
+    End Sub
+    Private Sub DrawSnapIndicator(
+    g As Graphics,
+    snap As SnapResult)
+
+        If g Is Nothing Then
+            Return
+        End If
+
+        Dim pt As PointF = WorldToScreen(
+        snap.WorldPoint.X,
+        snap.WorldPoint.Y,
+        myTransform,
+        pnlPicmodeler.ClientSize.Height)
+
+        ' Hot Spot marker size in screen pixels.
+        Dim markerSize As Single = 10.0F
+
+        Dim halfSize As Single = markerSize / 2.0F
+
+        Dim rect As New RectangleF(
+        pt.X - halfSize,
+        pt.Y - halfSize,
+        markerSize,
+        markerSize)
+
+        Using pen As New Pen(System.Drawing.Color.Yellow, 2.0F)
+            g.DrawRectangle(
+            pen,
+            rect.X,
+            rect.Y,
+            rect.Width,
+            rect.Height)
+        End Using
+
+    End Sub
+
+
+    Private Sub CancelMeasure()
+        _isMeasuring = False
+
+        pnlPicmodeler.Invalidate()
+    End Sub
+
+    Private Sub ConsiderManufacturingHoleSnap(
+    candidate As PointF,
+    mouseWorld As PointF,
+    toleranceWorld As Single,
+    ByRef closestSnap As SnapResult?,
+    ByRef closestDistance As Single)
+
+        Dim dx As Single = candidate.X - mouseWorld.X
+        Dim dy As Single = candidate.Y - mouseWorld.Y
+
+        Dim distance As Single =
+        CSng(Math.Sqrt((dx * dx) + (dy * dy)))
+
+        If distance > toleranceWorld OrElse
+       distance >= closestDistance Then
+
+            Return
+        End If
+
+        closestDistance = distance
+
+        closestSnap = New SnapResult With {
+        .Type = SnapType.Center,
+        .WorldPoint = candidate,
+        .Entity = Nothing,
+        .Distance = distance
+    }
+
+    End Sub
+
+
+    Private Function GetManufacturingHoleSnap(
+    mouseWorld As PointF,
+    toleranceWorld As Single) As SnapResult?
+
+        Dim closestSnap As SnapResult? = Nothing
+        Dim closestDistance As Single = Single.MaxValue
+
+        If CurrentProductionJob Is Nothing Then
+            Return Nothing
+        End If
+
+        For Each sheet As JobSheet In CurrentProductionJob.JobSheets
+
+            If sheet Is Nothing OrElse
+           sheet.ManufacturingModel Is Nothing Then
+
+                Continue For
+            End If
+
+            For Each feature As MachiningFeature In
+            sheet.ManufacturingModel.ManufacturingGeometry
+
+                If TypeOf feature Is HoleFeature Then
+
+                    Dim hole = DirectCast(feature, HoleFeature)
+
+                    ConsiderManufacturingHoleSnap(
+                    New PointF(
+                        CSng(hole.X),
+                        CSng(hole.Y)),
+                    mouseWorld,
+                    toleranceWorld,
+                    closestSnap,
+                    closestDistance)
+
+                ElseIf TypeOf feature Is LineOfHolesFeature Then
+
+                    Dim row = DirectCast(feature, LineOfHolesFeature)
+
+                    For Each holeCenter As PointF In
+                    GetLineOfHolesPoints(
+                        row,
+                        matLength,
+                        matWidth)
+
+                        ConsiderManufacturingHoleSnap(
+                        holeCenter,
+                        mouseWorld,
+                        toleranceWorld,
+                        closestSnap,
+                        closestDistance)
+
+                    Next
+
+                End If
+
+            Next
+
+        Next
+
+        Return closestSnap
+
+    End Function
+
+
+
+    Private Function GetActiveSnap(
+    mouseScreen As Point,
+    tolScreenPx As Single
+) As SnapResult?
+
+        Dim mouseWorld As PointF =
+        ScreenToWorld(
+            mouseScreen,
+            myTransform,
+            pnlPicmodeler.ClientSize.Height)
+
+        If myTransform.Scale <= 0.0F Then
+            Return Nothing
+        End If
+
+        Dim tolWorld As Single =
+        tolScreenPx / myTransform.Scale
+
+        Dim cadSnap As SnapResult? = Nothing
+
+        If _hotSpotManager IsNot Nothing Then
+
+            Dim hotSpot As HotSpot =
+            _hotSpotManager.FindHotSpot(
+                mouseWorld,
+                tolWorld)
+
+            If hotSpot IsNot Nothing Then
+
+                Dim result As New SnapResult
+
+                Select Case hotSpot.Type
+                    Case HotSpotType.Endpoint
+                        result.Type = SnapType.Endpoint
+
+                    Case HotSpotType.Midpoint
+                        result.Type = SnapType.Midpoint
+
+                    Case HotSpotType.Center
+                        result.Type = SnapType.Center
+
+                    Case HotSpotType.Intersection
+                        result.Type = SnapType.Intersection
+
+                    Case HotSpotType.Quadrant
+                        result.Type = SnapType.Quadrant
+
+                    Case Else
+                        result.Type = SnapType.None
+                End Select
+
+                If result.Type <> SnapType.None Then
+
+                    result.WorldPoint = hotSpot.WorldPoint
+                    result.Entity = hotSpot.Entity1
+                    result.Distance =
+                    Distance(mouseWorld, hotSpot.WorldPoint)
+
+                    cadSnap = result
+
+                End If
+
+            End If
+
+        End If
+
+        Dim manufacturingSnap As SnapResult? =
+        GetManufacturingHoleSnap(
+            mouseWorld,
+            tolWorld)
+
+        If Not cadSnap.HasValue Then
+            Return manufacturingSnap
+        End If
+
+        If Not manufacturingSnap.HasValue Then
+            Return cadSnap
+        End If
+
+        If manufacturingSnap.Value.Distance <
+       cadSnap.Value.Distance Then
+
+            Return manufacturingSnap
+        End If
+
+        Return cadSnap
+
+    End Function
+
+
+    Private Sub tbSelect_HotDot_Click(sender As Object, e As EventArgs) Handles tbSelect_HotDot.Click
+
+
+        _hotSpotEnabled = Not _hotSpotEnabled
+
+        tbSelect_HotDot.Checked = _hotSpotEnabled
+
+        If Not _hotSpotEnabled Then
+            _activeSnap = Nothing
+            _snapScreenPoint = Nothing
+            pnlPicmodeler.Cursor = Cursors.Default
+        End If
+
+        pnlPicmodeler.Invalidate()
+
+    End Sub
+
+    Private Sub DrawMeasureLine(startPt As PointF, endPt As PointF, g As Graphics)
+        ' Convert world → screen
+        Dim p1 = WorldToScreen(startPt.X, startPt.Y, myTransform, pnlPicmodeler.ClientSize.Height)
+        Dim p2 = WorldToScreen(endPt.X, endPt.Y, myTransform, pnlPicmodeler.ClientSize.Height)
+
+        Using pen As New Pen(System.Drawing.Color.Red, 1)
+            g.DrawLine(pen, p1, p2)
+        End Using
+    End Sub
+
+    Private Sub DrawRubberBand(startPt As Point, endPt As Point, g As Graphics)
+        Using pen As New Pen(System.Drawing.Color.Blue, 1)
+            pen.DashStyle = Drawing2D.DashStyle.Dash
+            g.DrawRectangle(pen, Math.Min(startPt.X, endPt.X),
+                             Math.Min(startPt.Y, endPt.Y),
+                             Math.Abs(endPt.X - startPt.X),
+                             Math.Abs(endPt.Y - startPt.Y))
+        End Using
+    End Sub
+
+    Private Sub bbZoomToPart_ItemClick(sender As Object, e As ItemClickEventArgs) Handles bbZoomToPart.ItemClick
+        ViewPart()
+
+    End Sub
+
+    Private Sub iExit_ItemClick(sender As Object, e As ItemClickEventArgs) Handles iExit.ItemClick
+        End
+    End Sub
+
+
+    'Private Function GetHoverDrawable() As DxfDrawable
+
+    '    If _hoverEntity Is Nothing Then Return Nothing
+
+    '    Return _hoverEntity.drawable
+
+    'End Function
+
+    Private Sub tbSelect_Enable_Click(sender As Object, e As EventArgs) Handles tbSelect_Enable.Click
+        _selectionEnabled = tbSelect_Enable.Checked
+
+        If Not _selectionEnabled Then
+            _selectionMode = Nothing
+        End If
+
+        UpdateSelectionIcons()
+        pnlPicmodeler.Invalidate()
+
+    End Sub
+    Private Sub tbSelect_Lines_Click(sender As Object, e As EventArgs) Handles tbSelect_Lines.Click
+
+        ' Disable Profile selection.
+        _profileSelectionEnabled = False
+
+        ' Toggle Line selection.
+        _selectionFilter = CType(
+        CInt(_selectionFilter) Xor CInt(SelectionFilter.Line),
+        SelectionFilter)
+
+        UpdateSelectionIcons()
+
+        pnlPicmodeler.Invalidate()
+
+    End Sub
+    Private Sub tbSelect_Arcs_Click(sender As Object, e As EventArgs) Handles tbSelect_Arcs.Click
+
+        _profileSelectionEnabled = False
+
+        _selectionFilter = CType(CInt(_selectionFilter) Xor CInt(SelectionFilter.Arc), SelectionFilter)
+
+        UpdateSelectionIcons()
+
+        pnlPicmodeler.Invalidate()
+
+
+    End Sub
+
+
+    Private Sub OnHoverChanged(ent As isSelectable)
+
+        pnlPicmodeler.Invalidate()
+
+    End Sub
+
+
+    'Public Sub SelectAllByFilter(
+    ' selectionMode As GeometryTypeEnum?,
+    ' selectionFilter As SelectionFilter,
+    ' profileSelectionEnabled As Boolean)
+
+    '    '-----------------------------------------
+    '    ' Native profile selection
+    '    '-----------------------------------------
+    '    If profileSelectionEnabled Then
+
+    '        If _geoProfiles IsNot Nothing Then
+
+    '            For Each profile As GeoProfile In _geoProfiles
+
+    '                If profile Is Nothing Then
+    '                    Continue For
+    '                End If
+
+    '                _selected.Add(profile)
+    '                profile.IsSelected = True
+
+    '            Next
+
+    '        End If
+
+    '    Else
+
+    '        '-----------------------------------------
+    '        ' Native primitive selection
+    '        '-----------------------------------------
+    '        If _geoEntities IsNot Nothing Then
+
+    '            For Each ent As GeoEntity In _geoEntities
+
+    '                If ent Is Nothing Then
+    '                    Continue For
+    '                End If
+
+    '                '-----------------------------------------
+    '                ' Filter by requested geometry type
+    '                '-----------------------------------------
+    '                If selectionMode.HasValue Then
+
+    '                    Dim typeMatches As Boolean = False
+
+    '                    Select Case selectionMode.Value
+
+    '                        Case GeometryTypeEnum.Line
+    '                            typeMatches = TypeOf ent Is GeoLine
+
+    '                        Case GeometryTypeEnum.Circle
+    '                            typeMatches = TypeOf ent Is GeoCircle
+
+    '                        Case GeometryTypeEnum.Arc
+    '                            typeMatches = TypeOf ent Is GeoArc
+
+    '                        Case GeometryTypeEnum.Point
+    '                            typeMatches = TypeOf ent Is GeoPoint
+
+    '                    End Select
+
+    '                    If Not typeMatches Then
+    '                        Continue For
+    '                    End If
+
+    '                End If
+
+    '                '-----------------------------------------
+    '                ' Apply native selection filter
+    '                '-----------------------------------------
+    '                If Not IsEntityAllowedBySelectionFilter(
+    '                    ent,
+    '                    selectionFilter) Then
+
+    '                    Continue For
+
+    '                End If
+
+    '                '-----------------------------------------
+    '                ' Add entity to selection
+    '                '-----------------------------------------
+    '                _selected.Add(ent)
+    '                ent.IsSelected = True
+
+    '            Next
+
+    '        End If
+
+    '    End If
+
+    '    '-----------------------------------------
+    '    ' Notify selection listeners
+    '    '-----------------------------------------
+    'RaiseEvent SelectionChanged(_selected)
+
+    'End Sub
+
+    Private Sub tbSelect_RemoveAll_Click(sender As Object, e As EventArgs) Handles tbSelect_RemoveAll.Click
+        _selectionManager.Clear()
+        pnlPicmodeler.Invalidate()
+    End Sub
+    Private Sub tbSelect_ByWindow_Click(sender As Object, e As EventArgs) Handles tbSelect_ByWindow.Click
+
+        ' Activate Select By Window.
+        _selectWindowActive = True
+
+        ' Clear any previous selection-window rectangle.
+        _selectWindowStart = System.Drawing.Point.Empty
+        _selectWindowEnd = System.Drawing.Point.Empty
+
+        ' Select By Window is a selection operation, not View Window.
+        _currentTool = "SelectWindow"
+
+        pnlPicmodeler.Cursor = Cursors.Cross
+        pnlPicmodeler.Invalidate()
+
+    End Sub
+
+    Private Sub tbSelect_Command_Click(sender As Object, e As EventArgs) Handles tbSelect_Command.Click
+
+    End Sub
+
+    Private Sub tbSelect_Features_Click(sender As Object, e As EventArgs) Handles tbSelect_Features.Click
+
+    End Sub
+
+    Private Sub tbSelect_Holes_Click(sender As Object, e As EventArgs) Handles tbSelect_Holes.Click
+        ' Disable Profile selection.
+        _profileSelectionEnabled = False
+
+        ' Toggle Line selection.
+        _selectionFilter = CType(
+        CInt(_selectionFilter) Xor CInt(SelectionFilter.Hole),
+        SelectionFilter)
+
+        UpdateSelectionIcons()
+
+        pnlPicmodeler.Invalidate()
+    End Sub
+    Private Sub tbSelect_Layers_Click(
+    sender As Object,
+    e As EventArgs) Handles tbSelect_Layers.Click
+
+        Using dlg As New frmSelectLayer()
+
+            dlg.GeoEntities = _selectionManager.GeoEntities
+            dlg.MaterialDisplayColor = _materialDisplayColor
+
+            If dlg.ShowDialog(Me) = DialogResult.OK Then
+
+                Dim selectedLayer As String = dlg.SelectedLayerName
+
+                _selectionManager.SelectByLayer(selectedLayer)
+
+            End If
+
+        End Using
+
+    End Sub
+    Private Sub tbSelect_Points_Click(sender As Object, e As EventArgs) Handles tbSelect_Points.Click
+
+        _profileSelectionEnabled = False
+
+        _selectionFilter = CType(
+        CInt(_selectionFilter) Xor CInt(SelectionFilter.Point),
+        SelectionFilter)
+
+        UpdateSelectionIcons()
+        pnlPicmodeler.Invalidate()
+
+    End Sub
+    Private Sub tbSelect_Profiles_Click(sender As Object, e As EventArgs) Handles tbSelect_Profiles.Click
+
+        _profileSelectionEnabled = Not _profileSelectionEnabled
+
+        If _profileSelectionEnabled Then
+
+            ' Disable individual geometry selection filters.
+            _selectionFilter = CType(
+            CInt(_selectionFilter) And Not CInt(SelectionFilter.AllGeometry),
+            SelectionFilter)
+
+        End If
+
+        UpdateSelectionIcons()
+
+        pnlPicmodeler.Invalidate()
+
+    End Sub
+
+    Private Sub tbSelect_RemoveAllByFilter_Click(
+    sender As Object,
+    e As EventArgs) Handles tbSelect_RemoveAllByFilter.Click
+
+        'Debug.WriteLine("ENTERED tbSelect_RemoveAllByFilter_Click")
+
+        _selectionManager.RemoveAllByFilter(
+        Nothing,
+        CType(_selectionFilter, SelectionFilter),
+        _profileSelectionEnabled)
+
+        pnlPicmodeler.Invalidate()
+
+    End Sub
+
+    Private Sub tbSelect_Tools_Click(sender As Object, e As EventArgs) Handles tbSelect_Tools.Click
+
+    End Sub
+
+    Private Sub tbSelect_Click(sender As Object, e As EventArgs) Handles tbSelect.Click
+
+    End Sub
+    Private Sub UpdateSelectionIcons()
+
+        '--------------------------------------------------
+        ' Selection Enabled icon
+        '--------------------------------------------------
+        If _selectionEnabled Then
+            tbSelect_Enable.Image =
+            FabV25_WIN8.My.Resources.Blue_Select_Arrow
+        Else
+            tbSelect_Enable.Image =
+            FabV25_WIN8.My.Resources.Orange_Select_Arrow
+        End If
+
+
+        '--------------------------------------------------
+        ' Selection Mode icons
+        '--------------------------------------------------
+
+        ' Line
+        Dim lineActive As Boolean =
+    (CInt(_selectionFilter) And CInt(SelectionFilter.Line)) <> 0
+
+        If lineActive Then
+            tbSelect_Lines.Image = FabV25_WIN8.My.Resources.Blue_Select_By_Line
+        Else
+            tbSelect_Lines.Image = FabV25_WIN8.My.Resources.Orange_Select_By_Line
+        End If
+
+        ' Arc
+        Dim ArcActive As Boolean =
+    (CInt(_selectionFilter) And CInt(SelectionFilter.Arc)) <> 0
+
+        If ArcActive Then
+            tbSelect_Arcs.Image = FabV25_WIN8.My.Resources.Blue_Select_By_Arc
+        Else
+            tbSelect_Arcs.Image = FabV25_WIN8.My.Resources.Orange_Select_By_Arc
+        End If
+
+        'Circle
+        Dim CircleActive As Boolean =
+     (CInt(_selectionFilter) And CInt(SelectionFilter.Circle)) <> 0
+
+        If CircleActive Then
+            tbSelect_Circle.Image = FabV25_WIN8.My.Resources.Circle_Cyan1
+        Else
+            tbSelect_Circle.Image = FabV25_WIN8.My.Resources.Circle_orange1
+        End If
+
+        'Point
+
+        Dim HoleActive As Boolean =
+     (CInt(_selectionFilter) And CInt(SelectionFilter.Hole)) <> 0
+
+        If HoleActive Then
+            tbSelect_Holes.Image = FabV25_WIN8.My.Resources.Blue_Select_By_Hole
+        Else
+            tbSelect_Holes.Image = FabV25_WIN8.My.Resources.Orange_Select_BY_Hole
+        End If
+
+        Dim PointActive As Boolean =
+     (CInt(_selectionFilter) And CInt(SelectionFilter.Point)) <> 0
+
+        If PointActive Then
+            tbSelect_Points.Image = FabV25_WIN8.My.Resources.Blue_Select_By_Point
+        Else
+            tbSelect_Points.Image = FabV25_WIN8.My.Resources.Orange_Select_By_Point
+        End If
+
+        Dim ProfileActive As Boolean = _profileSelectionEnabled
+
+        If ProfileActive Then
+            tbSelect_Profiles.Image =
+            FabV25_WIN8.My.Resources.Blue_Select_By_Profile
+        Else
+            tbSelect_Profiles.Image =
+            FabV25_WIN8.My.Resources.Orange_Select_By_Profile
+        End If
+
+
+    End Sub
+
+    Private Sub tbSelect_Circle_Click(sender As Object, e As EventArgs) Handles tbSelect_Circle.Click
+
+        _profileSelectionEnabled = False
+
+        _selectionFilter = CType(
+              CInt(_selectionFilter) Xor CInt(SelectionFilter.Circle), SelectionFilter)
+
+        UpdateSelectionIcons()
+
+        pnlPicmodeler.Invalidate()
+
+    End Sub
+
+    Private Sub pnlPicmodeler_Resize(
+    sender As Object,
+    e As EventArgs) Handles pnlPicmodeler.Resize
+
+        ' Keep panel dimensions synchronized.
+        panelWidth = pnlPicmodeler.ClientSize.Width
+        panelHeight = pnlPicmodeler.ClientSize.Height
+
+        ' Preserve the current zoom and pan.
+        pnlPicmodeler.Invalidate()
+
+    End Sub
+
+    Private Sub BarUseWhiteBG_CheckedChanged(sender As Object, e As ItemClickEventArgs) Handles BarUseWhiteBG.CheckedChanged
+
+    End Sub
+
+
+    Private Sub tbSelect_Profiles_CheckStateChanged(sender As Object, e As EventArgs) Handles tbSelect_Profiles.CheckStateChanged
+        MessageBox.Show("Which click am i <" & tbSelect_Profiles.CheckState & ">")
+    End Sub
+
+    Private Sub BarButtonItem19_ItemClick(sender As Object, e As ItemClickEventArgs) Handles BarButtonItem19.ItemClick
+        ToolShapeTest.ShowDialog(Me)
+    End Sub
+    Private Sub bbiMaterialColor_ItemClick(sender As Object, e As ItemClickEventArgs) _
+    Handles bbiMaterialColor.ItemClick
+
+        If bbiMaterialColor.EditValue Is Nothing Then Exit Sub
+
+        _materialDisplayColor = CType(bbiMaterialColor.EditValue, Color)
+        Invalidate()
+
+    End Sub
+    Private Sub bbiMaterialColor_EditValueChanged(sender As Object, e As EventArgs) Handles bbiMaterialColor.EditValueChanged
+
+        If bbiMaterialColor.EditValue Is Nothing Then Exit Sub
+
+        _materialDisplayColor = CType(bbiMaterialColor.EditValue, Color)
+
+        Call RegPutString(
+        "Preferences\ViewOptions",
+        "MaterialColor",
+        _materialDisplayColor.ToArgb()
+    )
+
+        Invalidate()
+
+    End Sub
+
+    Private Function GetHoverLineArrow(ByRef arrowPoint As PointF,
+                                  ByRef arrowDirection As PointF) As Boolean
+
+        Dim line As GeoLine =
+    TryCast(_selectionManager.NativeHovered, GeoLine)
+
+        If line Is Nothing Then Return False
+
+        Dim dx As Double = line.EndPoint.X - line.StartPoint.X
+        Dim dy As Double = line.EndPoint.Y - line.StartPoint.Y
+
+        Dim lengthSquared As Double = dx * dx + dy * dy
+
+        If lengthSquared <= 0.000000000001 Then Return False
+
+        ' Project the mouse onto the line segment.
+        Dim mx As Double = _hoverMouseWorld.X - line.StartPoint.X
+        Dim my As Double = _hoverMouseWorld.Y - line.StartPoint.Y
+
+        Dim t As Double = (mx * dx + my * dy) / lengthSquared
+
+        ' Keep the arrow on the line segment.
+        t = Math.Max(0.0, Math.Min(1.0, t))
+
+        arrowPoint = New PointF(
+            CSng(line.StartPoint.X + t * dx),
+            CSng(line.StartPoint.Y + t * dy)
+        )
+
+        ' Normalize the direction vector.
+        Dim length As Double = Math.Sqrt(lengthSquared)
+
+        arrowDirection = New PointF(
+            CSng(dx / length),
+            CSng(dy / length)
+        )
+
+        Return True
+
+    End Function
+
+    Private Sub DrawHoverLineArrow(g As Graphics)
+
+        Dim arrowPoint As PointF
+        Dim arrowDirection As PointF
+
+        If Not GetHoverLineArrow(arrowPoint, arrowDirection) Then Return
+
+        ' Convert arrow location to screen coordinates.
+        Dim screenPt As PointF = WorldToScreen(
+            arrowPoint.X,
+            arrowPoint.Y,
+            myTransform,
+            pnlPicmodeler.ClientSize.Height)
+
+        ' Convert world direction to screen direction.
+        ' Screen Y is inverted.
+        Dim dx As Single = arrowDirection.X
+        Dim dy As Single = -arrowDirection.Y
+
+        Dim arrowLength As Single = 14.0F
+        Dim headLength As Single = 5.0F
+        Dim headWidth As Single = 4.0F
+
+        Dim tip As New PointF(
+            screenPt.X + dx * arrowLength / 2,
+            screenPt.Y + dy * arrowLength / 2)
+
+        Dim tail As New PointF(
+            screenPt.X - dx * arrowLength / 2,
+            screenPt.Y - dy * arrowLength / 2)
+
+        Dim basePt As New PointF(
+            tip.X - dx * headLength,
+            tip.Y - dy * headLength)
+
+        Dim perpX As Single = -dy
+        Dim perpY As Single = dx
+
+        Dim wing1 As New PointF(
+            basePt.X + perpX * headWidth,
+            basePt.Y + perpY * headWidth)
+
+        Dim wing2 As New PointF(
+            basePt.X - perpX * headWidth,
+            basePt.Y - perpY * headWidth)
+
+        Using arrowPen As New Pen(System.Drawing.Color.Yellow, 2.0F)
+
+            g.DrawLine(arrowPen, tail, tip)
+            g.DrawLine(arrowPen, tip, wing1)
+            g.DrawLine(arrowPen, tip, wing2)
+
+        End Using
+
+    End Sub
+
+    Private Sub bbiMaterialList_ItemClick(sender As Object, e As ItemClickEventArgs) Handles bbiMaterialList.ItemClick
+
+    End Sub
+
+
+
+    Private Function IsEntityInSelectedProfile(
+    entity As GeoEntity) As Boolean
+
+        If entity Is Nothing OrElse
+       CurrentProductionJob Is Nothing Then
+            Return False
+        End If
+
+        For Each sheet In CurrentProductionJob.JobSheets
+
+            For Each part In sheet.Parts
+
+                For Each profile As GeoProfile In part.GeoProfiles
+
+                    If Not profile.Selected Then
+                        Continue For
+                    End If
+
+                    For Each member As GeoEntity In profile.Entities
+
+                        If Object.ReferenceEquals(member, entity) Then
+                            Return True
+                        End If
+
+                    Next
+
+                Next
+
+            Next
+
+        Next
+
+        Return False
+
+    End Function
+
+
+
+    Private Function IsEntityInHoveredProfile(
+    entity As GeoEntity) As Boolean
+
+        If entity Is Nothing OrElse
+       CurrentProductionJob Is Nothing Then
+            Return False
+        End If
+
+        If CurrentProductionJob.JobSheets Is Nothing Then
+            Return False
+        End If
+
+        For Each sheet In CurrentProductionJob.JobSheets
+
+            If sheet Is Nothing OrElse sheet.Parts Is Nothing Then
+                Continue For
+            End If
+
+            For Each part In sheet.Parts
+
+                If part Is Nothing OrElse part.GeoProfiles Is Nothing Then
+                    Continue For
+                End If
+
+                For Each profile As GeoProfile In part.GeoProfiles
+
+                    If profile Is Nothing OrElse Not profile.IsHovered Then
+                        Continue For
+                    End If
+
+                    If profile.Entities Is Nothing Then
+                        Continue For
+                    End If
+
+                    For Each member As GeoEntity In profile.Entities
+
+                        If Object.ReferenceEquals(member, entity) Then
+                            Return True
+                        End If
+
+                    Next
+
+                Next
+
+            Next
+
+        Next
+
+        Return False
+
+    End Function
+
+
+
+
+    Private Sub tbViewSetTools_Click(
+    sender As Object,
+    e As EventArgs) Handles tbViewSetTools.Click
+
+
+        RemoveHandler frmSelectTool.ToolAssignmentRequested,
+                      AddressOf HandleToolAssignmentRequested
+
+        AddHandler frmSelectTool.ToolAssignmentRequested,
+                   AddressOf HandleToolAssignmentRequested
+
+        ' --- Connect Set Current Tool event ---
+        RemoveHandler frmSelectTool.CurrentToolRequested,
+              AddressOf HandleCurrentToolRequested
+
+        AddHandler frmSelectTool.CurrentToolRequested,
+           AddressOf HandleCurrentToolRequested
+
+
+
+
+        If frmSelectTool.Visible Then
+            frmSelectTool.Activate()
+            Return
+        End If
+
+        frmSelectTool.Show(Me)
+
+
+    End Sub
+
+    Private Sub HandleCurrentToolRequested(
+    toolSetupMemberID As Integer,
+    cutSide As String,
+    overlap As Double,
+    dOff As Integer,
+    distance As Double)
+
+        Dim member As ToolSetupMember =
+        AppData.ToolSetupMembers.FirstOrDefault(
+            Function(m) m.ID = toolSetupMemberID AndAlso
+                m.ToolSetupID = CurrentJob.ToolSetupID)
+
+        If member Is Nothing Then Return
+
+        Dim selectedTool As Tool =
+        AppData.ToolCrib.FirstOrDefault(
+            Function(t) t.ID = member.ToolID)
+
+        If selectedTool Is Nothing Then Return
+        If Not ValidateRequiredToolCtg(selectedTool, "Set Active Tool") Then Return
+
+        _activeAssociation = selectedTool
+        _activeToolSetupMemberID = member.ID
+        _activeToolIndexAngle = member.IndexAngle
+
+        Debug.WriteLine("Index Angle: " & _activeToolIndexAngle)
+
+        ' Set the active process parameters.
+        _activeCutSide = cutSide
+        _activeOverlap = overlap
+        _activeDOff = dOff
+        _activeDistance = distance
+
+        statusActiveLayer.Caption =
+        "Active: Tool - " & selectedTool.Description
+
+        Debug.WriteLine("Active Tool: " & selectedTool.Description)
+        Debug.WriteLine("ToolSetupMemberID: " & _activeToolSetupMemberID)
+        Debug.WriteLine("Cut Side: " & _activeCutSide)
+        Debug.WriteLine("OverLap: " & _activeOverlap)
+        Debug.WriteLine("DOff: " & _activeDOff)
+        Debug.WriteLine("Distance: " & _activeDistance)
+
+    End Sub
+
+
+    Private Sub TestSelectedCircles()
+
+        Dim circles As List(Of GeoCircle) =
+        _selectionManager.Selected.
+        OfType(Of GeoCircle)().
+        ToList()
+
+        'Debug.WriteLine(
+        '"Selected GeoCircles: " & circles.Count)
+
+        'For Each circle As GeoCircle In circles
+
+        '    MessageBox.Show(
+        '        "Circle ID = " & circle.ID &
+        '        vbCrLf &
+        '        "X = " & circle.Center.X &
+        '        vbCrLf &
+        '        "Y = " & circle.Center.Y &
+        '        vbCrLf &
+        '        "Radius = " & circle.Radius,
+        '        "Selected Circle Test")
+
+        'Next
+    End Sub
+
+
+    'Private Sub HandleToolAssignmentRequested(
+    'toolSetupMemberID As Integer)
+
+    '    Dim circles As List(Of GeoCircle) =
+    '    _selectionManager.Selected.
+    '    OfType(Of GeoCircle)().
+    '    ToList()
+
+    '    MessageBox.Show(
+    '    "ToolSetupMemberID: " & toolSetupMemberID &
+    '    vbCrLf &
+    '    "Selected circles: " & circles.Count,
+    '    "Assignment Event Test")
+
+    'End Sub
+
+
+    Private Sub HandleToolAssignmentRequested(
+    toolSetupMemberID As Integer)
+
+        Dim circles As List(Of GeoCircle) =
+        _selectionManager.Selected.
+        OfType(Of GeoCircle)().
+        ToList()
+
+        ' Validate before changing any selected circle or existing hole.
+        If circles.Count > 0 Then
+            Dim member As ToolSetupMember = Nothing
+            If CurrentJob IsNot Nothing AndAlso AppData.ToolSetupMembers IsNot Nothing Then
+                member = AppData.ToolSetupMembers.FirstOrDefault(
+                    Function(m) m.ID = toolSetupMemberID AndAlso m.ToolSetupID = CurrentJob.ToolSetupID)
+            End If
+
+            Dim selectedTool As Tool = Nothing
+            If member IsNot Nothing AndAlso AppData.ToolCrib IsNot Nothing Then
+                selectedTool = AppData.ToolCrib.FirstOrDefault(
+                    Function(t) t.ID = member.ToolID)
+            End If
+
+            If selectedTool Is Nothing Then
+                MessageBox.Show(
+                    Me,
+                    "Please select a valid tool from the current tool setup.",
+                    "Assign Tool",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning)
+                Return
+            End If
+
+            If Not ValidateRequiredToolCtg(selectedTool, "Assign Tool") Then Return
+        End If
+
+        Dim createdCount As Integer = 0
+
+        For Each circle As GeoCircle In circles
+
+            Dim owningPart As Part =
+            FindPartForGeometry(circle)
+
+            If owningPart Is Nothing Then Continue For
+            If circle.Center Is Nothing Then Continue For
+
+            Dim owningSheet As JobSheet =
+    FindJobSheetForPart(owningPart)
+
+            If owningSheet Is Nothing Then Continue For
+
+            Dim existingHole As HoleFeature =
+    owningPart.Features.
+    OfType(Of HoleFeature)().
+    FirstOrDefault(
+        Function(h) h.SourceGeometryID = circle.ID)
+
+            If existingHole IsNot Nothing Then
+
+                existingHole.ToolSetupMemberID = toolSetupMemberID
+
+                Continue For
+
+            End If
+
+            Dim hole As New HoleFeature With {
+            .FeatureType = MachiningFeatureType.Hole,
+            .Description = "Punch Hole",
+            .X = circle.Center.X,
+            .Y = circle.Center.Y,
+            .Angle = 0,
+            .SourceGeometryID = circle.ID,
+            .ID = owningSheet.ManufacturingModel.GetNextFeatureID(),
+            .ToolSetupMemberID = toolSetupMemberID
+        }
+
+            owningPart.Features.Add(hole)
+            _selectionManager.RegisterMachiningFeature(hole)
+
+            owningSheet.ManufacturingModel.ManufacturingGeometry.Add(hole)
+
+            Dim sourceAssignment As MM3WorkZoneAssignment = Nothing
+
+            For Each assignment As MM3WorkZoneAssignment In
+    owningSheet.ManufacturingModel.WorkZoneAssignments
+
+                If Object.ReferenceEquals(assignment.Entity, circle) Then
+                    sourceAssignment = assignment
+                    Exit For
+                End If
+
+            Next
+
+            owningSheet.ManufacturingModel.WorkZoneAssignments.Add(
+    New MM3WorkZoneAssignment With {
+        .WorkZoneIndex = If(sourceAssignment Is Nothing,
+                            CType(Nothing, Integer?),
+                            sourceAssignment.WorkZoneIndex),
+        .Entity = hole
+    })
+
+            Dim holeAssignment As MM3WorkZoneAssignment =
+    owningSheet.ManufacturingModel.WorkZoneAssignments.
+    FirstOrDefault(Function(a) Object.ReferenceEquals(a.Entity, hole))
+
+
+            MessageBox.Show(
+    "SourceGeometryID: " & hole.SourceGeometryID &
+    vbCrLf &
+    "ToolSetupMemberID: " & hole.ToolSetupMemberID &
+    vbCrLf &
+    "X: " & hole.X &
+    vbCrLf &
+    "Y: " & hole.Y &
+    vbCrLf &
+    "Part Feature Count: " & owningPart.Features.Count,
+    "HoleFeature Verification")
+
+            createdCount += 1
+
+
+        Next
+
+        pnlPicmodeler.Invalidate()
+
+
+    End Sub
+
+    Private Function FindPartForGeometry(
+    geometry As GeoEntity) As Part
+
+        If geometry Is Nothing OrElse
+       CurrentProductionJob Is Nothing Then
+
+            Return Nothing
+        End If
+
+        For Each sheet As JobSheet In CurrentProductionJob.JobSheets
+
+            For Each part As Part In sheet.Parts
+
+                If part.Geometry.Any(
+                Function(ent) Object.ReferenceEquals(ent, geometry)) Then
+
+                    Return part
+
+                End If
+
+            Next
+
+        Next
+
+        Return Nothing
+
+    End Function
+
+    Private Function FindJobSheetForPart(
+    targetPart As Part) As JobSheet
+
+        If targetPart Is Nothing OrElse
+       CurrentProductionJob Is Nothing Then
+
+            Return Nothing
+
+        End If
+
+        For Each sheet As JobSheet In CurrentProductionJob.JobSheets
+
+            For Each part As Part In sheet.Parts
+
+                If Object.ReferenceEquals(part, targetPart) Then
+                    Return sheet
+                End If
+
+            Next
+
+        Next
+
+        Return Nothing
+
+    End Function
+
+
+
+
+    Private Sub PrintCrossData_ItemClick(sender As Object, e As ItemClickEventArgs) Handles PrintCrossData.ItemClick
+        ''TestSelectedCircles()
+        'MachiningFeatureMapperTests.TestHoleFeatureRoundTrip()
+        'MachiningFeatureMapperTests.TestHoleFeatureWithAssignedTool()
+        'MachiningFeatureMapperTests.TestLineOfHolesRoundTrip()
+        'MachiningFeatureMapperTests.TestLineOfHolesWithAssignedTool()
+        'MachiningFeatureMapperTests.TestGridOfHolesRoundTrip()
+        'MachiningFeatureMapperTests.TestGridOfHolesWithAssignedTool()
+        'MachiningFeatureMapperTests.TestBoltHoleCircleRoundTrip()
+        'MachiningFeatureMapperTests.TestBoltHoleCircleWithAssignedTool()
+        'MachiningFeatureMapperTests.TestBarrierHoleRoundTrip()
+        'MachiningFeatureMapperTests.TestBarrierHoleWithAssignedTool()
+        'MachiningFeatureMapperTests.TestCommandFeatureRoundTrip()
+        'MachiningFeatureMapperTests.TestCommandFeatureWithNullText()
+        'MachiningFeatureMapperTests.TestContourFeatureRoundTrip()
+        'MachiningFeatureMapperTests.TestContourFeatureWithEmptyPath()
+        'MachiningFeatureMapperTests.TestContourFeatureWithNullPath()
+        'MachiningFeatureMapperTests.TestLineOfHolesAtAngleNormalRoundTrip()
+        'MachiningFeatureMapperTests.TestLineOfHolesAtAngleNormalWithAssignedTool()
+        'MachiningFeatureMapperTests.TestLineOfHolesAtAngleParallelRoundTrip()
+        'MachiningFeatureMapperTests.TestLineOfHolesAtAngleParallelWithAssignedTool()
+        'MachiningFeatureMapperTests.TestRapidPointFeatureRoundTrip()
+        'MachiningFeatureMapperTests.TestRapidPointFeatureWithAssignedTool()
+
+    End Sub
+
+    Private Sub DrawHoleFeature(
+    hole As HoleFeature,
+    g As Graphics,
+    vt As ViewTransform,
+    panelHeight As Integer)
+
+        If hole Is Nothing Then Exit Sub
+
+        ' Resolve the installed tool and its physical shape.
+        Dim tool As Tool = Nothing
+        Dim shape As ToolShape = Nothing
+
+        If Not ToolShapeResolver.TryResolve(
+    hole.ToolSetupMemberID,
+    tool,
+    shape) Then
+
+            Exit Sub
+
+        End If
+
+        Dim drawColor As Color = tool.Color
+        Dim drawStyle As Drawing2D.DashStyle =
+    Drawing2D.DashStyle.Dash
+
+        If _workZoneAssignFlash.Contains(hole) Then
+
+            drawColor = Color.White
+
+        ElseIf hole.IsSelected Then
+
+            drawColor = Color.Red
+
+        ElseIf hole.IsHovered Then
+
+            drawColor = Color.Red
+            drawStyle = Drawing2D.DashStyle.Dash
+
+        End If
+
+        ' Draw the actual round punch outline.
+        ' Dashed line distinguishes Manufacturing Geometry
+        ' from the solid Part Geometry.
+        Using pen As New Pen(drawColor, 2.0F)
+
+            pen.DashStyle = drawStyle
+
+            DrawToolCuttingProfile(
+        g,
+        shape,
+        hole,
+        vt,
+        panelHeight,
+        pen)
+
+        End Using
+
+
+    End Sub
+
+
+    Private Sub DrawContourFeature(
+    contour As ContourFeature,
+    g As Graphics,
+    vt As ViewTransform,
+    panelHeight As Integer)
+
+        If contour Is Nothing OrElse contour.Path Is Nothing Then
+            Exit Sub
+        End If
+
+        Dim tool As Tool = Nothing
+        Dim shape As ToolShape = Nothing
+
+        If Not ToolShapeResolver.TryResolve(
+        contour.ToolSetupMemberID,
+        tool,
+        shape) Then
+
+            Exit Sub
+        End If
+
+        Dim toolMember = AppData.ToolSetupMembers.
+    FirstOrDefault(
+        Function(m) m.ID = contour.ToolSetupMemberID)
+
+        If toolMember Is Nothing Then Exit Sub '
+
+
+        Dim drawColor As Color = tool.Color
+        Dim drawWidth As Single = 2.0F
+
+        If _workZoneAssignFlash.Contains(contour) Then
+
+            drawColor = Color.White
+
+        ElseIf contour.IsSelected Then
+
+            drawColor = Color.Red
+
+        ElseIf contour.IsHovered Then
+
+            drawColor = Color.Red
+
+        End If
+
+        Using pen As New Pen(drawColor, drawWidth)
+
+            pen.DashStyle = Drawing2D.DashStyle.Dash
+
+            For Each segment As IPathSegment In contour.Path.Segments
+
+                If segment.SegmentType <> PathSegmentType.Line Then
+                    Continue For
+                End If
+
+                Dim p1 As PointF = WorldToScreen(
+                segment.StartPoint.X,
+                segment.StartPoint.Y,
+                vt,
+                panelHeight)
+
+                Dim p2 As PointF = WorldToScreen(
+                segment.EndPoint.X,
+                segment.EndPoint.Y,
+                vt,
+                panelHeight)
+
+                g.DrawLine(pen, p1, p2)
+
+                ' Draw the physical punch outline at the
+                ' starting position of the tool-center path.
+                ' Draw the physical punch outline as a solid line.
+                Using toolPen As New Pen(drawColor, drawWidth)
+
+                    toolPen.DashStyle = Drawing2D.DashStyle.Solid
+
+                    Dim indexAngle As Double =
+                        If(contour.ToolIndexAngle.HasValue,
+                           contour.ToolIndexAngle.Value,
+                           toolMember.IndexAngle)
+
+                    Dim hitPositions As New List(Of PointF)
+
+                    If BarShowNibbleHits.Checked Then
+
+                        Dim dx As Double =
+                            CDbl(segment.EndPoint.X) - segment.StartPoint.X
+
+                        Dim dy As Double =
+                            CDbl(segment.EndPoint.Y) - segment.StartPoint.Y
+
+                        Dim lineAngle As Double =
+                            Math.Atan2(dy, dx) * 180.0 / Math.PI
+
+                        Dim bounds As RectangleF =
+                            Geometry2D.ComputeTransformedBoundingBox(
+                                shape.CuttingProfile.Segments,
+                                0.0,
+                                0.0,
+                                indexAngle - lineAngle)
+
+                        Dim cuttingLength As Double = bounds.Width
+
+                        If cuttingLength > 0.0 AndAlso
+                           contour.OverLap >= 0.0 AndAlso
+                           contour.OverLap < cuttingLength Then
+
+                            hitPositions =
+                                Geometry2D.GetLinearNibbleHitPositions(
+                                    segment.StartPoint,
+                                    segment.EndPoint,
+                                    cuttingLength,
+                                    contour.OverLap)
+
+                        Else
+
+                            hitPositions.Add(segment.StartPoint)
+
+                        End If
+
+                    Else
+
+                        hitPositions.Add(segment.StartPoint)
+
+                    End If
+
+                    For Each hit As PointF In hitPositions
+
+                        DrawToolCuttingProfile(
+                            g,
+                            shape,
+                            CDbl(hit.X),
+                            CDbl(hit.Y),
+                            indexAngle,
+                            vt,
+                            panelHeight,
+                            toolPen)
+                    Next
+
+                End Using
+
+            Next
+
+        End Using
+
+
+    End Sub
+
+    Private Sub DrawToolCuttingProfile(
+    g As Graphics,
+    shape As ToolShape,
+    hole As HoleFeature,
+    vt As ViewTransform,
+    panelHeight As Integer,
+    pen As Pen)
+
+        ToolProfileRenderer.DrawToolCuttingProfile(
+        g,
+        shape,
+        hole,
+        vt,
+        panelHeight,
+        pen)
+
+    End Sub
+    Private Sub DrawToolCuttingProfile(
+    g As Graphics,
+    shape As ToolShape,
+    centerX As Double,
+    centerY As Double,
+    angle As Double,
+    vt As ViewTransform,
+    panelHeight As Integer,
+    pen As Pen)
+
+        ToolProfileRenderer.DrawToolCuttingProfile(
+        g,
+        shape,
+        centerX,
+        centerY,
+        angle,
+        vt,
+        panelHeight,
+        pen)
+
+    End Sub
+    Private Sub DrawLineOfHolesFeature(
+    row As LineOfHolesFeature,
+    g As Graphics,
+    vt As ViewTransform,
+    panelHeight As Integer,
+    sheetXExtent As Double,
+    sheetYExtent As Double)
+
+        If row Is Nothing Then Exit Sub
+
+        '    Debug.WriteLine(
+        '"LINE OF HOLES: ID=" & row.ID.ToString() &
+        '", IsSelected=" & row.IsSelected.ToString() &
+        '", InSelectionManager=" &
+        '_selectionManager.Selected.Contains(row).ToString())
+
+        '    Debug.WriteLine(
+        '    "Drawing LineOfHolesFeature ID = " & row.ID.ToString())
+
+        For Each holeCenter As PointF In
+    HolePatternGeometry.GetLineOfHolesPoints(
+        row,
+        sheetXExtent,
+        sheetYExtent)
+
+            Dim displayHole As New HoleFeature With {
+            .X = holeCenter.X,
+            .Y = holeCenter.Y,
+            .ToolSetupMemberID = row.ToolSetupMemberID,
+            .IsSelected = row.IsSelected,
+            .IsHovered = row.IsHovered
+        }
+
+            DrawHoleFeature(displayHole, g, vt, panelHeight)
+
+            If _workZoneAssignFlash.Contains(row) Then
+                _workZoneAssignFlash.Add(displayHole)
+            End If
+
+        Next
+
+    End Sub
+
+    Private Function GetLineOfHolesPoints(
+    row As LineOfHolesFeature,
+    sheetXExtent As Double,
+    sheetYExtent As Double) As List(Of PointF)
+
+        Dim points As New List(Of PointF)
+
+        If row Is Nothing OrElse row.Count <= 0 Then
+            Return points
+        End If
+
+        Dim repeatCount As Integer =
+        Math.Max(1, row.Parameters.RepeatCount)
+
+        Dim baseStartX As Double = row.StartX
+
+        If row.Parameters.Centered Then
+
+            Dim patternSpanX As Double =
+            (row.Count - 1) * row.Spacing
+
+            If row.Parameters.RepeatDirection =
+           HoleRepeatDirection.X Then
+
+                patternSpanX +=
+                (repeatCount - 1) * row.Parameters.Gap
+            End If
+
+            baseStartX =
+            (sheetXExtent - patternSpanX) / 2.0
+
+        End If
+
+        For repeatIndex As Integer = 0 To repeatCount - 1
+
+            Dim rowStartX As Double = baseStartX
+            Dim rowStartY As Double = row.StartY
+
+            Select Case row.Parameters.RepeatDirection
+
+                Case HoleRepeatDirection.X
+                    rowStartX += repeatIndex * row.Parameters.Gap
+
+                Case HoleRepeatDirection.Y
+                    rowStartY += repeatIndex * row.Parameters.Gap
+
+            End Select
+
+            For holeIndex As Integer = 0 To row.Count - 1
+
+                Dim holeX As Double =
+                rowStartX + (holeIndex * row.Spacing)
+
+                Dim holeY As Double = rowStartY
+
+                points.Add(New PointF(
+                CSng(holeX),
+                CSng(holeY)))
+
+                If row.Parameters.XMirror Then
+
+                    Dim mirroredX As Double =
+                    sheetXExtent - holeX
+
+                    If Math.Abs(mirroredX - holeX) > 0.000001 Then
+                        points.Add(New PointF(
+                        CSng(mirroredX),
+                        CSng(holeY)))
+                    End If
+
+                End If
+
+                If row.Parameters.YMirror Then
+
+                    Dim mirroredY As Double =
+                    sheetYExtent - holeY
+
+                    If Math.Abs(mirroredY - holeY) > 0.000001 Then
+                        points.Add(New PointF(
+                        CSng(holeX),
+                        CSng(mirroredY)))
+                    End If
+
+                End If
+
+                If row.Parameters.XMirror AndAlso
+               row.Parameters.YMirror Then
+
+                    Dim mirroredX As Double =
+                    sheetXExtent - holeX
+
+                    Dim mirroredY As Double =
+                    sheetYExtent - holeY
+
+                    If Math.Abs(mirroredX - holeX) > 0.000001 AndAlso
+                   Math.Abs(mirroredY - holeY) > 0.000001 Then
+
+                        points.Add(New PointF(
+                        CSng(mirroredX),
+                        CSng(mirroredY)))
+                    End If
+
+                End If
+
+            Next
+
+        Next
+
+        Return points
+
+    End Function
+
+    Private Sub tbSelect_AddAllByFilter_Click(
+    sender As Object,
+    e As EventArgs) Handles tbSelect_AddAllByFilter.Click
+
+        '-----------------------------------------
+        ' Debug selection state
+        '-----------------------------------------
+        'Debug.WriteLine("ENTERED tbSelect_AddAllByFilter_Click")
+
+        'Debug.WriteLine(
+        '$"ProfileSelectionEnabled={_profileSelectionEnabled}, " &
+        '$"SelectionFilter={_selectionFilter}")
+
+        '-----------------------------------------
+        ' Select all native geometry by filter
+        '-----------------------------------------
+        _selectionManager.SelectAllByFilter(
+        Nothing,
+        CType(_selectionFilter, SelectionFilter),
+        _profileSelectionEnabled)
+
+        '-----------------------------------------
+        ' Refresh drawing
+        '-----------------------------------------
+        pnlPicmodeler.Invalidate()
+
+    End Sub
+    Private Sub UpdateEntityProperties()
+
+        If _entityPropertiesForm Is Nothing OrElse
+       _entityPropertiesForm.IsDisposed Then
+            Return
+        End If
+
+        Dim selected = _selectionManager.SelectedObjects
+
+        If selected.Count = 1 Then
+
+            Dim selectedObject = selected.First()
+
+            If TypeOf selectedObject Is HoleFeature Then
+
+                _entityPropertiesForm.ShowSelectedObject(
+        New RoundPunchProperties(
+            DirectCast(selectedObject, HoleFeature)))
+
+            ElseIf TypeOf selectedObject Is LineOfHolesFeature Then
+
+                _entityPropertiesForm.ShowSelectedObject(
+        New RowInXProperties(
+            DirectCast(selectedObject, LineOfHolesFeature)))
+
+            Else
+
+                _entityPropertiesForm.ShowSelectedObject(selectedObject)
+
+            End If
+
+        Else
+
+            _entityPropertiesForm.ShowSelectedObject(Nothing)
+
+        End If
+
+    End Sub
+
+    Private Sub ShowEntityPropertiesForm()
+
+        If _entityPropertiesForm Is Nothing OrElse
+           _entityPropertiesForm.IsDisposed Then
+
+            _entityPropertiesForm = New frmEntityProperties()
+
+        End If
+
+        _entityPropertiesForm.Show(Me)
+        _entityPropertiesForm.BringToFront()
+
+        UpdateEntityProperties()
+
+    End Sub
+
+    Private Sub BarButtonItem17_ItemClick(sender As Object, e As ItemClickEventArgs) Handles BarButtonItem17.ItemClick
+        frmMove.ShowDialog(Me)
+
+
+    End Sub
+
+    Private Sub tbViewSetLayers_Click(sender As Object, e As EventArgs) Handles tbViewSetLayers.Click
+
+        If CurrentProductionJob Is Nothing Then Return
+
+        frmLayers.ProductionJob = CurrentProductionJob
+
+        RemoveHandler frmLayers.ActiveLayerChanged,
+        AddressOf OnActiveLayerChanged
+
+        AddHandler frmLayers.ActiveLayerChanged,
+        AddressOf OnActiveLayerChanged
+
+        RemoveHandler frmLayers.LayerVisibilityChanged,
+        AddressOf OnLayerVisibilityChanged
+
+        AddHandler frmLayers.LayerVisibilityChanged,
+        AddressOf OnLayerVisibilityChanged
+
+        frmLayers.Show(Me)
+
+    End Sub
+
+    Private Sub OnLayerVisibilityChanged()
+
+        pnlPicmodeler.Invalidate()
+
+    End Sub
+
+    Public Sub OnActiveLayerChanged(selectedLayer As Layer)
+
+        If selectedLayer Is Nothing Then Return
+
+        _activeAssociation = selectedLayer
+
+        statusActiveLayer.Caption = "Active: Layer - " & selectedLayer.Name
+
+        Debug.WriteLine(
+        "Active CAD Layer: " & selectedLayer.Name)
+
+    End Sub
+
+
+    Private Sub BarButtonItem20_ItemClick(sender As Object, e As ItemClickEventArgs) Handles BarButtonItem20.ItemClick
+        Dim points As List(Of CTGPoint) =
+    CTGReader.ReadFile("C:\ctg\C-tool.ctg")
+
+        MessageBox.Show(
+    "CTG records loaded: " & points.Count.ToString(),
+    "CTG Reader Test")
+        Dim geometry As List(Of GeoEntity) =
+    CTGReader.ConvertToGeometry(points)
+
+        _ctgTestGeometry = geometry
+
+        Dim lineCount As Integer =
+            geometry.OfType(Of GeoLine)().Count()
+
+        Dim arcCount As Integer =
+            geometry.OfType(Of GeoArc)().Count()
+
+        MessageBox.Show(
+            "CTG Records: " & points.Count & vbCrLf &
+            "Lines: " & lineCount & vbCrLf &
+            "Arcs: " & arcCount,
+            "CTG Geometry Test")
+    End Sub
+    Private Sub tbSelect_All_Click(sender As Object, e As EventArgs) Handles tbSelect_All.Click
+
+        _selectionManager.SelectAll()
+
+        pnlPicmodeler.Invalidate()
+
+    End Sub
+
+    Public Sub InitializeEntityList()
+
+        tlEntityList.BeginUnboundLoad()
+
+        Try
+            tlEntityList.Nodes.Clear()
+
+            '-----------------------------------------
+            ' Pattern root
+            '-----------------------------------------
+            Dim patternNode =
+            tlEntityList.AppendNode(
+                New Object() {"Model"},
+                CType(Nothing, DevExpress.XtraTreeList.Nodes.TreeListNode))
+
+            Dim partGeoNode =
+            tlEntityList.AppendNode(
+                New Object() {"PartGeo"},
+                patternNode)
+
+            Dim manufacturingGeoNode =
+            tlEntityList.AppendNode(
+                New Object() {"ManufacturingGeo"},
+                patternNode)
+
+            patternNode.Expanded = True
+            partGeoNode.Expanded = True
+            manufacturingGeoNode.Expanded = True
+
+        Finally
+            tlEntityList.EndUnboundLoad()
+        End Try
+
+    End Sub
+
+    Public Sub RefreshEntityList()
+
+        ' No production job loaded
+        If CurrentProductionJob Is Nothing Then Exit Sub
+
+        ' No job sheets available
+        If CurrentProductionJob.JobSheets Is Nothing OrElse
+       CurrentProductionJob.JobSheets.Count = 0 Then Exit Sub
+
+        Debug.WriteLine("Entity List root count: " & tlEntityList.Nodes.Count)
+
+        If tlEntityList.Nodes.Count > 0 Then
+            Debug.WriteLine("First root child count: " &
+                    tlEntityList.Nodes(0).Nodes.Count)
+        End If
+
+
+        ' We will populate the TreeList here.
+        ' Make sure the root nodes exist
+        If tlEntityList.Nodes.Count = 0 Then Exit Sub
+
+
+        '---------------------------------------------
+        ' Remove previously displayed Workzone nodes
+        ' while preserving the Pattern root.
+        '---------------------------------------------
+        For i As Integer = tlEntityList.Nodes.Count - 1 To 1 Step -1
+            tlEntityList.Nodes.RemoveAt(i)
+        Next
+
+
+        Dim patternNode As DevExpress.XtraTreeList.Nodes.TreeListNode =
+    tlEntityList.Nodes(0)
+
+        If patternNode.Nodes.Count < 2 Then Exit Sub
+
+        Dim partGeoNode As DevExpress.XtraTreeList.Nodes.TreeListNode =
+    patternNode.Nodes(0)
+
+        Dim manufacturingGeoNode As DevExpress.XtraTreeList.Nodes.TreeListNode =
+    patternNode.Nodes(1)
+        ' Clear existing entries while preserving the root nodes.
+        partGeoNode.Nodes.Clear()
+        manufacturingGeoNode.Nodes.Clear()
+
+        For Each sheet As JobSheet In CurrentProductionJob.JobSheets
+
+            If sheet Is Nothing Then Continue For
+
+            Dim mm As MM3 = sheet.ManufacturingModel
+
+            If mm Is Nothing Then Continue For
+
+
+
+            '---------------------------------------------
+            ' Populate PartGeo profiles
+            '---------------------------------------------
+            For Each part As Part In sheet.Parts
+
+                If part Is Nothing Then Continue For
+
+                Debug.WriteLine(
+    "ENTITY LIST: Part ID=" & part.ID &
+    " | Geometry=" &
+    If(part.Geometry Is Nothing, -1, part.Geometry.Count) &
+    " | Profiles=" &
+    If(part.GeoProfiles Is Nothing, -1, part.GeoProfiles.Count))
+
+                ' Track entities already displayed inside profiles.
+                Dim profiledEntities As New HashSet(Of GeoEntity)()
+
+                If part.GeoProfiles IsNot Nothing Then
+
+                    For Each profile As GeoProfile In part.GeoProfiles
+                        If profile Is Nothing OrElse profile.Entities Is Nothing Then
+                            Continue For
+                        End If
+
+                        For Each entity As GeoEntity In profile.Entities
+                            If entity IsNot Nothing Then
+                                profiledEntities.Add(entity)
+                            End If
+                        Next
+                    Next
+
+                End If
+
+                For Each profile As GeoProfile In part.GeoProfiles
+
+                    If profile Is Nothing Then Continue For
+
+                    Dim profileNode =
+            tlEntityList.AppendNode(
+                New Object() {"Profile " & profile.ID.ToString()},
+                partGeoNode)
+
+                    ' Reference the actual profile object
+                    profileNode.Tag = profile
+
+
+                    '---------------------------------------------
+                    ' Add profile geometry in traversal order
+                    '---------------------------------------------
+                    If profile.Segments IsNot Nothing Then
+
+                        For Each segment As GeoProfileSegment In profile.Segments
+
+                            If segment Is Nothing OrElse
+                               segment.Entity Is Nothing Then Continue For
+
+                            Dim entity As GeoEntity = segment.Entity
+
+                            Dim entityNode =
+                                tlEntityList.AppendNode(
+                                    New Object() {GetGeometryDisplayName(entity)},
+                                    profileNode)
+
+                            ' Retain the original geometry reference
+                            entityNode.Tag = entity
+
+                            '                        Debug.WriteLine(
+                            '"ADDED UNPROFILED ENTITY: " &
+                            'entity.GetType().Name &
+                            '" | PartGeo child count=" &
+                            'partGeoNode.Nodes.Count)
+                        Next
+
+                    End If
+
+
+
+                Next
+
+
+
+                '---------------------------------------------
+                ' Display unprofiled Part Geometry
+                '---------------------------------------------
+                If part.Geometry IsNot Nothing Then
+
+                    For Each entity As GeoEntity In part.Geometry
+
+                        If entity Is Nothing Then Continue For
+
+                        If profiledEntities.Contains(entity) Then
+                            Continue For
+                        End If
+
+                        Dim entityNode =
+                            tlEntityList.AppendNode(
+                                New Object() {GetGeometryDisplayName(entity)},
+                                partGeoNode)
+
+                        entityNode.Tag = entity
+
+                        'Debug.WriteLine(
+                        '    "ADDED UNPROFILED ENTITY: " &
+                        '    entity.GetType().Name)
+
+                    Next
+
+                End If
+
+            Next
+
+
+            '---------------------------------------------
+            ' Populate ManufacturingGeo features
+            '---------------------------------------------
+            If mm.ManufacturingGeometry IsNot Nothing Then
+
+                For Each feature As MachiningFeature In mm.ManufacturingGeometry
+
+                    If feature Is Nothing Then Continue For
+
+                    Dim displayName As String = feature.FeatureType.ToString()
+
+                    Dim contour As ContourFeature = TryCast(feature, ContourFeature)
+
+                    If contour IsNot Nothing AndAlso contour.Path IsNot Nothing Then
+
+                        Dim pathSegments = contour.Path.Segments.ToList()
+
+                        If pathSegments.Count = 1 AndAlso TypeOf pathSegments(0) Is ToolShapes.LineSegment2D Then
+
+                            displayName = "Line"
+
+                        End If
+
+                    End If
+
+                    Select Case feature.FeatureType
+
+                        Case MachiningFeatureType.LineOfHoles
+                            displayName = "Row In X"
+
+                    End Select
+
+                    Dim featureNode = tlEntityList.AppendNode(New Object() {displayName & " " & feature.ID.ToString()}, manufacturingGeoNode)
+
+
+                    '---------------------------------------------
+                    ' Add ManufacturingGeo profile segments
+                    '---------------------------------------------
+                    'Dim contour As ContourFeature = TryCast(feature, ContourFeature)
+
+                    If contour IsNot Nothing AndAlso contour.Path IsNot Nothing Then
+
+                        For Each segment As IPathSegment In contour.Path.Segments
+
+                            If segment Is Nothing Then Continue For
+
+                            Dim segmentNode =
+            tlEntityList.AppendNode(
+                New Object() {segment.SegmentType.ToString()},
+                featureNode)
+
+                            ' Retain the actual manufacturing path segment.
+                            segmentNode.Tag = segment
+
+                        Next
+
+                    End If
+
+
+
+                    ' Reference the actual machining feature
+                    featureNode.Tag = feature
+
+                Next
+
+            End If
+
+        Next
+
+
+        '---------------------------------------------
+        ' Populate Workzone root nodes
+        '---------------------------------------------
+        '---------------------------------------------
+        ' Populate WorkZone hierarchy
+        '---------------------------------------------
+        If CurrentJob IsNot Nothing AndAlso
+   CurrentJob.WorkZones IsNot Nothing Then
+
+            For Each zone As WorkZone In CurrentJob.WorkZones
+
+                Dim assignments As New List(Of MM3WorkZoneAssignment)
+
+                ' Collect assignments for this WorkZone.
+                For Each sheet As JobSheet In CurrentProductionJob.JobSheets
+
+                    If sheet Is Nothing OrElse
+               sheet.ManufacturingModel Is Nothing Then Continue For
+
+                    Dim mm As MM3 = sheet.ManufacturingModel
+
+                    If mm.WorkZoneAssignments Is Nothing Then Continue For
+
+                    For Each assignment As MM3WorkZoneAssignment In mm.WorkZoneAssignments
+
+                        If assignment Is Nothing Then Continue For
+
+                        If assignment.WorkZoneIndex.HasValue AndAlso
+                   assignment.WorkZoneIndex.Value = zone.Index AndAlso
+                   assignment.Entity IsNot Nothing Then
+
+                            assignments.Add(assignment)
+
+                        End If
+
+                    Next
+                Next
+
+                Dim zoneText As String =
+            "WorkZone " & (zone.Index + 1).ToString()
+
+                If assignments.Count = 0 Then
+                    zoneText &= " (Empty)"
+                End If
+
+                Dim zoneNode =
+            tlEntityList.AppendNode(
+                New Object() {zoneText},
+                CType(Nothing, DevExpress.XtraTreeList.Nodes.TreeListNode))
+
+                zoneNode.Tag = zone
+
+                ' Empty WorkZones have no children.
+                If assignments.Count = 0 Then Continue For
+
+                Dim zonePartGeoNode =
+            tlEntityList.AppendNode(
+                New Object() {"PartGeo"}, zoneNode)
+
+                Dim zoneManufacturingGeoNode =
+            tlEntityList.AppendNode(
+                New Object() {"ManufacturingGeo"}, zoneNode)
+
+                For Each assignment As MM3WorkZoneAssignment In assignments
+
+                    Dim profile As GeoProfile =
+                TryCast(assignment.Entity, GeoProfile)
+
+                    If profile IsNot Nothing Then
+
+                        Dim profileNode =
+                    tlEntityList.AppendNode(
+                        New Object() {"Profile " & profile.ID.ToString()},
+                        zonePartGeoNode)
+
+                        profileNode.Tag = profile
+
+                        If profile.Segments IsNot Nothing Then
+
+                            For Each segment As GeoProfileSegment In profile.Segments
+
+                                If segment Is Nothing OrElse
+                           segment.Entity Is Nothing Then Continue For
+
+                                Dim entityNode =
+                            tlEntityList.AppendNode(
+                                New Object() {GetGeometryDisplayName(segment.Entity)},
+                                profileNode)
+
+                                entityNode.Tag = segment.Entity
+
+                            Next
+
+                        End If
+
+                        Continue For
+
+                    End If
+
+                    Dim entity As GeoEntity =
+                TryCast(assignment.Entity, GeoEntity)
+
+                    If entity IsNot Nothing Then
+
+                        Dim entityNode =
+                    tlEntityList.AppendNode(
+                        New Object() {GetGeometryDisplayName(entity)},
+                        zonePartGeoNode)
+
+                        entityNode.Tag = entity
+
+                        Continue For
+
+                    End If
+
+                    Dim feature As MachiningFeature =
+                TryCast(assignment.Entity, MachiningFeature)
+
+                    If feature IsNot Nothing Then
+
+                        Dim displayName As String = feature.FeatureType.ToString()
+                        Dim contour As ContourFeature = TryCast(feature, ContourFeature)
+
+                        If contour IsNot Nothing AndAlso contour.Path IsNot Nothing Then
+
+                            Dim pathSegments = contour.Path.Segments.ToList()
+
+                            If pathSegments.Count = 1 AndAlso TypeOf pathSegments(0) Is ToolShapes.LineSegment2D Then
+
+                                displayName = "Line"
+
+                            End If
+
+                        End If
+
+                        Select Case feature.FeatureType
+                            Case MachiningFeatureType.LineOfHoles
+                                displayName = "Row In X"
+                        End Select
+
+                        Dim featureNode =
+                    tlEntityList.AppendNode(
+                        New Object() {
+                            displayName & " " & feature.ID.ToString()
+                        },
+                        zoneManufacturingGeoNode)
+
+                        featureNode.Tag = feature
+
+                    End If
+
+                Next
+
+
+                ' Do not show unused categories.
+                If zonePartGeoNode.Nodes.Count = 0 AndAlso
+                    zonePartGeoNode.ParentNode IsNot Nothing Then
+
+                    zonePartGeoNode.ParentNode.Nodes.Remove(zonePartGeoNode)
+
+                End If
+            Next
+
+        End If
+
+
+    End Sub
+
+
+    Private Sub tlEntityList_Load(sender As Object, e As EventArgs) Handles tlEntityList.Load
+
+        InitializeEntityList()
+
+        RefreshEntityList()
+
+    End Sub
+
+
+    Private Sub tlEntityList_AfterCheckNode(
+    sender As Object,
+    e As NodeEventArgs) Handles tlEntityList.AfterCheckNode
+
+        If _updatingEntityListSelection Then Return
+
+        If e.Node Is Nothing Then Return
+
+        Dim selectedObject As isSelectable =
+        TryCast(e.Node.Tag, isSelectable)
+
+        If selectedObject Is Nothing Then Return
+
+        ' Special case:
+        ' Unchecking an entity belonging to a selected profile.
+        If Not e.Node.Checked Then
+
+            Dim entity As GeoEntity =
+            TryCast(selectedObject, GeoEntity)
+
+            If entity IsNot Nothing AndAlso e.Node.ParentNode IsNot Nothing Then
+
+                Dim profile As GeoProfile =
+                TryCast(e.Node.ParentNode.Tag, GeoProfile)
+
+                If profile IsNot Nothing AndAlso profile.IsSelected Then
+
+                    _selectionManager.DeselectEntityFromProfile(
+                    profile,
+                    entity)
+
+                    pnlPicmodeler.Invalidate()
+                    Return
+
+                End If
+
+            End If
+
+        End If
+
+        ' Normal selection and deselection.
+        _selectionManager.SetObjectSelected(
+        selectedObject,
+        e.Node.Checked)
+
+        pnlPicmodeler.Invalidate()
+
+    End Sub
+
+    Private Sub SyncEntityListSelection()
+
+        If tlEntityList.Nodes.Count = 0 Then Return
+
+        _updatingEntityListSelection = True
+
+        Try
+            tlEntityList.BeginUpdate()
+
+            Try
+                For Each rootNode As DevExpress.XtraTreeList.Nodes.TreeListNode In
+                    tlEntityList.Nodes
+
+                    SyncEntityListNode(rootNode)
+
+                Next
+
+            Finally
+                tlEntityList.EndUpdate()
+            End Try
+
+        Finally
+            _updatingEntityListSelection = False
+        End Try
+
+    End Sub
+
+    Private Sub SyncEntityListNode(
+    node As DevExpress.XtraTreeList.Nodes.TreeListNode)
+
+        Dim selectableObject As isSelectable =
+        TryCast(node.Tag, isSelectable)
+
+        If selectableObject IsNot Nothing Then
+
+            Dim effectiveSelected As Boolean =
+            selectableObject.IsSelected
+
+            ' A selected profile makes all its
+            ' constituent geometry effectively selected.
+            If TypeOf selectableObject Is GeoEntity Then
+
+                Dim parentNode As DevExpress.XtraTreeList.Nodes.TreeListNode =
+                node.ParentNode
+
+                If parentNode IsNot Nothing Then
+
+                    Dim parentProfile As GeoProfile =
+                    TryCast(parentNode.Tag, GeoProfile)
+
+                    If parentProfile IsNot Nothing AndAlso
+                   parentProfile.IsSelected Then
+
+                        effectiveSelected = True
+
+                    End If
+
+                End If
+
+            End If
+
+            node.Checked = effectiveSelected
+
+        End If
+
+        ' Process child nodes.
+        For Each childNode As DevExpress.XtraTreeList.Nodes.TreeListNode In
+        node.Nodes
+
+            SyncEntityListNode(childNode)
+
+        Next
+
+    End Sub
+
+    Private Function GetEffectiveSelectionCount(
+    selectedItems As IEnumerable(Of isSelectable)) As Integer
+
+        Dim counted As New HashSet(Of isSelectable)
+
+        For Each item As isSelectable In selectedItems
+
+            If item Is Nothing Then Continue For
+
+            counted.Add(item)
+
+            Dim profile As GeoProfile = TryCast(item, GeoProfile)
+
+            If profile IsNot Nothing AndAlso
+               profile.Entities IsNot Nothing Then
+
+                For Each entity As GeoEntity In profile.Entities
+
+                    If entity IsNot Nothing Then
+                        counted.Add(entity)
+                    End If
+
+                Next
+
+            End If
+
+        Next
+
+        Return counted.Count
+
+    End Function
+
+    Private Sub tlEntityList_MouseMove(
+        sender As Object,
+        e As MouseEventArgs) Handles tlEntityList.MouseMove
+
+        Dim hitInfo = tlEntityList.CalcHitInfo(e.Location)
+
+        Dim hoveredObject As isSelectable = Nothing
+
+        If hitInfo IsNot Nothing AndAlso
+           hitInfo.Node IsNot Nothing Then
+
+            hoveredObject =
+                TryCast(hitInfo.Node.Tag, isSelectable)
+
+        End If
+
+        _selectionManager.SetHoveredObject(hoveredObject)
+
+    End Sub
+
+
+    Private Sub tlEntityList_MouseLeave(
+    sender As Object,
+    e As EventArgs) Handles tlEntityList.MouseLeave
+
+        _selectionManager.SetHoveredObject(Nothing)
+
+    End Sub
+
+    Private Sub toolTipControllerEntityList_GetActiveObjectInfo(
+        sender As Object,
+        e As ToolTipControllerGetActiveObjectInfoEventArgs
+    ) Handles toolTipControllerEntityList.GetActiveObjectInfo
+
+        If e.SelectedControl IsNot tlEntityList Then Return
+
+        Dim mousePoint As Point =
+            tlEntityList.PointToClient(Control.MousePosition)
+
+        Dim hitInfo = tlEntityList.CalcHitInfo(mousePoint)
+
+        If hitInfo Is Nothing OrElse hitInfo.Node Is Nothing Then Return
+
+
+        Dim profile As GeoProfile =
+    TryCast(hitInfo.Node.Tag, GeoProfile)
+
+        If profile IsNot Nothing Then
+
+            Dim profileTooltipText As String =
+    "Profile ID: " & profile.ID.ToString() & vbCrLf &
+        "Entities: " & profile.Entities.Count.ToString() & vbCrLf &
+        "Segments: " & profile.Segments.Count.ToString() & vbCrLf &
+        "Status: " & If(profile.IsClosed, "Closed", "Open")
+
+            e.Info = New DevExpress.Utils.ToolTipControlInfo(
+    hitInfo.Node,
+    profileTooltipText)
+
+            Return
+
+        End If
+
+
+
+        Dim hole As HoleFeature =
+    TryCast(hitInfo.Node.Tag, HoleFeature)
+
+        If hole IsNot Nothing Then
+
+
+            Dim toolMember As ToolSetupMember =
+    AppData.ToolSetupMembers.FirstOrDefault(
+        Function(m) m.ID = hole.ToolSetupMemberID)
+
+
+            Dim toolDescription As String = "Unassigned"
+
+            If toolMember IsNot Nothing Then
+
+                Dim tool = AppData.ToolCrib.FirstOrDefault(
+        Function(t) t.ID = toolMember.ToolID)
+
+                If tool IsNot Nothing Then
+                    toolDescription = tool.Description
+                End If
+
+            End If
+
+
+            Dim toolNumber As Integer = -1
+
+            If toolMember IsNot Nothing Then
+
+                Dim station = AppData.StationsTable.Rows.FirstOrDefault(
+        Function(s) s.Value(Of Integer)("ID") = toolMember.StationID)
+
+                If station IsNot Nothing Then
+                    toolNumber = station.Value(Of Integer)("NCCodeNumber")
+                End If
+
+            End If
+
+
+
+            Dim holeTooltipText As String =
+        "Hole ID: " & hole.ID.ToString() & vbCrLf &
+        "Feature: " & hole.FeatureType.ToString() & vbCrLf &
+        "X: " & hole.X.ToString("F4") & vbCrLf &
+        "Y: " & hole.Y.ToString("F4") & vbCrLf &
+        "Angle: " & hole.Angle.ToString("F4") & vbCrLf &
+        "Source Geometry ID: " & hole.SourceGeometryID.ToString() & vbCrLf &
+        "Tool Setup Member ID: " & hole.ToolSetupMemberID.ToString() & vbCrLf &
+        "Tool: " & toolDescription & vbCrLf &
+        "CNC Tool Number: " & If(toolNumber >= 0,
+                         toolNumber.ToString(),
+                         "Not Assigned")
+
+            e.Info = New DevExpress.Utils.ToolTipControlInfo(
+        hitInfo.Node,
+        holeTooltipText)
+
+            Return
+
+        End If
+
+
+
+
+        Dim entity As GeoEntity =
+    TryCast(hitInfo.Node.Tag, GeoEntity)
+
+        If entity Is Nothing Then Return
+
+
+
+        Dim tooltipText As String = "Entity ID: " & entity.ID.ToString()
+
+
+
+        If TypeOf entity Is GeoLine Then
+
+            Dim line As GeoLine = DirectCast(entity, GeoLine)
+
+            If line.StartPoint IsNot Nothing AndAlso
+               line.EndPoint IsNot Nothing Then
+
+                Dim dx As Double = line.EndPoint.X - line.StartPoint.X
+                Dim dy As Double = line.EndPoint.Y - line.StartPoint.Y
+
+                Dim length As Double = Math.Sqrt(dx * dx + dy * dy)
+                Dim angle As Double = Math.Atan2(dy, dx) * 180.0 / Math.PI
+
+                tooltipText =
+                    "Entity ID: " & line.ID.ToString() & vbCrLf &
+                    "Start: X=" & line.StartPoint.X.ToString("F4") &
+                    "  Y=" & line.StartPoint.Y.ToString("F4") & vbCrLf &
+                    "End:   X=" & line.EndPoint.X.ToString("F4") &
+                    "  Y=" & line.EndPoint.Y.ToString("F4") & vbCrLf &
+                    "Length: " & length.ToString("F4") & vbCrLf &
+                    "Angle: " & angle.ToString("F4") & "°"
+
+            End If
+
+        End If
+
+
+
+        If TypeOf entity Is GeoArc Then
+
+            Dim arc As GeoArc = DirectCast(entity, GeoArc)
+
+            If arc.StartPoint IsNot Nothing AndAlso
+       arc.EndPoint IsNot Nothing AndAlso
+       arc.Center IsNot Nothing Then
+
+                Dim direction As String =
+            If(arc.IsClockwise, "CW", "CCW")
+
+                tooltipText =
+            "Entity ID: " & arc.ID.ToString() & vbCrLf &
+            "Start: X=" & arc.StartPoint.X.ToString("F4") &
+            "  Y=" & arc.StartPoint.Y.ToString("F4") & vbCrLf &
+            "End:   X=" & arc.EndPoint.X.ToString("F4") &
+            "  Y=" & arc.EndPoint.Y.ToString("F4") & vbCrLf &
+            "Center: X=" & arc.Center.X.ToString("F4") &
+            "  Y=" & arc.Center.Y.ToString("F4") & vbCrLf &
+            "Radius: " & arc.Radius.ToString("F4") & vbCrLf &
+            "Start Angle: " & arc.StartAngle.ToString("F4") & vbCrLf &
+            "End Angle: " & arc.EndAngle.ToString("F4") & vbCrLf &
+            "Direction: " & direction
+
+            End If
+
+        End If
+
+
+        If TypeOf entity Is GeoCircle Then
+
+            Dim circle As GeoCircle = DirectCast(entity, GeoCircle)
+
+            If circle.Center IsNot Nothing Then
+
+                tooltipText =
+            "Entity ID: " & circle.ID.ToString() & vbCrLf &
+            "Center: X=" & circle.Center.X.ToString("F4") &
+            "  Y=" & circle.Center.Y.ToString("F4") & vbCrLf &
+            "Radius: " & circle.Radius.ToString("F4") & vbCrLf &
+            "Diameter: " & (circle.Radius * 2.0).ToString("F4")
+
+            End If
+
+        End If
+
+
+        If TypeOf entity.Association Is Layer Then
+
+            Dim cadLayer As Layer =
+        DirectCast(entity.Association, Layer)
+
+            tooltipText &= vbCrLf & "Layer: " & cadLayer.Name
+
+        End If
+
+
+        e.Info = New DevExpress.Utils.ToolTipControlInfo(
+            hitInfo.Node,
+            tooltipText)
+
+
+    End Sub
+
+    Private Sub tlEntityList_NodeCellStyle(
+        sender As Object,
+        e As GetCustomNodeCellStyleEventArgs
+    ) Handles tlEntityList.NodeCellStyle
+
+        If e.Node Is Nothing Then Return
+
+        '---------------------------------------------
+        ' Workzone node color
+        '---------------------------------------------
+        Dim zone As WorkZone =
+    TryCast(e.Node.Tag, WorkZone)
+
+        If zone IsNot Nothing Then
+
+            If WorkzoneColors IsNot Nothing AndAlso
+       WorkzoneColors.Length > 0 Then
+
+                Dim colorIndex As Integer =
+            zone.Index Mod WorkzoneColors.Length
+
+                e.Appearance.ForeColor = WorkzoneColors(colorIndex)
+
+            End If
+
+            Return
+
+        End If
+
+        Dim entity As GeoEntity =
+            TryCast(e.Node.Tag, GeoEntity)
+
+
+
+        Dim profile As GeoProfile =
+    TryCast(e.Node.Tag, GeoProfile)
+
+        If profile IsNot Nothing Then
+
+            If profile.Entities IsNot Nothing AndAlso
+       profile.Entities.Count > 0 Then
+
+                Dim firstEntity As GeoEntity =
+            profile.Entities(0)
+
+                If firstEntity IsNot Nothing Then
+                    e.Appearance.ForeColor = firstEntity.Color
+                End If
+
+            End If
+
+            Return
+
+        End If
+
+
+        '---------------------------------------------
+        ' ManufacturingGeo profile segment color
+        '---------------------------------------------
+        Dim pathSegment As IPathSegment =
+    TryCast(e.Node.Tag, IPathSegment)
+
+        If pathSegment IsNot Nothing Then
+
+            ' The parent profile owns the tool assignment.
+            If e.Node.ParentNode Is Nothing Then Return
+
+            Dim parentFeature As MachiningFeature =
+        TryCast(e.Node.ParentNode.Tag, MachiningFeature)
+
+            If parentFeature Is Nothing Then Return
+
+            Dim member = AppData.ToolSetupMembers.FirstOrDefault(
+        Function(m) m.ID = parentFeature.ToolSetupMemberID)
+
+            If member Is Nothing Then Return
+
+            Dim segmentTool = AppData.ToolCrib.FirstOrDefault(
+    Function(t) t.ID = member.ToolID)
+
+            If segmentTool Is Nothing Then Return
+
+            e.Appearance.ForeColor = segmentTool.Color
+
+            Return
+
+        End If
+
+
+
+        Dim feature As MachiningFeature =
+    TryCast(e.Node.Tag, MachiningFeature)
+
+        If feature Is Nothing Then Return
+        Dim toolMember = AppData.ToolSetupMembers.FirstOrDefault(
+    Function(m) m.ID = feature.ToolSetupMemberID)
+
+        If toolMember Is Nothing Then Return
+
+        Dim tool = AppData.ToolCrib.FirstOrDefault(
+    Function(t) t.ID = toolMember.ToolID)
+
+        If tool Is Nothing Then Return
+
+        e.Appearance.ForeColor = tool.Color
+    End Sub
+
+    Private Sub bbiForm1_ItemClick(sender As Object, e As ItemClickEventArgs) Handles bbiForm1.ItemClick
+        PartGeometryBuilder.TestGeoProfilePathConversion()
+        PartGeometryBuilder.TestContainmentPath()
+
+        ToolShapes.Geometry2D.TestArcProperties()
+        ToolShapes.Geometry2D.TestPointContainment()
+        ToolShapes.Geometry2D.TestProfileContainment()
+        ToolShapes.ConvexHullGeometry.TestArcParameterization()
+        ToolShapes.ConvexHullGeometry.TestDoublePrecisionIntersections()
+        ToolShapes.ToolShapePrecisionTests.TestStage3ToolShapes()
+        AutoPunchingEngine.TestStage4StandardMatching()
+
+    End Sub
+
+    Private Sub TestHoleArrangementDefinitions()
+
+        Try
+            Dim filePath As String =
+            IO.Path.Combine(dataFolder,
+                "HoleArrangementDefinitions.json")
+
+
+            Dim definitions As HoleArrangementDefinitions =
+    HoleArrangementDefinitionLoader.Load(filePath)
+
+            Dim definition As HoleArrangementDefinition =
+    definitions.Arrangements.FirstOrDefault(
+        Function(a) a.ID = 301)
+
+
+            MessageBox.Show(
+            "Arrangement: " & definition.Description &
+            vbCrLf &
+            "SNCS: " & definition.ID.ToString() &
+            vbCrLf &
+            "Parameters: " & definition.Parameters.Count.ToString(),
+            "Hole Definition Test")
+
+        Catch ex As Exception
+            MessageBox.Show(
+            ex.Message,
+            "Hole Definition Error")
+        End Try
+
+    End Sub
+
+
+    Private Sub InitializeHoleParameterValues(definition As HoleArrangementDefinition)
+
+        _holeParameterValues.Clear()
+
+        For Each parameter As HoleParameterDefinition In definition.Parameters
+
+            If parameter.Editor = "Category" Then
+                Continue For
+            End If
+
+            Dim value As New HoleParameterValue With {
+            .Name = parameter.Name,
+            .EnteredValue = If(parameter.Default Is Nothing,
+                               "",
+                               parameter.Default.ToString()),
+            .EvaluatedValue = parameter.Default,
+            .IsValid = True
+        }
+
+            _holeParameterValues(parameter.Name) = value
+
+        Next
+
+    End Sub
+    Private Sub PopulateHoleArrangementGrid(
+    definition As HoleArrangementDefinition)
+
+        _currentHoleArrangement = definition
+
+        InitializeHoleParameterValues(definition)
+
+        For Each item In _holeParameterValues
+            Debug.WriteLine(item.Key & " = " &
+                    item.Value.EnteredValue)
+        Next
+
+        vgCreateHoles.BeginUpdate()
+
+        Try
+            vgCreateHoles.Rows.Clear()
+
+            Dim category As New DevExpress.XtraVerticalGrid.Rows.CategoryRow()
+
+            category.Properties.Caption = definition.Description
+            category.Name = "catHoleArrangement"
+
+            vgCreateHoles.Rows.Add(category)
+
+
+
+            Dim section As DevExpress.XtraVerticalGrid.Rows.CategoryRow =
+    category
+
+            Dim sectionNumber As Integer = 0
+
+            For Each parameter As HoleParameterDefinition In definition.Parameters
+
+                If parameter.Editor = "Category" Then
+
+                    sectionNumber += 1
+
+                    section = New DevExpress.XtraVerticalGrid.Rows.CategoryRow()
+
+                    section.Name = "catHoleSection" & sectionNumber.ToString()
+                    section.Properties.Caption = parameter.Display
+
+                    vgCreateHoles.Rows.Add(section)
+
+                Else
+
+                    Dim editorRow As New DevExpress.XtraVerticalGrid.Rows.EditorRow()
+
+                    editorRow.Name = parameter.Name
+                    editorRow.Properties.Caption = parameter.Display
+
+                    If parameter.Editor = "Double" OrElse
+                         parameter.Editor = "Length" OrElse
+                        parameter.Editor = "Angle" Then
+
+                        editorRow.Properties.Value = If(parameter.Default Is Nothing, "", parameter.Default.ToString())
+
+                    Else
+
+                        editorRow.Properties.Value = parameter.Default
+
+                    End If
+
+
+                    If parameter.Editor = "ToolSelector" Then
+
+                        Dim toolEditor As New DevExpress.XtraEditors.Repository.RepositoryItemLookUpEdit()
+
+                        Dim installedTools As New List(Of ToolSelectionRow)()
+
+                        If CurrentJob IsNot Nothing Then
+                            installedTools =
+            InstalledToolService.GetInstalledTools(
+                CurrentJob.ToolSetupID)
+                        End If
+
+                        ' Forming is available only for a single-hole definition.
+                        If definition.ID >= 301 AndAlso definition.ID <> 301 Then
+                            installedTools = installedTools.Where(
+                                Function(item) Not IsFormingToolMember(Convert.ToInt32(item.ID))).ToList()
+                        End If
+
+                        toolEditor.DataSource = installedTools
+
+                        toolEditor.ValueMember = "ID"
+                        toolEditor.DisplayMember = "Description"
+
+                        toolEditor.Columns.Clear()
+
+                        toolEditor.Columns.Add(
+        New DevExpress.XtraEditors.Controls.LookUpColumnInfo(
+            "ToolNumber", "Tool #", 60))
+
+                        toolEditor.Columns.Add(
+        New DevExpress.XtraEditors.Controls.LookUpColumnInfo(
+            "Description", "Description", 200))
+
+                        toolEditor.NullText = ""
+
+                        editorRow.Properties.RowEdit = toolEditor
+
+                    End If
+
+                    section.ChildRows.Add(editorRow)
+
+
+                    If parameter.Editor = "RepeatDirection" Then
+
+                        Dim repeatEditor As New DevExpress.XtraEditors.Repository.RepositoryItemComboBox()
+
+                        repeatEditor.Items.Add("X")
+                        repeatEditor.Items.Add("Y")
+
+                        repeatEditor.TextEditStyle =
+        DevExpress.XtraEditors.Controls.TextEditStyles.DisableTextEditor
+
+                        editorRow.Properties.RowEdit = repeatEditor
+
+                    End If
+
+                    If parameter.Editor = "Direction" Then
+
+                        Dim directionEditor As New DevExpress.XtraEditors.Repository.RepositoryItemComboBox()
+
+                        directionEditor.Items.Add("CW")
+                        directionEditor.Items.Add("CCW")
+
+                        directionEditor.TextEditStyle =
+        DevExpress.XtraEditors.Controls.TextEditStyles.DisableTextEditor
+
+                        editorRow.Properties.RowEdit = directionEditor
+
+                    End If
+
+                    If parameter.Editor = "Solution" Then
+
+                        Dim solutionEditor As New DevExpress.XtraEditors.Repository.RepositoryItemComboBox()
+
+                        solutionEditor.Items.Add("Small")
+                        solutionEditor.Items.Add("Large")
+
+                        solutionEditor.TextEditStyle =
+        DevExpress.XtraEditors.Controls.TextEditStyles.DisableTextEditor
+
+                        editorRow.Properties.RowEdit = solutionEditor
+
+                    End If
+
+                    If parameter.Editor = "Double" OrElse
+                        parameter.Editor = "Length" OrElse
+                        parameter.Editor = "Angle" Then
+
+                        Dim textEditor As New DevExpress.XtraEditors.Repository.RepositoryItemTextEdit()
+
+
+                        editorRow.Properties.RowEdit = textEditor
+
+
+                    End If
+
+
+                    If parameter.Editor = "Integer" Then
+
+                        Dim integerEditor As New DevExpress.XtraEditors.Repository.RepositoryItemSpinEdit()
+
+                        integerEditor.IsFloatValue = False
+
+                        integerEditor.Mask.EditMask = "d0"
+
+                        editorRow.Properties.RowEdit = integerEditor
+
+                    End If
+
+                End If
+
+
+
+            Next
+
+        Finally
+            vgCreateHoles.EndUpdate()
+        End Try
+
+        UpdateFormingMirrorRows()
+
+    End Sub
+
+    Private Sub vgCreateHoles_CellValueChanged(sender As Object, e As DevExpress.XtraVerticalGrid.Events.CellValueChangedEventArgs) Handles vgCreateHoles.CellValueChanged
+
+        If _updatingHoleGrid Then Return
+
+        If e.Row Is Nothing Then Return
+
+        Dim parameterName As String = e.Row.Name
+
+        Dim runtimeValue As HoleParameterValue = Nothing
+
+        If Not _holeParameterValues.TryGetValue(
+        parameterName, runtimeValue) Then
+            Return
+        End If
+
+        runtimeValue.EnteredValue =
+    If(e.Value Is Nothing, "", e.Value.ToString())
+
+        Dim parameterDefinition As HoleParameterDefinition =
+        _currentHoleArrangement.Parameters.FirstOrDefault(
+            Function(p) p.Name = parameterName AndAlso
+                        p.Editor <> "Category")
+
+        If parameterDefinition Is Nothing Then Return
+
+        If parameterDefinition.Editor = "Double" OrElse
+           parameterDefinition.Editor = "Length" OrElse
+           parameterDefinition.Editor = "Angle" Then
+
+            Dim result As Double = 0
+
+            runtimeValue.IsValid =
+        HoleExpressionEvaluator.TryEvaluate(
+            runtimeValue.EnteredValue, result)
+
+
+            If runtimeValue.IsValid Then
+
+                runtimeValue.EvaluatedValue = result
+
+                _updatingHoleGrid = True
+
+                Try
+                    e.Row.Properties.Value =
+                        result.ToString(
+                            Globalization.CultureInfo.InvariantCulture)
+                Finally
+                    _updatingHoleGrid = False
+                End Try
+
+            Else
+
+                runtimeValue.EvaluatedValue = Nothing
+
+            End If
+
+
+        Else
+
+            runtimeValue.EvaluatedValue = e.Value
+            runtimeValue.IsValid = True
+
+
+            If parameterName = "tool" Then
+
+                Dim memberID As Integer =
+                    Convert.ToInt32(runtimeValue.EvaluatedValue)
+
+                Dim member As ToolSetupMember =
+                    AppData.ToolSetupMembers.FirstOrDefault(
+                        Function(m) m.ID = memberID)
+
+                If member IsNot Nothing Then
+
+                    Dim station As Station = Nothing
+
+                    If AppData.StationList IsNot Nothing Then
+
+                        station = AppData.StationList.FirstOrDefault(
+                            Function(s) s.ID = member.StationID)
+
+                    End If
+
+                    Dim canAutoIndex As Boolean =
+                        station IsNot Nothing AndAlso
+                        station.AutoIndex.GetValueOrDefault(False)
+
+
+
+                    Dim angleValue As HoleParameterValue = Nothing
+
+                    If _holeParameterValues.TryGetValue(
+    "toolang", angleValue) Then
+
+                        angleValue.EnteredValue =
+        member.IndexAngle.ToString(
+            Globalization.CultureInfo.InvariantCulture)
+
+                        angleValue.EvaluatedValue = member.IndexAngle
+                        angleValue.IsValid = True
+
+                        _updatingHoleGrid = True
+
+                        Try
+                            Dim angleRow As DevExpress.XtraVerticalGrid.Rows.BaseRow =
+    vgCreateHoles.Rows.Cast(Of DevExpress.XtraVerticalGrid.Rows.BaseRow)().
+    SelectMany(Function(r) r.ChildRows.Cast(Of DevExpress.XtraVerticalGrid.Rows.BaseRow)()).
+    FirstOrDefault(Function(r) r.Name = "toolang")
+
+                            If angleRow IsNot Nothing Then
+
+                                angleRow.Properties.Value = member.IndexAngle
+                                angleRow.Properties.ReadOnly = Not canAutoIndex
+
+                            End If
+
+                        Finally
+                            _updatingHoleGrid = False
+                        End Try
+
+                    End If
+
+
+                End If
+
+            End If
+
+        End If
+
+        If parameterName = "tool" OrElse parameterName = "soln(0)" OrElse
+            parameterName = "soln(1)" Then
+            UpdateFormingMirrorRows()
+        End If
+
+    End Sub
+
+
+    Private Sub TestHoleExpressionEvaluator()
+
+        Dim expressions As String() = {
+        "12+3",
+        "1.5+0.375",
+        "(10-2)/4",
+        "10/0",
+        "12+"
+    }
+
+        For Each expression As String In expressions
+
+            Dim result As Double = 0
+
+            Dim valid As Boolean =
+            HoleExpressionEvaluator.TryEvaluate(expression, result)
+
+            'Debug.WriteLine(
+            'expression &
+            '" | Valid = " & valid.ToString() &
+            '" | Result = " & result.ToString(
+            '    Globalization.CultureInfo.InvariantCulture))
+
+        Next
+
+    End Sub
+
+    Private Sub vgCreateHoles_ShownEditor(
+    sender As Object,
+    e As EventArgs
+) Handles vgCreateHoles.ShownEditor
+
+        Dim textEditor As DevExpress.XtraEditors.TextEdit =
+        TryCast(vgCreateHoles.ActiveEditor,
+                DevExpress.XtraEditors.TextEdit)
+
+        If textEditor Is Nothing Then Return
+
+        Dim row = vgCreateHoles.FocusedRow
+
+        If row IsNot Nothing Then
+
+            Dim parameterName As String = row.Name
+
+            If parameterName = "ps_x" OrElse
+           parameterName = "ps_y" Then
+
+                Dim runtimeValue As HoleParameterValue = Nothing
+
+                If _holeParameterValues.TryGetValue(
+                parameterName, runtimeValue) Then
+
+                    ' Restore the original expression for editing.
+                    textEditor.EditValue = runtimeValue.EnteredValue
+
+                End If
+
+            End If
+
+        End If
+
+        RemoveHandler textEditor.MouseUp,
+        AddressOf HoleCoordinateEditor_MouseUp
+
+        AddHandler textEditor.MouseUp,
+        AddressOf HoleCoordinateEditor_MouseUp
+
+        textEditor.SelectAll()
+
+    End Sub
+
+    Private Sub HoleCoordinateEditor_MouseUp(
+    sender As Object,
+    e As MouseEventArgs)
+
+        If e.Button <> MouseButtons.Left Then Return
+
+        Dim textEditor As DevExpress.XtraEditors.TextEdit =
+        TryCast(sender, DevExpress.XtraEditors.TextEdit)
+
+        If textEditor Is Nothing Then Return
+
+        textEditor.SelectAll()
+
+    End Sub
+
+    Private Sub vgCreateHoles_CustomDrawRowValueCell(
+        sender As Object,
+        e As DevExpress.XtraVerticalGrid.Events.CustomDrawRowValueCellEventArgs
+    ) Handles vgCreateHoles.CustomDrawRowValueCell
+
+        If e.Row Is Nothing Then Return
+
+        Dim parameterName As String = e.Row.Name
+
+        If parameterName <> "ps_x" AndAlso
+           parameterName <> "ps_y" Then
+            Return
+        End If
+
+        Dim runtimeValue As HoleParameterValue = Nothing
+
+        If Not _holeParameterValues.TryGetValue(
+            parameterName, runtimeValue) Then
+            Return
+        End If
+
+        If Not runtimeValue.IsValid Then
+
+            e.Appearance.BackColor = Color.MistyRose
+            e.Appearance.ForeColor = Color.DarkRed
+
+        End If
+
+    End Sub
+
+    Private Sub vgCreateHoles_KeyUp(
+        sender As Object,
+        e As KeyEventArgs
+    ) Handles vgCreateHoles.KeyUp
+
+        If e.KeyCode = Keys.Enter Then
+
+            e.Handled = True
+            SendKeys.Send("{TAB}")
+
+        End If
+
+    End Sub
+
+    ' Stage 4C.1: validate required CTGs only at explicit operator actions.
+    ' The factory owns CTG validation; paint and AutoTool remain non-interactive.
+    Private Function ValidateRequiredToolCtg(
+        selectedTool As Tool,
+        caption As String) As Boolean
+
+        If selectedTool Is Nothing Then Return False
+        If selectedTool.TypeID <> 25 AndAlso selectedTool.TypeID <> 29 Then Return True
+
+        Try
+            Dim shape As ToolShape = ToolShapeFactory.Create(selectedTool)
+            If shape Is Nothing OrElse shape.CuttingProfile Is Nothing Then
+                Throw New InvalidDataException("The CTG did not produce a valid tool profile.")
+            End If
+            Return True
+        Catch ex As Exception
+            Dim toolTypeName As String = If(selectedTool.TypeID = 25, "Forming", "Custom")
+            MessageBox.Show(
+                Me,
+                toolTypeName & " tool '" & selectedTool.Description & "' cannot be used." &
+                Environment.NewLine & Environment.NewLine & ex.Message &
+                Environment.NewLine & Environment.NewLine &
+                "Please correct the tool's CTG definition before using this tool.",
+                caption,
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
+            Return False
+        End Try
+
+    End Function
+
+    Private Function GetInstalledToolForHole(memberID As Integer) As Tool
+
+        Dim member As ToolSetupMember = Nothing
+        If CurrentJob IsNot Nothing AndAlso AppData.ToolSetupMembers IsNot Nothing Then
+            member = AppData.ToolSetupMembers.FirstOrDefault(
+                Function(m) m.ID = memberID AndAlso m.ToolSetupID = CurrentJob.ToolSetupID)
+        End If
+
+        Dim selectedTool As Tool = Nothing
+        If member IsNot Nothing AndAlso AppData.ToolCrib IsNot Nothing Then
+            selectedTool = AppData.ToolCrib.FirstOrDefault(
+                Function(t) t.ID = member.ToolID)
+        End If
+
+        Return selectedTool
+
+    End Function
+
+    Private Function IsFormingToolMember(memberID As Integer) As Boolean
+        Dim selectedTool As Tool = GetInstalledToolForHole(memberID)
+        Return selectedTool IsNot Nothing AndAlso selectedTool.TypeID = 25
+    End Function
+
+    Private Function IsHoleOptionChecked(parameterName As String) As Boolean
+        Dim value As HoleParameterValue = Nothing
+        Return _holeParameterValues.TryGetValue(parameterName, value) AndAlso
+            value IsNot Nothing AndAlso value.EvaluatedValue IsNot Nothing AndAlso
+            Convert.ToBoolean(value.EvaluatedValue)
+    End Function
+
+    Private Sub UpdateFormingMirrorRows()
+        If _currentHoleArrangement Is Nothing OrElse
+            _currentHoleArrangement.ID <> 301 Then Return
+
+        Dim value As HoleParameterValue = Nothing
+        Dim isForming As Boolean = False
+
+        If _holeParameterValues.TryGetValue("tool", value) AndAlso
+            value IsNot Nothing AndAlso value.EvaluatedValue IsNot Nothing Then
+
+            Dim memberID As Integer
+            If Integer.TryParse(value.EvaluatedValue.ToString(), memberID) Then
+                isForming = IsFormingToolMember(memberID)
+            End If
+        End If
+
+        For Each optionName As String In New String() {"soln(0)", "soln(1)"}
+            Dim row As DevExpress.XtraVerticalGrid.Rows.BaseRow = FindHoleGridRow(optionName)
+            If row Is Nothing Then Continue For
+
+            ' Do not silently change an existing checked option. Allow the
+            ' operator to uncheck it; once unchecked it cannot be re-enabled.
+            row.Properties.ReadOnly = isForming AndAlso Not IsHoleOptionChecked(optionName)
+        Next
+    End Sub
+
+    Private Function ValidateHoleToolCtg() As Boolean
+
+        Dim memberID As Integer =
+            Convert.ToInt32(_holeParameterValues("tool").EvaluatedValue)
+
+        Dim selectedTool As Tool = GetInstalledToolForHole(memberID)
+
+        If selectedTool Is Nothing Then
+            MessageBox.Show(
+                Me,
+                "Please select a valid tool from the current tool setup.",
+                "Create Hole",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
+            Return False
+        End If
+
+        If selectedTool.TypeID = 25 Then
+            If _currentHoleArrangement Is Nothing OrElse
+                _currentHoleArrangement.ID <> 301 Then
+
+                MessageBox.Show(
+                    Me,
+                    "Forming tools can only be used with the Single Hole definition.",
+                    "Create Hole",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning)
+                Return False
+            End If
+
+            If IsHoleOptionChecked("soln(0)") OrElse IsHoleOptionChecked("soln(1)") Then
+                MessageBox.Show(
+                    Me,
+                    "Forming tools cannot be mirrored. Please clear Mirror X and Mirror Y.",
+                    "Create Hole",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning)
+                Return False
+            End If
+        End If
+
+        Return ValidateRequiredToolCtg(selectedTool, "Create Hole")
+
+    End Function
+
+    Private Sub AcceptSingleHole()
+
+        Dim requiredParameters As String() = {"ps_x", "ps_y", "tool"}
+
+        For Each parameterName As String In requiredParameters
+
+            Dim parameterValue As HoleParameterValue = Nothing
+
+            If Not _holeParameterValues.TryGetValue(
+                parameterName, parameterValue) Then
+
+                MessageBox.Show(
+                    "Missing required parameter: " & parameterName,
+                    "Create Hole",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning)
+
+                Return
+            End If
+
+            If Not parameterValue.IsValid OrElse
+               parameterValue.EvaluatedValue Is Nothing Then
+
+                MessageBox.Show(
+                    "Please enter a valid value for " & parameterName,
+                    "Create Hole",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning)
+
+                Return
+            End If
+
+        Next
+
+
+        Dim targetSheet As JobSheet = GetCurrentJobSheet()
+
+        If targetSheet Is Nothing Then
+
+            MessageBox.Show(
+        "A production job with exactly one sheet is required.",
+        "Create Hole",
+        MessageBoxButtons.OK,
+        MessageBoxIcon.Warning)
+
+            Return
+
+        End If
+
+        '    Debug.WriteLine(
+        '"Create Hole - Target Sheet: " &
+        'targetSheet.MaterialSheetID.ToString())
+
+        '    Debug.WriteLine(
+        '"Existing Manufacturing Features: " &
+        'targetSheet.ManufacturingModel.ManufacturingGeometry.Count.ToString())
+
+
+
+        If Not ValidateHoleToolCtg() Then Return
+
+        Dim mm As MM3 = targetSheet.ManufacturingModel
+
+
+        Dim holeX As Double =
+    Convert.ToDouble(_holeParameterValues("ps_x").EvaluatedValue)
+
+        Dim holeY As Double =
+    Convert.ToDouble(_holeParameterValues("ps_y").EvaluatedValue)
+
+        Dim centered As Boolean =
+    Convert.ToBoolean(_holeParameterValues("soln(2)").EvaluatedValue)
+
+        If centered Then
+            holeX = targetSheet.Length / 2.0
+            holeY = targetSheet.Width / 2.0
+        End If
+
+
+
+        Dim hole As New HoleFeature With {
+    .ID = mm.GetNextFeatureID(),
+    .FeatureType = MachiningFeatureType.Hole,
+    .Description = "Single Hole",
+    .X = holeX,
+    .Y = holeY,
+    .Angle = Convert.ToDouble(
+        _holeParameterValues("toolang").EvaluatedValue),
+    .ToolSetupMemberID = Convert.ToInt32(
+        _holeParameterValues("tool").EvaluatedValue),
+    .SourceGeometryID = 0
+}
+
+        mm.ManufacturingGeometry.Add(hole)
+
+        '    Debug.WriteLine(
+        '"CREATED HOLE ANGLE = " & hole.Angle.ToString())
+
+        _selectionManager.RegisterMachiningFeature(hole)
+
+
+        Dim mirrorX As Boolean =
+    Convert.ToBoolean(
+        _holeParameterValues("soln(0)").EvaluatedValue)
+
+        If Not centered AndAlso mirrorX Then
+
+            Dim mirroredHole As New HoleFeature With {
+        .ID = mm.GetNextFeatureID(),
+        .FeatureType = MachiningFeatureType.Hole,
+        .Description = "Single Hole",
+        .X = targetSheet.Length - holeX,
+        .Y = holeY,
+        .Angle = hole.Angle,
+        .ToolSetupMemberID = hole.ToolSetupMemberID,
+        .SourceGeometryID = 0
+    }
+
+            mm.ManufacturingGeometry.Add(mirroredHole)
+
+            _selectionManager.RegisterMachiningFeature(mirroredHole)
+
+        End If
+
+
+        Dim mirrorY As Boolean =
+    Convert.ToBoolean(
+        _holeParameterValues("soln(1)").EvaluatedValue)
+
+        If Not centered AndAlso mirrorY Then
+
+            Dim mirroredHoleY As New HoleFeature With {
+        .ID = mm.GetNextFeatureID(),
+        .FeatureType = MachiningFeatureType.Hole,
+        .Description = "Single Hole",
+        .X = holeX,
+        .Y = targetSheet.Width - holeY,
+        .Angle = hole.Angle,
+        .ToolSetupMemberID = hole.ToolSetupMemberID,
+        .SourceGeometryID = 0
+    }
+
+            mm.ManufacturingGeometry.Add(mirroredHoleY)
+
+            _selectionManager.RegisterMachiningFeature(mirroredHoleY)
+
+        End If
+
+
+        If Not centered AndAlso mirrorX AndAlso mirrorY Then
+
+            Dim mirroredHoleXY As New HoleFeature With {
+        .ID = mm.GetNextFeatureID(),
+        .FeatureType = MachiningFeatureType.Hole,
+        .Description = "Single Hole",
+        .X = targetSheet.Length - holeX,
+        .Y = targetSheet.Width - holeY,
+        .Angle = hole.Angle,
+        .ToolSetupMemberID = hole.ToolSetupMemberID,
+        .SourceGeometryID = 0
+    }
+
+            mm.ManufacturingGeometry.Add(mirroredHoleXY)
+
+            _selectionManager.RegisterMachiningFeature(mirroredHoleXY)
+
+        End If
+
+
+        RefreshEntityList()
+
+        '    Debug.WriteLine(
+        '"Created HoleFeature ID = " & hole.ID.ToString())
+
+        '    Debug.WriteLine(
+        '"Manufacturing Feature Count = " &
+        'mm.ManufacturingGeometry.Count.ToString())
+
+        pnlPicmodeler.Invalidate()
+
+        'MessageBox.Show(
+        '    "Hole parameters validated.",
+        '    "Create Hole",
+        '    MessageBoxButtons.OK,
+        '    MessageBoxIcon.Information)
+
+    End Sub
+    Private Sub btnAcceptHole_Click(
+    sender As Object,
+    e As EventArgs
+) Handles btnAcceptHole.Click
+
+        If _currentHoleArrangement Is Nothing Then
+
+            MessageBox.Show(
+            "No creation definition is selected.",
+            "Create Geometry",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
+
+            Return
+
+        End If
+
+        'Validate the active CAD layer for nominal geometry creation.
+        If _activeCreateOperation = "Line" OrElse
+   _activeCreateOperation = "Arc" Then
+
+            Dim activeTool As Tool = TryCast(_activeAssociation, Tool)
+            If activeTool IsNot Nothing AndAlso activeTool.TypeID = 25 Then
+                MessageBox.Show(
+                    Me,
+                    "Forming tools are single-hit tools and cannot create line or arc toolpaths.",
+                    "Create Geometry",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning)
+                Return
+            End If
+
+            If activeTool IsNot Nothing AndAlso
+                (activeTool.TypeID = 7 OrElse activeTool.TypeID = 8 OrElse activeTool.TypeID = 12) Then
+
+                MessageBox.Show(
+                    Me,
+                    "Drill, Tap and Center Punch tools cannot create line or arc toolpaths. Use a hole definition instead.",
+                    "Create Geometry",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning)
+                Return
+            End If
+
+            Dim targetSheet As JobSheet = GetCurrentJobSheet()
+
+            If targetSheet Is Nothing OrElse
+       targetSheet.Parts Is Nothing OrElse
+       targetSheet.Parts.Count <> 1 Then
+
+                MessageBox.Show(
+            "A production job with exactly one sheet and one Part is required.",
+            "Create Geometry",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
+
+                Return
+
+            End If
+
+            Dim activeLayer As Layer = Nothing
+
+            If Not TypeOf _activeAssociation Is Tool AndAlso
+                Not TryGetActiveLayer(targetSheet.Parts(0), activeLayer) Then
+
+                MessageBox.Show(
+            "Please select a valid active CAD layer.",
+            "Create Geometry",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
+
+                Return
+
+            End If
+
+
+            'Validate tangent entity references required by this definition.
+            For Each parameter In _currentHoleArrangement.Parameters
+
+                If parameter.Editor <> "TangentEntitySelector" Then
+                    Continue For
+                End If
+
+                Dim parameterValue As HoleParameterValue = Nothing
+
+                If Not _holeParameterValues.TryGetValue(
+                    parameter.Name, parameterValue) Then
+
+                    MessageBox.Show(
+                        "Please select the required tangent entity.",
+                        "Create Geometry",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning)
+
+                    Return
+
+                End If
+
+                Dim selection As TangentSelection =
+                    TryCast(parameterValue.EvaluatedValue, TangentSelection)
+
+                If Not IsValidTangentSelection(
+                    selection, targetSheet.Parts(0)) Then
+
+                    MessageBox.Show(
+                        "The selected tangent entity is no longer valid." &
+                        Environment.NewLine &
+                        "Please select the tangent entity again.",
+                        "Create Geometry",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning)
+
+                    Return
+
+                End If
+
+            Next
+
+        End If
+
+
+
+        Select Case _activeCreateOperation
+
+            Case "Line"
+
+                Select Case _currentHoleArrangement.ID
+
+                    Case 101
+                        AcceptLine2Pt()
+
+                    Case 102
+                        AcceptLineLengthAngle()
+
+                    Case 103
+                        AcceptLineStartPtEndTan()
+
+                    Case 104
+                        AcceptLineStartTanEndPt()
+
+                    Case 105
+                        AcceptLineStartTanEndTan()
+
+                    Case Else
+                        MessageBox.Show(
+                        "Line definition " &
+                        _currentHoleArrangement.ID.ToString() &
+                        " is not yet implemented.",
+                        "Create Line",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information)
+
+                End Select
+
+            Case "Arc"
+
+                Select Case _currentHoleArrangement.ID
+
+                    Case 201
+                        AcceptCircleCenterRadius()
+
+                    Case 202
+                        AcceptArcThreePoints()
+
+                    Case 203
+                        AcceptArcStartEndRadius()
+
+                    Case 204
+                        AcceptArcStartCenterAngle()
+
+                    Case 205
+                        AcceptArcStartCenterEnd()
+
+                    Case 206
+                        AcceptArcStartPointEndTangent()
+
+                    Case 207
+                        AcceptArcStartTangentEndPoint()
+
+                    Case 208
+                        AcceptArcStartTangentEndTangent()
+
+                    Case Else
+                        MessageBox.Show(
+                        "Arc definition " &
+                        _currentHoleArrangement.ID.ToString() &
+                        " is not yet implemented.",
+                        "Create Arc",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information)
+
+                End Select
+
+            Case "Hole"
+
+                Select Case _currentHoleArrangement.ID
+
+                    Case 301
+                        AcceptSingleHole()
+
+                    Case 302
+                        AcceptRowInX()
+
+                    Case Else
+                        MessageBox.Show(
+                        "Hole arrangement SNCS " &
+                        _currentHoleArrangement.ID.ToString() &
+                        " is not yet implemented.",
+                        "Create Hole",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information)
+
+                End Select
+
+        End Select
+
+    End Sub
+
+
+
+    Private Sub AcceptLine2Pt()
+
+        Dim requiredParameters As String() =
+        {"ps_x", "ps_y", "pe_x", "pe_y"}
+
+        For Each parameterName As String In requiredParameters
+
+            Dim parameterValue As HoleParameterValue = Nothing
+
+            If Not _holeParameterValues.TryGetValue(
+            parameterName, parameterValue) Then
+
+                MessageBox.Show(
+                "Missing required parameter: " & parameterName,
+                "Create Line",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
+
+                Return
+            End If
+
+            If Not parameterValue.IsValid OrElse
+           parameterValue.EvaluatedValue Is Nothing Then
+
+                MessageBox.Show(
+                "Please enter a valid value for " & parameterName,
+                "Create Line",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
+
+                Return
+            End If
+
+        Next
+
+        Dim x1 As Double =
+        Convert.ToDouble(_holeParameterValues("ps_x").EvaluatedValue)
+
+        Dim y1 As Double =
+        Convert.ToDouble(_holeParameterValues("ps_y").EvaluatedValue)
+
+        Dim x2 As Double =
+        Convert.ToDouble(_holeParameterValues("pe_x").EvaluatedValue)
+
+        Dim y2 As Double =
+        Convert.ToDouble(_holeParameterValues("pe_y").EvaluatedValue)
+
+        'Reject zero-length lines.
+        If x1 = x2 AndAlso y1 = y2 Then
+
+            MessageBox.Show(
+            "Start Point and End Point cannot be identical.",
+            "Create Line",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
+
+            Dim endPointRow = FindHoleGridRow("catHoleSection2")
+
+            If endPointRow IsNot Nothing Then
+                vgCreateHoles.FocusedRow = endPointRow
+                vgCreateHoles.Focus()
+            End If
+
+            Return
+        End If
+
+        Dim targetSheet As JobSheet = GetCurrentJobSheet()
+
+        If targetSheet Is Nothing Then
+
+            MessageBox.Show(
+            "A production job with exactly one sheet is required.",
+            "Create Line",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
+
+            Return
+        End If
+
+        Dim mm As MM3 = targetSheet.ManufacturingModel
+
+        If mm Is Nothing Then
+            MessageBox.Show(
+            "The current sheet has no Manufacturing Model.",
+            "Create Line",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
+            Return
+        End If
+
+
+        If targetSheet.Parts Is Nothing OrElse
+   targetSheet.Parts.Count <> 1 Then
+
+            MessageBox.Show(
+        "The current sheet must contain exactly one Part.",
+        "Create Line",
+        MessageBoxButtons.OK,
+        MessageBoxIcon.Warning)
+
+            Return
+
+        End If
+
+        Dim targetPart As Part = targetSheet.Parts(0)
+
+        If TypeOf _activeAssociation Is Tool Then
+
+            Dim factory As New ManufacturingFeatureFactory()
+
+            Dim activeTool As Tool =
+    DirectCast(_activeAssociation, Tool)
+
+            Dim shape As ToolShapes.ToolShape =
+    ToolShapes.ToolShapeFactory.Create(activeTool)
+
+            Dim contour As ContourFeature
+
+            Try
+
+                contour = factory.CreateLinearContour(
+        x1,
+        y1,
+        x2,
+        y2,
+        shape,
+        _activeToolIndexAngle,
+        _activeCutSide,
+        _activeDistance)
+
+            Catch ex As ArgumentException
+
+                MessageBox.Show(
+        ex.Message,
+        "Create Line",
+        MessageBoxButtons.OK,
+        MessageBoxIcon.Warning)
+
+                Return
+
+            End Try
+
+            contour.ID = mm.GetNextFeatureID()
+            contour.ToolSetupMemberID = _activeToolSetupMemberID
+            contour.OverLap = _activeOverlap
+            contour.DOff = _activeDOff
+
+            mm.ManufacturingGeometry.Add(contour)
+
+        Else
+
+            'Create nominal PartGeo.
+            Dim creator As New CreateGeo()
+
+            Dim newLine As GeoLine =
+        creator.CreateLine(x1, y1, x2, y2)
+
+            If newLine Is Nothing Then
+
+                MessageBox.Show(
+            "The specified parameters do not produce a valid line.",
+            "Create Line",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
+
+                Return
+
+            End If
+
+            newLine.Association = _activeAssociation
+
+            targetPart.Geometry.Add(newLine)
+
+        End If
+
+        'Register the new geometry for selection and snapping.
+        BuildDrawables()
+
+        RefreshEntityList()
+        pnlPicmodeler.Invalidate()
+
+        'Preserve coordinates and return to Start Pt.
+        Dim startPointRow = FindHoleGridRow("catHoleSection1")
+
+        If startPointRow IsNot Nothing Then
+            vgCreateHoles.FocusedRow = startPointRow
+            vgCreateHoles.Focus()
+        End If
+
+    End Sub
+
+    Private Sub AcceptLineLengthAngle()
+
+        Dim requiredParameters As String() =
+        {"ps_x", "ps_y", "length", "angle"}
+
+        For Each parameterName As String In requiredParameters
+
+            Dim parameterValue As HoleParameterValue = Nothing
+
+            If Not _holeParameterValues.TryGetValue(
+            parameterName, parameterValue) Then
+
+                MessageBox.Show(
+                "Missing required parameter: " & parameterName,
+                "Create Line",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
+
+                Return
+            End If
+
+            If Not parameterValue.IsValid OrElse
+           parameterValue.EvaluatedValue Is Nothing Then
+
+                MessageBox.Show(
+                "Please enter a valid value for " & parameterName,
+                "Create Line",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
+
+                Return
+            End If
+
+        Next
+
+        Dim x1 As Double =
+        Convert.ToDouble(_holeParameterValues("ps_x").EvaluatedValue)
+
+        Dim y1 As Double =
+        Convert.ToDouble(_holeParameterValues("ps_y").EvaluatedValue)
+
+        Dim length As Double =
+        Convert.ToDouble(_holeParameterValues("length").EvaluatedValue)
+
+        Dim angle As Double =
+        Convert.ToDouble(_holeParameterValues("angle").EvaluatedValue)
+
+        If length = 0 Then
+
+            MessageBox.Show(
+            "Line Length cannot be zero.",
+            "Create Line",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
+
+            Return
+
+        End If
+
+        'Convert degrees to radians.
+        Dim radians As Double = angle * Math.PI / 180.0
+
+        'Calculate End Point.
+        Dim x2 As Double = x1 + length * Math.Cos(radians)
+        Dim y2 As Double = y1 + length * Math.Sin(radians)
+
+        Dim targetSheet As JobSheet = GetCurrentJobSheet()
+
+        If targetSheet Is Nothing Then
+
+            MessageBox.Show(
+            "A production job with exactly one sheet is required.",
+            "Create Line",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
+
+            Return
+
+        End If
+
+        If targetSheet.Parts Is Nothing OrElse
+       targetSheet.Parts.Count <> 1 Then
+
+            MessageBox.Show(
+            "The current sheet must contain exactly one Part.",
+            "Create Line",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
+
+            Return
+
+        End If
+
+        Dim targetPart As Part = targetSheet.Parts(0)
+
+        Dim creator As New CreateGeo()
+
+        Dim newLine As GeoLine =
+        creator.CreateLine(x1, y1, x2, y2)
+
+        If newLine Is Nothing Then
+
+            MessageBox.Show(
+        "The specified parameters do not produce a valid line.",
+        "Create Line",
+        MessageBoxButtons.OK,
+        MessageBoxIcon.Warning)
+
+            Return
+
+        End If
+        newLine.Association = _activeAssociation
+
+        targetPart.Geometry.Add(newLine)
+
+        BuildDrawables()
+
+        RefreshEntityList()
+        pnlPicmodeler.Invalidate()
+
+        'Return focus to Start Pt.
+        Dim startPointRow = FindHoleGridRow("catHoleSection1")
+
+        If startPointRow IsNot Nothing Then
+            vgCreateHoles.FocusedRow = startPointRow
+            vgCreateHoles.Focus()
+        End If
+
+    End Sub
+
+
+    Private Sub AcceptLineStartPtEndTan()
+
+        Dim requiredParameters As String() =
+        {"ps_x", "ps_y", "etan"}
+
+        For Each parameterName As String In requiredParameters
+
+            Dim parameterValue As HoleParameterValue = Nothing
+
+            If Not _holeParameterValues.TryGetValue(
+            parameterName, parameterValue) Then
+
+                MessageBox.Show(
+                "Missing required parameter: " & parameterName,
+                "Create Line",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
+
+                Return
+
+            End If
+
+            If Not parameterValue.IsValid OrElse
+           parameterValue.EvaluatedValue Is Nothing Then
+
+                MessageBox.Show(
+                "Please enter a valid value for " & parameterName,
+                "Create Line",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
+
+                Return
+
+            End If
+
+        Next
+
+        Dim x1 As Double =
+        Convert.ToDouble(_holeParameterValues("ps_x").EvaluatedValue)
+
+        Dim y1 As Double =
+        Convert.ToDouble(_holeParameterValues("ps_y").EvaluatedValue)
+
+        Dim tangent As TangentSelection =
+        TryCast(_holeParameterValues("etan").EvaluatedValue,
+                TangentSelection)
+
+        If tangent Is Nothing Then
+
+            MessageBox.Show(
+            "Please select an End Tan entity.",
+            "Create Line",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
+
+            Return
+
+        End If
+
+        Dim x2 As Double
+        Dim y2 As Double
+
+        If Not TangentGeometry.TryGetTangentPoint(
+        x1, y1, tangent, x2, y2) Then
+
+            MessageBox.Show(
+            "No valid tangent solution exists.",
+            "Create Line",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
+
+            Return
+
+        End If
+
+        Dim targetSheet As JobSheet = GetCurrentJobSheet()
+
+        If targetSheet Is Nothing Then
+
+            MessageBox.Show(
+            "A production job with exactly one sheet is required.",
+            "Create Line",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
+
+            Return
+
+        End If
+
+        If targetSheet.Parts Is Nothing OrElse
+       targetSheet.Parts.Count <> 1 Then
+
+            MessageBox.Show(
+            "The current sheet must contain exactly one Part.",
+            "Create Line",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
+
+            Return
+
+        End If
+
+        Dim targetPart As Part = targetSheet.Parts(0)
+
+        Dim creator As New CreateGeo()
+
+        Dim newLine As GeoLine =
+        creator.CreateLine(x1, y1, x2, y2)
+
+        If newLine Is Nothing Then
+
+            MessageBox.Show(
+        "The specified parameters do not produce a valid line.",
+        "Create Line",
+        MessageBoxButtons.OK,
+        MessageBoxIcon.Warning)
+
+            Return
+
+        End If
+
+        newLine.Association = _activeAssociation
+
+        targetPart.Geometry.Add(newLine)
+
+        BuildDrawables()
+
+        RefreshEntityList()
+        pnlPicmodeler.Invalidate()
+
+        'Return focus to Start Pt.
+        Dim startPointRow = FindHoleGridRow("catHoleSection1")
+
+        If startPointRow IsNot Nothing Then
+            vgCreateHoles.FocusedRow = startPointRow
+            vgCreateHoles.Focus()
+        End If
+
+    End Sub
+
+
+    Private Function GetCurrentJobSheet() As JobSheet
+
+        If CurrentProductionJob Is Nothing OrElse
+       CurrentProductionJob.JobSheets Is Nothing Then
+
+            Return Nothing
+
+        End If
+
+        If CurrentProductionJob.JobSheets.Count <> 1 Then
+            Return Nothing
+        End If
+
+        Return CurrentProductionJob.JobSheets(0)
+
+    End Function
+
+    Private Sub ProfileBlend_ItemClick(sender As Object, e As ItemClickEventArgs) Handles ProfileBlend.ItemClick
+        'dockPanelEntityList.Show()
+        PartGeometryBuilder.TestGeoCleanTolerance()
+        PartGeometryBuilder.TestGeoCleanTolerance02()
+        PartGeometryBuilder.TestGeoCleanTolerance03()
+        PartGeometryBuilder.TestGeoCleanTolerance04()
+        PartGeometryBuilder.TestGeoCleanTolerance05()
+        PartGeometryBuilder.TestGeoCleanTolerance06()
+        PartGeometryBuilder.TestGeoCleanTolerance07()
+        PartGeometryBuilder.TestGeoCleanTolerance08()
+        PartGeometryBuilder.TestGeoCleanTolerance09()
+        PartGeometryBuilder.TestGeoCleanTolerance10()
+        PartGeometryBuilder.TestGeoCleanTolerance11()
+        PartGeometryBuilder.TestGeoCleanTolerance12()
+        PartGeometryBuilder.TestGeoCleanTolerance13()
+        PartGeometryBuilder.TestGeoCleanTolerance14()
+        PartGeometryBuilder.TestGeoCleanTolerance15()
+        PartGeometryBuilder.TestGeoCleanTolerance16()
+        PartGeometryBuilder.TestGeoCleanTolerance17()
+        PartGeometryBuilder.TestGeoCleanTolerance18()
+
+
+    End Sub
+
+
+    Private Sub cbeHoleDefinition_SelectedIndexChanged(
+    sender As Object,
+    e As EventArgs
+) Handles cbeHoleDefinition.SelectedIndexChanged
+
+        If _holeArrangementDefinitions Is Nothing Then Return
+
+        Dim selectedIndex As Integer =
+        cbeHoleDefinition.SelectedIndex
+
+        If selectedIndex < 0 Then Return
+
+        If selectedIndex >=
+        _holeArrangementDefinitions.Arrangements.Count Then Return
+
+        Dim definition As HoleArrangementDefinition =
+        _holeArrangementDefinitions.Arrangements(selectedIndex)
+
+        PopulateHoleArrangementGrid(definition)
+
+    End Sub
+
+
+    Private Sub bbCreateHole_ItemClick(sender As Object, e As ItemClickEventArgs) Handles bbCreateHole.ItemClick
+
+        dockPanelCreateHole.Show()
+
+        Dim filePath As String =
+            IO.Path.Combine(
+                dataFolder,
+                "HoleArrangementDefinitions.json")
+
+
+        _holeArrangementDefinitions =
+    HoleArrangementDefinitionLoader.Load(filePath)
+
+        Dim definitions As HoleArrangementDefinitions =
+    _holeArrangementDefinitions
+
+        cbeHoleDefinition.Properties.Items.Clear()
+
+        For Each arrangement As HoleArrangementDefinition In definitions.Arrangements
+            cbeHoleDefinition.Properties.Items.Add(arrangement.Description)
+        Next
+
+        Dim definition As HoleArrangementDefinition =
+            definitions.Arrangements.FirstOrDefault(
+                Function(a) a.ID = 301)
+
+        If definition Is Nothing Then
+            MessageBox.Show("Single Hole definition not found.")
+            Return
+        End If
+
+        cbeHoleDefinition.SelectedIndex = 0
+
+        PopulateHoleArrangementGrid(definition)
+
+        _activeCreateOperation = "Hole"
+
+    End Sub
+
+
+    Private Sub AcceptRowInX()
+
+        Dim requiredParameters As String() = {
+        "ps_x",
+        "ps_y",
+        "tool",
+        "qty_x",
+        "spacing_x",
+        "rptd",
+        "rptcnt",
+        "rptdst"
+    }
+
+        For Each parameterName As String In requiredParameters
+
+            Dim parameterValue As HoleParameterValue = Nothing
+
+            If Not _holeParameterValues.TryGetValue(
+            parameterName, parameterValue) Then
+
+                MessageBox.Show(
+                "Missing required parameter: " & parameterName,
+                "Create Hole",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
+
+                Return
+            End If
+
+            If parameterValue Is Nothing OrElse
+           Not parameterValue.IsValid OrElse
+           parameterValue.EvaluatedValue Is Nothing Then
+
+                MessageBox.Show(
+                "Please enter a valid value for " & parameterName,
+                "Create Hole",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
+
+                Return
+            End If
+
+        Next
+
+        Dim targetSheet As JobSheet = GetCurrentJobSheet()
+
+        If targetSheet Is Nothing Then
+
+            MessageBox.Show(
+                "A production job with exactly one sheet is required.",
+                "Create Hole",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
+
+            Return
+
+        End If
+
+        If Not ValidateHoleToolCtg() Then Return
+
+        Dim mm As MM3 = targetSheet.ManufacturingModel
+
+
+        Dim rowFeature As New LineOfHolesFeature With {
+    .ID = mm.GetNextFeatureID(),
+    .FeatureType = MachiningFeatureType.LineOfHoles,
+    .Description = "Row In X",
+    .StartX = Convert.ToDouble(
+        _holeParameterValues("ps_x").EvaluatedValue),
+    .StartY = Convert.ToDouble(
+        _holeParameterValues("ps_y").EvaluatedValue),
+    .Count = Convert.ToInt32(
+        _holeParameterValues("qty_x").EvaluatedValue),
+    .Spacing = Convert.ToDouble(
+        _holeParameterValues("spacing_x").EvaluatedValue),
+    .ToolSetupMemberID = Convert.ToInt32(
+        _holeParameterValues("tool").EvaluatedValue)
+}
+
+
+        rowFeature.Parameters.RepeatDirection =
+    If(_holeParameterValues("rptd").EvaluatedValue.ToString() = "Y",
+       HoleRepeatDirection.Y,
+       HoleRepeatDirection.X)
+
+        rowFeature.Direction = rowFeature.Parameters.RepeatDirection
+
+        rowFeature.Parameters.RepeatCount =
+    Convert.ToInt32(_holeParameterValues("rptcnt").EvaluatedValue)
+
+        rowFeature.Parameters.Gap =
+    Convert.ToDouble(_holeParameterValues("rptdst").EvaluatedValue)
+
+        rowFeature.Parameters.XMirror =
+    Convert.ToBoolean(_holeParameterValues("soln(0)").EvaluatedValue)
+
+        rowFeature.Parameters.YMirror =
+    Convert.ToBoolean(_holeParameterValues("soln(1)").EvaluatedValue)
+
+        rowFeature.Parameters.Centered =
+    Convert.ToBoolean(_holeParameterValues("soln(2)").EvaluatedValue)
+
+        rowFeature.Parameters.Orientation =
+    Convert.ToInt32(_holeParameterValues("toolang").EvaluatedValue)
+
+
+        'Debug.WriteLine("=== Row In X Feature ===")
+        'Debug.WriteLine("Start X: " & rowFeature.StartX)
+        'Debug.WriteLine("Start Y: " & rowFeature.StartY)
+        'Debug.WriteLine("Quantity: " & rowFeature.Count)
+        'Debug.WriteLine("Spacing: " & rowFeature.Spacing)
+        'Debug.WriteLine("Repeat Along: " & rowFeature.Parameters.RepeatDirection.ToString())
+        'Debug.WriteLine("Repeat Count: " & rowFeature.Parameters.RepeatCount)
+        'Debug.WriteLine("Repeat Distance: " & rowFeature.Parameters.Gap)
+        'Debug.WriteLine("Mirror X: " & rowFeature.Parameters.XMirror)
+        'Debug.WriteLine("Mirror Y: " & rowFeature.Parameters.YMirror)
+        'Debug.WriteLine("Center: " & rowFeature.Parameters.Centered)
+        'Debug.WriteLine("Index Angle: " & rowFeature.Parameters.Orientation)
+        'Debug.WriteLine("ToolSetupMemberID: " & rowFeature.ToolSetupMemberID)
+
+
+        'Debug.WriteLine(
+        '    "Row In X - Target Sheet: " &
+        '    targetSheet.MaterialSheetID.ToString())
+
+        'Debug.WriteLine(
+        '    "Existing Manufacturing Features: " &
+        '    mm.ManufacturingGeometry.Count.ToString())
+
+        MessageBox.Show(
+            "Row In X target sheet validated.",
+            "Create Hole",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Information)
+
+        mm.ManufacturingGeometry.Add(rowFeature)
+
+        _selectionManager.RegisterMachiningFeature(rowFeature)
+
+        RefreshEntityList()
+
+        pnlPicmodeler.Invalidate()
+
+        '    Debug.WriteLine(
+        '"Created LineOfHolesFeature ID = " &
+        'rowFeature.ID.ToString())
+
+        '    Debug.WriteLine(
+        '"Manufacturing Feature Count = " &
+        'mm.ManufacturingGeometry.Count.ToString())
+
+    End Sub
+
+
+    Private Function FindHoleGridRow(
+    row As DevExpress.XtraVerticalGrid.Rows.BaseRow,
+    rowName As String) _
+    As DevExpress.XtraVerticalGrid.Rows.BaseRow
+
+        If row Is Nothing Then Return Nothing
+
+        If String.Equals(
+            row.Name,
+            rowName,
+            StringComparison.OrdinalIgnoreCase) Then
+
+            Return row
+        End If
+
+        For Each child As DevExpress.XtraVerticalGrid.Rows.BaseRow In row.ChildRows
+
+            Dim found =
+                FindHoleGridRow(child, rowName)
+
+            If found IsNot Nothing Then
+                Return found
+            End If
+
+        Next
+
+        Return Nothing
+
+    End Function
+
+
+    Private Function FindHoleGridRow(
+        rowName As String) _
+        As DevExpress.XtraVerticalGrid.Rows.BaseRow
+
+        For Each rootRow As DevExpress.XtraVerticalGrid.Rows.BaseRow In vgCreateHoles.Rows
+
+            Dim found =
+                FindHoleGridRow(rootRow, rowName)
+
+            If found IsNot Nothing Then
+                Return found
+            End If
+
+        Next
+
+        Return Nothing
+
+    End Function
+
+
+    Private Sub SetHoleCoordinateFromGraphic(
+        parameterName As String,
+        value As Double)
+
+        Dim parameterValue As HoleParameterValue = Nothing
+
+        If Not _holeParameterValues.TryGetValue(
+            parameterName,
+            parameterValue) Then
+
+            Return
+        End If
+
+        Dim valueText As String =
+            value.ToString(
+                Globalization.CultureInfo.InvariantCulture)
+
+        parameterValue.EnteredValue = valueText
+        parameterValue.EvaluatedValue = value
+        parameterValue.IsValid = True
+
+        Dim gridRow =
+            FindHoleGridRow(parameterName)
+
+        If gridRow Is Nothing Then Return
+
+        _updatingHoleGrid = True
+
+        Try
+            gridRow.Properties.Value = valueText
+        Finally
+            _updatingHoleGrid = False
+        End Try
+
+    End Sub
+
+    Private Function TryReturnGraphicPointToHoleControl(
+    mouseScreen As Point) As Boolean
+
+        If _currentHoleArrangement Is Nothing Then
+            Return False
+        End If
+
+        Dim focusedRow As DevExpress.XtraVerticalGrid.Rows.BaseRow =
+            vgCreateHoles.FocusedRow
+
+        If focusedRow Is Nothing Then
+            Return False
+        End If
+
+        Dim returnX As Boolean = False
+        Dim returnY As Boolean = False
+
+        If String.Equals(focusedRow.Name, "ps_x",
+                         StringComparison.OrdinalIgnoreCase) Then
+
+            returnX = True
+
+        ElseIf String.Equals(focusedRow.Name, "ps_y",
+                             StringComparison.OrdinalIgnoreCase) Then
+
+            returnY = True
+
+        Else
+            'A category is Start Pt only when it contains both fields.
+            Dim xRow = FindHoleGridRow(focusedRow, "ps_x")
+            Dim yRow = FindHoleGridRow(focusedRow, "ps_y")
+
+            If xRow IsNot Nothing AndAlso yRow IsNot Nothing Then
+                returnX = True
+                returnY = True
+            End If
+
+        End If
+
+        If Not returnX AndAlso Not returnY Then
+            Return False
+        End If
+
+        Dim worldPoint As PointF =
+            If(_activeSnap.HasValue,
+               _activeSnap.Value.WorldPoint,
+               ScreenToWorld(
+                   mouseScreen,
+                   myTransform,
+                   pnlPicmodeler.ClientSize.Height))
+
+        If returnX Then
+            SetHoleCoordinateFromGraphic("ps_x", worldPoint.X)
+        End If
+
+        If returnY Then
+            SetHoleCoordinateFromGraphic("ps_y", worldPoint.Y)
+        End If
+
+        pnlPicmodeler.Invalidate()
+
+        Return True
+
+    End Function
+
+
+    Private Function TryReturnGraphicPointToLineControl(
+    mouseScreen As Point) As Boolean
+
+        If _currentHoleArrangement Is Nothing Then
+            Return False
+        End If
+
+        Dim focusedRow As DevExpress.XtraVerticalGrid.Rows.BaseRow =
+        vgCreateHoles.FocusedRow
+
+        'Handle graphical tangent entity selection.
+        Dim tangentParameterName As String = Nothing
+
+        Select Case focusedRow.Name.ToLowerInvariant()
+
+            Case "stan"
+                tangentParameterName = "stan"
+
+            Case "etan"
+                tangentParameterName = "etan"
+
+            Case Else
+
+                If FindHoleGridRow(focusedRow, "stan") IsNot Nothing Then
+
+                    tangentParameterName = "stan"
+
+                ElseIf FindHoleGridRow(focusedRow, "etan") IsNot Nothing Then
+
+                    tangentParameterName = "etan"
+
+                End If
+
+        End Select
+
+        If tangentParameterName IsNot Nothing Then
+
+            Return TryReturnTangentEntityToControl(
+        tangentParameterName, mouseScreen)
+
+        End If
+
+        Dim xName As String = Nothing
+        Dim yName As String = Nothing
+
+        Select Case focusedRow.Name.ToLowerInvariant()
+
+            Case "ps_x"
+                xName = "ps_x"
+
+            Case "ps_y"
+                yName = "ps_y"
+
+            Case "pe_x"
+                xName = "pe_x"
+
+            Case "pe_y"
+                yName = "pe_y"
+
+            Case Else
+
+                If FindHoleGridRow(focusedRow, "ps_x") IsNot Nothing AndAlso
+               FindHoleGridRow(focusedRow, "ps_y") IsNot Nothing Then
+
+                    xName = "ps_x"
+                    yName = "ps_y"
+
+                ElseIf FindHoleGridRow(focusedRow, "pe_x") IsNot Nothing AndAlso
+                   FindHoleGridRow(focusedRow, "pe_y") IsNot Nothing Then
+
+                    xName = "pe_x"
+                    yName = "pe_y"
+
+                    'After picking the complete End Pt,
+                    'move keyboard focus to Accept.
+                    btnAcceptHole.Focus()
+
+
+                End If
+
+        End Select
+
+        If xName Is Nothing AndAlso yName Is Nothing Then
+            Return False
+        End If
+
+        Dim worldPoint As PointF =
+        If(_activeSnap.HasValue,
+           _activeSnap.Value.WorldPoint,
+           ScreenToWorld(
+               mouseScreen,
+               myTransform,
+               pnlPicmodeler.ClientSize.Height))
+
+        If xName IsNot Nothing Then
+            SetHoleCoordinateFromGraphic(xName, worldPoint.X)
+        End If
+
+        If yName IsNot Nothing Then
+            SetHoleCoordinateFromGraphic(yName, worldPoint.Y)
+        End If
+
+        'After picking the complete Start Pt,
+        'advance to End Pt.
+        If String.Equals(focusedRow.Name, "ps",
+                         StringComparison.OrdinalIgnoreCase) OrElse
+           (xName = "ps_x" AndAlso yName = "ps_y") Then
+
+            Dim endPointRow = FindHoleGridRow("catHoleSection2")
+
+            If endPointRow IsNot Nothing Then
+                vgCreateHoles.FocusedRow = endPointRow
+                vgCreateHoles.OptionsSelectionAndFocus.EnableAppearanceFocusedRow = True
+                vgCreateHoles.OptionsView.ShowFocusedFrame = True
+                vgCreateHoles.Focus()
+            End If
+
+        End If
+
+        pnlPicmodeler.Invalidate()
+
+        Return True
+    End Function
+    Private Function TryReturnGraphicPointToArcControl(
+    mouseScreen As Point) As Boolean
+
+        If _currentHoleArrangement Is Nothing Then
+            Return False
+        End If
+
+        Dim focusedRow As DevExpress.XtraVerticalGrid.Rows.BaseRow =
+        vgCreateHoles.FocusedRow
+
+        If focusedRow Is Nothing Then Return False
+
+        Dim tangentParameterName As String = Nothing
+
+        Select Case focusedRow.Name.ToLowerInvariant()
+
+            Case "stan"
+                tangentParameterName = "stan"
+
+            Case "etan"
+                tangentParameterName = "etan"
+
+            Case Else
+
+                If FindHoleGridRow(focusedRow, "stan") IsNot Nothing Then
+
+                    tangentParameterName = "stan"
+
+                ElseIf FindHoleGridRow(focusedRow, "etan") IsNot Nothing Then
+
+                    tangentParameterName = "etan"
+
+                End If
+
+        End Select
+
+        If tangentParameterName IsNot Nothing Then
+
+            Return TryReturnTangentEntityToControl(
+        tangentParameterName,
+        mouseScreen)
+
+        End If
+
+
+
+        Dim xName As String = Nothing
+        Dim yName As String = Nothing
+
+        Select Case focusedRow.Name.ToLowerInvariant()
+
+            Case "pc_x", "ps_x", "pe_x", "pi_x"
+                xName = focusedRow.Name.ToLowerInvariant()
+
+            Case "pc_y", "ps_y", "pe_y", "pi_y"
+                yName = focusedRow.Name.ToLowerInvariant()
+
+            Case Else
+
+                For Each prefix As String In New String() {
+                "pc", "ps", "pe", "pi"}
+
+                    If FindHoleGridRow(focusedRow, prefix & "_x") IsNot Nothing AndAlso
+                   FindHoleGridRow(focusedRow, prefix & "_y") IsNot Nothing Then
+
+                        xName = prefix & "_x"
+                        yName = prefix & "_y"
+
+                        Exit For
+
+                    End If
+
+                Next
+
+        End Select
+
+        If xName Is Nothing AndAlso yName Is Nothing Then
+            Return False
+        End If
+
+        Dim worldPoint As PointF =
+        If(_activeSnap.HasValue,
+           _activeSnap.Value.WorldPoint,
+           ScreenToWorld(
+               mouseScreen,
+               myTransform,
+               pnlPicmodeler.ClientSize.Height))
+
+        If xName IsNot Nothing Then
+            SetHoleCoordinateFromGraphic(xName, worldPoint.X)
+        End If
+
+        If yName IsNot Nothing Then
+            SetHoleCoordinateFromGraphic(yName, worldPoint.Y)
+        End If
+
+        'Advance focus after picking a complete coordinate pair.
+        If xName IsNot Nothing AndAlso yName IsNot Nothing Then
+
+            Dim nextRowName As String = Nothing
+
+            Select Case _currentHoleArrangement.ID
+
+                Case 201
+
+                    If xName = "pc_x" Then
+                        nextRowName = "catHoleSection2"
+                    End If
+
+                Case 202
+
+                    Select Case xName
+
+                        Case "ps_x"
+                            nextRowName = "catHoleSection2"
+
+                        Case "pe_x"
+                            nextRowName = "catHoleSection3"
+
+                        Case "pi_x"
+                            btnAcceptHole.Focus()
+
+                    End Select
+
+
+                Case 203
+
+                    Select Case xName
+
+                        Case "ps_x"
+                            nextRowName = "catHoleSection2"
+
+                        Case "pe_x"
+                            nextRowName = "catHoleSection3"
+
+                    End Select
+
+                Case 204
+
+                    Select Case xName
+
+                        Case "ps_x"
+                            nextRowName = "catHoleSection2"
+
+                        Case "pc_x"
+                            nextRowName = "catHoleSection3"
+
+                    End Select
+
+                Case 205
+
+                    Select Case xName
+
+                        Case "ps_x"
+                            nextRowName = "catHoleSection2"
+
+                        Case "pc_x"
+                            nextRowName = "catHoleSection3"
+
+                        Case "pe_x"
+                            nextRowName = "catHoleSection4"
+
+                    End Select
+
+                Case 206
+
+                    If xName = "ps_x" Then
+                        nextRowName = "catHoleSection2"
+                    End If
+
+                Case 207
+                    If xName = "pe_x" Then
+                        nextRowName = "catHoleSection3"
+                    End If
+            End Select
+
+            If nextRowName IsNot Nothing Then
+
+                Dim nextRow = FindHoleGridRow(nextRowName)
+
+                If nextRow IsNot Nothing Then
+
+                    vgCreateHoles.FocusedRow = nextRow
+
+                    vgCreateHoles.OptionsSelectionAndFocus.
+                    EnableAppearanceFocusedRow = True
+
+                    vgCreateHoles.OptionsView.ShowFocusedFrame = True
+
+                    vgCreateHoles.Focus()
+
+                End If
+
+            End If
+
+        End If
+
+        pnlPicmodeler.Invalidate()
+
+        Return True
+
+    End Function
+    Private Sub frmMain_KeyUp(sender As Object, e As KeyEventArgs) Handles Me.KeyUp
+        If e.KeyCode = Keys.F7 Then
+            dockPanelEntityList.Show()
+
+        End If
+    End Sub
+
+
+    Private Function DeleteSelectedEntities() As Boolean
+
+        If CurrentProductionJob Is Nothing Then Return False
+
+        Debug.WriteLine("========== DELETE START ==========")
+
+        For Each item As isSelectable In _selectionManager.Selected
+            Debug.WriteLine("Selected Type: " & item.GetType().Name)
+        Next
+
+        '====================================================
+        ' Capture the complete selection BEFORE deleting.
+        '====================================================
+
+        Dim selectedEntities As New HashSet(Of GeoEntity)(
+        _selectionManager.Selected.OfType(Of GeoEntity)())
+
+        Dim selectedProfiles As New HashSet(Of GeoProfile)(
+        _selectionManager.Selected.OfType(Of GeoProfile)())
+
+        Dim selectedFeatures As New HashSet(Of MachiningFeature)(
+        _selectionManager.Selected.OfType(Of MachiningFeature)())
+
+        'A selected profile means delete all its geometry.
+        For Each profile As GeoProfile In selectedProfiles
+
+            For Each entity As GeoEntity In profile.Entities
+                selectedEntities.Add(entity)
+            Next
+
+        Next
+
+        If selectedEntities.Count = 0 AndAlso
+       selectedProfiles.Count = 0 AndAlso
+       selectedFeatures.Count = 0 Then
+
+            Return False
+
+        End If
+        Debug.WriteLine("========== DELETE SELECTION ==========")
+
+        For Each item As isSelectable In _selectionManager.Selected
+            Debug.WriteLine(item.GetType().FullName)
+        Next
+
+        Debug.WriteLine("======================================")
+        Dim removedCount As Integer = 0
+
+        '====================================================
+        ' Process every production sheet.
+        '====================================================
+
+        For Each sheet As JobSheet In CurrentProductionJob.JobSheets
+
+            If sheet Is Nothing Then Continue For
+
+            Dim mm As MM3 = sheet.ManufacturingModel
+
+            '================================================
+            ' Delete Manufacturing Geometry.
+            '================================================
+
+            For Each feature As MachiningFeature In selectedFeatures
+
+                If mm IsNot Nothing Then
+
+                    If mm.ManufacturingGeometry.Remove(feature) Then
+
+                        _selectionManager.UnregisterMachiningFeature(feature)
+
+                        removedCount += 1
+
+                    End If
+
+                End If
+
+            Next
+
+            '================================================
+            ' Update Parts and Profiles.
+            '================================================
+
+            For Each part As Part In sheet.Parts
+
+                If part Is Nothing Then Continue For
+
+                'Remove selected manufacturing features.
+                For Each feature As MachiningFeature In selectedFeatures
+                    part.Features.Remove(feature)
+                Next
+                'Remove selected PartGeo.
+                For Each entity As GeoEntity In selectedEntities
+                    Dim removed As Boolean = part.Geometry.Remove(entity)
+
+                    Debug.WriteLine(
+    "PARTGEO DELETE | Entity ID=" & entity.ID &
+    " | Removed=" & removed &
+    " | Remaining=" & part.Geometry.Count)
+
+                    If removed Then
+                        removedCount += 1
+                    End If
+
+                Next
+
+
+                'Remove explicitly selected profiles.
+                For Each profile As GeoProfile In selectedProfiles
+
+                    If part.GeoProfiles.Remove(profile) Then
+                        removedCount += 1
+                    End If
+
+                Next
+
+                'Update profiles affected by individual
+                'entity deletion.
+                For Each profile As GeoProfile In part.GeoProfiles
+
+                    Dim changed As Boolean = False
+
+                    For Each entity As GeoEntity In selectedEntities
+
+                        If profile.Entities.Remove(entity) Then
+                            changed = True
+                        End If
+
+                    Next
+
+                    profile.Segments.RemoveAll(
+                    Function(s) selectedEntities.Contains(s.Entity))
+
+                    If changed Then
+
+                        profile.IsClosed = False
+                        profile.SignedArea = 0
+
+                    End If
+
+                Next
+
+            Next
+
+            '================================================
+            ' Remove deleted objects from WorkZone assignments.
+            '================================================
+
+            If mm IsNot Nothing Then
+
+                mm.WorkZoneAssignments.RemoveAll(
+                Function(a) a IsNot Nothing AndAlso
+                    (selectedEntities.Contains(TryCast(a.Entity, GeoEntity)) OrElse
+                     selectedProfiles.Contains(TryCast(a.Entity, GeoProfile)) OrElse
+                     selectedFeatures.Contains(TryCast(a.Entity, MachiningFeature))))
+
+            End If
+
+        Next
+
+        If removedCount = 0 Then Return False
+
+        '====================================================
+        ' Clear selection and hover.
+        '====================================================
+
+        _selectionManager.ClearHover()
+        _selectionManager.Clear()
+
+        '====================================================
+        ' Rebuild the drawing and entity list.
+        '====================================================
+
+        BuildDrawables()
+        RefreshEntityList()
+        pnlPicmodeler.Invalidate()
+
+        Return True
+
+    End Function
+
+    Private Function DeleteSelectedManufacturingFeatures() As Boolean
+
+        Dim selectedFeatures As List(Of MachiningFeature) =
+            _selectionManager.Selected.
+            OfType(Of MachiningFeature)().
+            ToList()
+
+        If selectedFeatures.Count = 0 Then
+            Return False
+        End If
+
+        Dim removedCount As Integer = 0
+
+        For Each sheet As JobSheet In CurrentProductionJob.JobSheets
+
+            If sheet Is Nothing Then Continue For
+
+            Dim mm As MM3 = sheet.ManufacturingModel
+
+            If mm IsNot Nothing Then
+
+                For Each feature As MachiningFeature In selectedFeatures
+
+                    If mm.ManufacturingGeometry.Remove(feature) Then
+                        _selectionManager.UnregisterMachiningFeature(feature)
+                        removedCount += 1
+                    End If
+
+                Next
+
+            End If
+
+            'An auto-associated feature can also be listed on its Part.
+            'Remove the same operation there, without changing Part Geo.
+            For Each part As Part In sheet.Parts
+
+                If part Is Nothing OrElse
+                   part.Features Is Nothing Then
+
+                    Continue For
+                End If
+
+                For Each feature As MachiningFeature In selectedFeatures
+                    part.Features.Remove(feature)
+                Next
+
+            Next
+
+        Next
+
+        If removedCount = 0 Then
+            Return False
+        End If
+
+        _selectionManager.Clear()
+
+        BuildDrawables()
+        RefreshEntityList()
+        pnlPicmodeler.Invalidate()
+
+        Return True
+
+    End Function
+    Private Sub vgCreateHoles_MouseDown(sender As Object, e As MouseEventArgs) Handles vgCreateHoles.MouseDown
+
+        'V24 behavior:
+        'Interacting with the parameter grid ends
+        'normal entity selection.
+
+        _selectionEnabled = False
+        tbSelect_Enable.Checked = False
+        _selectionMode = Nothing
+
+        UpdateSelectionIcons()
+
+    End Sub
+    Private Sub bbModClamps_ItemClick(sender As Object, e As ItemClickEventArgs) Handles bbModClamps.ItemClick
+
+        If dlgEditClamps.ShowDialog() = DialogResult.OK Then
+
+            pnlPicmodeler.SuspendLayout()
+            'DrawMachineClamps(pnlPicmodeler)
+
+            ' Load clamp CTG geometry.
+            _clampCTGGeometry = Nothing
+
+            Dim clampCTG As String =
+            CurrentJob.MachineDefinition.Clamp_CTG
+
+            If Not String.IsNullOrWhiteSpace(clampCTG) Then
+
+                Try
+                    Dim points As List(Of CTGPoint) =
+                    CTGReader.ReadFile(clampCTG)
+
+                    _clampCTGGeometry =
+                    CTGReader.ConvertToGeometry(points)
+
+                    'Debug.WriteLine(
+                    '"Clamp CTG geometry loaded: " &
+                    '_clampCTGGeometry.Count.ToString())
+
+                Catch ex As Exception
+
+                    'Debug.WriteLine(
+                    '"Clamp CTG load failed: " & ex.Message)
+
+                    MessageBox.Show(
+                    "Unable to load clamp CTG:" & vbCrLf &
+                    clampCTG & vbCrLf & vbCrLf &
+                    ex.Message,
+                    "Clamp CTG",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning)
+
+                End Try
+
+            End If
+            pnlPicmodeler.ResumeLayout()
+
+            '' Clamp positions have been updated.
+            '' Request a redraw of the drawing surface.
+            'pnlPicmodeler.Refresh()
+
+        End If
+
+    End Sub
+
+
+    Private Sub DrawMachineClamps(
+    g As Graphics,
+    wz As WorkZone,
+    zoneColor As Color)
+
+        If CurrentJob Is Nothing OrElse
+       CurrentJob.MachineDefinition Is Nothing OrElse
+       CurrentJob.Clamps Is Nothing Then
+            Return
+        End If
+
+        Dim machine = CurrentJob.MachineDefinition
+
+        Dim isUpper As Boolean =
+        (machine.Quadrant = MachineEnvelope.MachineQuadrant.UpperLeft)
+
+        Dim baseY As Double = If(isUpper, matWidth, 0.0)
+        Dim directionY As Double = If(isUpper, -1.0, 1.0)
+
+        Using punchPen As New Pen(Color.Yellow, 1.5F),
+          torchPen As New Pen(Color.Orange, 1.5F)
+
+            For Each clamp In CurrentJob.Clamps
+
+                Debug.WriteLine(
+    $"WorkZone {wz.Index + 1}: " &
+    $"Clamp={clamp.Name}, " &
+    $"MachineX={clamp.X}, " &
+    $"SheetX={clamp.X}")
+
+                Dim clampX As Double = wz.XMin + clamp.X
+
+
+                If _clampCTGGeometry IsNot Nothing AndAlso
+   _clampCTGGeometry.Count > 0 Then
+
+                    ' Draw the actual clamp geometry.
+                    DrawClampCTG(g, clampX, baseY, zoneColor)
+
+                Else
+
+                    ' No CTG available. Draw basic clamp deadzones.
+                    DrawClampDeadzone(
+        g,
+        clampX + machine.Punch_Clamp_Deadzone_Center,
+        baseY,
+        machine.Punch_Clamp_Deadzone_Length,
+        machine.Punch_Clamp_Deadzone_Width,
+        directionY,
+        punchPen)
+
+                    DrawClampDeadzone(
+        g,
+        clampX + machine.Torch_Clamp_Deadzone_Center,
+        baseY,
+        machine.Torch_Clamp_Deadzone_Length,
+        machine.Torch_Clamp_Deadzone_Width,
+        directionY,
+        torchPen)
+
+                End If
+
+
+                '' Punch deadzone
+                'DrawClampDeadzone(
+                'g,
+                'clampX + machine.Punch_Clamp_Deadzone_Center,
+                'baseY,
+                'machine.Punch_Clamp_Deadzone_Length,
+                'machine.Punch_Clamp_Deadzone_Width,
+                'directionY,
+                'punchPen)
+
+                '' Torch deadzone
+                'DrawClampDeadzone(
+                'g,
+                'clampX + machine.Torch_Clamp_Deadzone_Center,
+                'baseY,
+                'machine.Torch_Clamp_Deadzone_Length,
+                'machine.Torch_Clamp_Deadzone_Width,
+                'directionY,
+                'torchPen)
+
+            Next
+
+        End Using
+
+    End Sub
+
+    Private Sub DrawClampDeadzone(
+    g As Graphics,
+    centerX As Double,
+    baseY As Double,
+    length As Double,
+    width As Double,
+    directionY As Double,
+    pen As Pen)
+
+        If length <= 0 OrElse width <= 0 Then Return
+
+        Dim x1 As Double = centerX - length / 2.0
+        Dim x2 As Double = centerX + length / 2.0
+
+        Dim y1 As Double = baseY
+        Dim y2 As Double = baseY + directionY * width
+
+        Dim p1 As PointF =
+        WorldToScreen(x1, y1, myTransform, panelHeight)
+
+        Dim p2 As PointF =
+        WorldToScreen(x2, y2, myTransform, panelHeight)
+
+        Dim rect As RectangleF =
+        HelperFunctions.RectFromPoints(p1, p2)
+
+        g.DrawRectangle(
+        pen,
+        rect.X,
+        rect.Y,
+        rect.Width,
+        rect.Height)
+
+    End Sub
+
+
+    Private Sub DrawClampCTG(
+    g As Graphics,
+    clampX As Double,
+    clampY As Double,
+    zoneColor As Color)
+
+        If _clampCTGGeometry Is Nothing Then Return
+
+        Dim state As Drawing2D.GraphicsState = g.Save()
+
+        Try
+            Dim offsetX As Single =
+            CSng(clampX * myTransform.Scale)
+
+            Dim offsetY As Single =
+            CSng(-clampY * myTransform.Scale)
+
+            g.TranslateTransform(offsetX, offsetY)
+
+            DrawGeoEntities(
+    _clampCTGGeometry,
+    g,
+    myTransform,
+    panelHeight,
+    zoneColor)
+
+        Finally
+            g.Restore(state)
+        End Try
+
+    End Sub
+
+    Public Sub InitializeWorkZonesPanel()
+
+        If _workZonesForm IsNot Nothing AndAlso
+            Not _workZonesForm.IsDisposed Then
+
+            _workZonesForm.FillWorkZones()
+
+            Return
+
+        End If
+
+        _workZonesForm = New frmWorkZones()
+
+        AddHandler _workZonesForm.WorkZoneChanged, AddressOf HandleWorkZoneChanged
+        AddHandler _workZonesForm.AssignWorkZoneRequested, AddressOf HandleAssignWorkZoneRequested
+
+
+        matWidth = modMaterial.matWidth
+        '_workZonesForm.MaterialWidth = matWidth
+
+
+        With _workZonesForm
+            .TopLevel = False
+            .FormBorderStyle = FormBorderStyle.None
+            .Dock = DockStyle.Fill
+            .Parent = ControlContainer2
+            .Show()
+        End With
+
+    End Sub
+    Private Sub bbModZonesManage_ItemClick(
+    sender As Object,
+    e As ItemClickEventArgs
+) Handles bbModZonesManage.ItemClick
+
+        ' Ensure the WorkZones form exists.
+        InitializeWorkZonesPanel()
+
+        ' Populate the grid.
+        _workZonesForm.FillWorkZones()
+
+        ' Display the dock panel.
+        dockPanelWorkZones.Show()
+
+    End Sub
+
+    Private Sub HandleWorkZoneChanged()
+
+        pnlPicmodeler.Invalidate()
+
+    End Sub
+
+    Private Sub DrawWorkZoneHolddowns(
+        g As Graphics,
+        wz As WorkZone,
+        machineDef As MachineDefinition)
+
+        If wz Is Nothing OrElse machineDef Is Nothing Then Return
+
+        ' No reposition means no hold-down display.
+        If wz.RepositionDistanceX = 0 Then Return
+
+        Dim diameter As Double = machineDef.Holddown_Diameter
+        If diameter <= 0 Then Return
+
+        ' Machine-relative hold-down positions.
+        Dim x1 As Double =
+            wz.HoldX + machineDef.Holddown_Location_X1
+
+        Dim x2 As Double =
+            wz.HoldX + machineDef.Holddown_Location_X2
+
+        Dim y As Double =
+            wz.HoldY + machineDef.Holddown_Location_Y
+
+        Dim radius As Double = diameter / 2.0
+
+        Using holdPen As New Pen(Color.Blue, 1.0F)
+
+            For Each x As Double In New Double() {x1, x2}
+
+                Dim topLeft As PointF =
+                    WorldToScreen(x - radius, y + radius,
+                                  myTransform, panelHeight)
+
+                Dim bottomRight As PointF =
+                    WorldToScreen(x + radius, y - radius,
+                                  myTransform, panelHeight)
+
+                Dim rect As RectangleF =
+                    HelperFunctions.RectFromPoints(topLeft, bottomRight)
+
+                g.DrawEllipse(holdPen, rect)
+
+            Next
+
+        End Using
+
+        ' Cyan anchor marker.
+        Dim anchor As PointF =
+            WorldToScreen(wz.HoldX, wz.HoldY,
+                          myTransform, panelHeight)
+
+        Using anchorBrush As New SolidBrush(Color.Cyan)
+            g.FillEllipse(anchorBrush,
+                  anchor.X - 4,
+                  anchor.Y - 4,
+                  8,
+                  8)
+        End Using
+
+    End Sub
+
+    Private Sub HandleAssignWorkZoneRequested(zone As WorkZone)
+
+        If zone Is Nothing Then Return
+
+        Dim sheet As JobSheet = GetCurrentJobSheet()
+
+        If sheet Is Nothing Then Return
+
+        Dim mm As MM3 = sheet.ManufacturingModel
+
+        If mm Is Nothing Then Return
+
+        For Each selectedObject As isSelectable In _selectionManager.Selected
+
+            Dim entity As isSelectable = selectedObject
+
+            ' Preserve V24 behavior:
+            ' If a selected line belongs to a profile,
+            ' assign the complete profile to the WorkZone.
+            Dim geoEntity As GeoEntity =
+            TryCast(selectedObject, GeoEntity)
+
+            If geoEntity IsNot Nothing Then
+
+                Dim owningProfile As GeoProfile =
+                FindProfileForGeometry(geoEntity)
+
+                If owningProfile IsNot Nothing Then
+                    entity = owningProfile
+                End If
+
+            End If
+
+            Dim assignment As MM3WorkZoneAssignment =
+            mm.WorkZoneAssignments.FirstOrDefault(
+                Function(a) Object.ReferenceEquals(a.Entity, entity))
+
+            If assignment Is Nothing Then
+
+                mm.WorkZoneAssignments.Add(
+                New MM3WorkZoneAssignment With {
+                    .Entity = entity,
+                    .WorkZoneIndex = zone.Index
+                })
+
+            Else
+
+                assignment.WorkZoneIndex = zone.Index
+
+            End If
+
+        Next
+
+        ' Preserve existing white confirmation flash.
+        _workZoneAssignFlash.Clear()
+
+        For Each entity As isSelectable In _selectionManager.Selected
+
+            If entity IsNot Nothing Then
+                _workZoneAssignFlash.Add(entity)
+            End If
+
+        Next
+
+        pnlPicmodeler.Invalidate()
+        RefreshEntityList()
+
+    End Sub
+
+    Private Function FindProfileForGeometry(
+        geometry As GeoEntity) As GeoProfile
+
+        If geometry Is Nothing Then Return Nothing
+
+        Dim part As Part = FindPartForGeometry(geometry)
+
+        If part Is Nothing OrElse
+           part.GeoProfiles Is Nothing Then
+
+            Return Nothing
+
+        End If
+
+        For Each profile As GeoProfile In part.GeoProfiles
+
+            If profile Is Nothing OrElse
+               profile.Segments Is Nothing Then Continue For
+
+            For Each segment As GeoProfileSegment In profile.Segments
+
+                If segment Is Nothing Then Continue For
+
+                If Object.ReferenceEquals(segment.Entity, geometry) Then
+                    Return profile
+                End If
+
+            Next
+
+        Next
+
+        Return Nothing
+
+    End Function
+    Public Sub RegisterManufacturingFeature(feature As MachiningFeature)
+
+        If feature Is Nothing Then Return
+
+        _selectionManager.RegisterMachiningFeature(feature)
+
+    End Sub
+    Private Sub iDelete_ItemClick(
+    sender As Object,
+    e As ItemClickEventArgs) Handles iDelete.ItemClick
+
+        DeleteSelectedEntities()
+
+    End Sub
+    Private Sub bbCreateLine_ItemClick(
+        sender As Object,
+        e As ItemClickEventArgs) Handles bbCreateLine.ItemClick
+
+        _activeCreateOperation = "Line"
+
+        dockPanelCreateHole.Show()
+
+        Dim filePath As String =
+            IO.Path.Combine(dataFolder, "LineDefinitions.json")
+
+        _holeArrangementDefinitions =
+            HoleArrangementDefinitionLoader.Load(filePath)
+
+        cbeHoleDefinition.Properties.Items.Clear()
+
+        For Each definition As HoleArrangementDefinition In
+            _holeArrangementDefinitions.Arrangements
+
+            cbeHoleDefinition.Properties.Items.Add(definition.Description)
+
+        Next
+
+        Dim lineDefinition As HoleArrangementDefinition =
+            _holeArrangementDefinitions.Arrangements.
+            FirstOrDefault(Function(a) a.ID = 101)
+
+        If lineDefinition Is Nothing Then
+            MessageBox.Show("Line 2 Pt definition not found.")
+            Return
+        End If
+
+        cbeHoleDefinition.SelectedIndex = 0
+
+        PopulateHoleArrangementGrid(lineDefinition)
+
+    End Sub
+
+    Private Sub vgCreateHoles_CustomDrawRowHeaderCell(sender As Object, e As CustomDrawRowHeaderCellEventArgs) Handles vgCreateHoles.CustomDrawRowHeaderCell
+        ' Only process category rows that currently have focus
+        If TypeOf e.Row Is CategoryRow AndAlso e.Focused Then
+
+            ' Optional: fill background first
+            e.Appearance.BackColor = Color.LightSkyBlue
+            e.Appearance.Options.UseBackColor = True
+            e.DefaultDraw()   ' or paint background yourself
+
+            ' Draw the focus rectangle
+            Dim rect As Rectangle = e.Bounds
+            rect.Width -= 1
+            rect.Height -= 1
+
+            Using pen As New Pen(Color.Black, 1)   ' or SystemColors.Highlight, Color.DodgerBlue, etc.
+                e.Cache.DrawRectangle(pen, rect)
+            End Using
+
+            e.Handled = True
+        End If
+    End Sub
+
+
+    Private Sub bbCreatePattern_ItemClick(
+    sender As Object,
+    e As ItemClickEventArgs) Handles bbCreatePattern.ItemClick
+
+        If CurrentProductionJob Is Nothing Then Return
+
+        'Capture the current selection.
+        Dim selected = _selectionManager.SelectedObjects
+
+        If selected.Count = 0 Then
+            MessageBox.Show(
+            "Please select geometry or manufacturing features.",
+            "Create Pattern",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Information)
+            Return
+        End If
+
+        Dim selectedEntities As New HashSet(Of GeoEntity)(
+        selected.OfType(Of GeoEntity)())
+
+        Dim selectedProfiles As New HashSet(Of GeoProfile)(
+        selected.OfType(Of GeoProfile)())
+
+        Dim selectedFeatures As New HashSet(Of MachiningFeature)(
+        selected.OfType(Of MachiningFeature)())
+
+        'Include geometry belonging to selected profiles.
+        For Each profile As GeoProfile In selectedProfiles
+            For Each entity As GeoEntity In profile.Entities
+                selectedEntities.Add(entity)
+            Next
+        Next
+
+        'Validate supported selection types.
+        If selectedEntities.Count = 0 AndAlso
+       selectedProfiles.Count = 0 AndAlso
+       selectedFeatures.Count = 0 Then
+
+            MessageBox.Show(
+            "Please select geometry, profiles, or manufacturing features.",
+            "Create Pattern",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Information)
+            Return
+        End If
+
+        Dim targetSheet As JobSheet = GetCurrentJobSheet()
+
+        If targetSheet Is Nothing Then
+            MessageBox.Show(
+            "A production job with exactly one sheet is required.",
+            "Create Pattern",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
+            Return
+        End If
+
+        Dim mm As MM3 = targetSheet.ManufacturingModel
+
+        If mm Is Nothing Then
+            MessageBox.Show(
+            "The current sheet has no Manufacturing Model.",
+            "Create Pattern",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
+            Return
+        End If
+
+        'Obtain Pattern information from the operator.
+        Dim patternName As String
+        Dim handleX As Double
+        Dim handleY As Double
+
+        Using dlg As New frmCreatePattern()
+
+            If dlg.ShowDialog(Me) <> DialogResult.OK Then
+                Return
+            End If
+
+            patternName = dlg.PatternName
+            handleX = dlg.HandleX
+            handleY = dlg.HandleY
+
+        End Using
+
+        'Create the Pattern definition.
+        Dim newPattern As New Pattern()
+
+        newPattern.ID =
+        If(mm.Patterns.Count = 0,
+           1,
+           mm.Patterns.Max(Function(p) p.ID) + 1)
+
+        newPattern.Description = patternName
+
+        'Transfer selected objects into the Pattern definition.
+        newPattern.Geometry.AddRange(selectedEntities)
+        newPattern.GeoProfiles.AddRange(selectedProfiles)
+        newPattern.Features.AddRange(selectedFeatures)
+
+        mm.Patterns.Add(newPattern)
+
+        'Remove WorkZone assignments belonging to
+        'the transferred objects.
+        mm.WorkZoneAssignments.RemoveAll(
+        Function(a) a IsNot Nothing AndAlso
+        (selectedEntities.Contains(TryCast(a.Entity, GeoEntity)) OrElse
+         selectedProfiles.Contains(TryCast(a.Entity, GeoProfile)) OrElse
+         selectedFeatures.Contains(TryCast(a.Entity, MachiningFeature))))
+
+
+        'Remove transferred manufacturing features from MM3.
+        For Each feature As MachiningFeature In selectedFeatures
+            mm.ManufacturingGeometry.Remove(feature)
+        Next
+
+        'Remove transferred objects from their original Parts.
+        For Each part As Part In targetSheet.Parts
+
+            If part Is Nothing Then Continue For
+
+            'Remove selected geometry.
+            For Each entity As GeoEntity In selectedEntities
+                part.Geometry.Remove(entity)
+            Next
+
+            'Remove selected manufacturing features.
+            For Each feature As MachiningFeature In selectedFeatures
+                part.Features.Remove(feature)
+            Next
+
+            'Remove complete selected profiles.
+            For Each profile As GeoProfile In selectedProfiles
+                part.GeoProfiles.Remove(profile)
+            Next
+
+            'Update remaining profiles affected by transferred geometry.
+            For Each profile As GeoProfile In part.GeoProfiles
+
+                Dim changed As Boolean = False
+
+                For Each selectedEntity As GeoEntity In selectedEntities
+
+                    If profile.Entities.Remove(selectedEntity) Then
+                        changed = True
+                    End If
+
+                Next
+
+                Dim removedSegments As Integer =
+                profile.Segments.RemoveAll(
+                    Function(s) selectedEntities.Contains(s.Entity))
+
+                If changed OrElse removedSegments > 0 Then
+                    profile.IsClosed = False
+                    profile.SignedArea = 0
+                End If
+
+            Next
+
+        Next
+
+        'Create the first Instance.
+        Dim newInstance As New PatternInstance()
+
+        newInstance.ID =
+        If(mm.PatternInstances.Count = 0,
+           1,
+           mm.PatternInstances.Max(Function(p) p.ID) + 1)
+
+        newInstance.PatternID = newPattern.ID
+
+        'Preserve V24 placement behavior.
+        newInstance.X = handleX
+        newInstance.Y = handleY
+        newInstance.Angle = 0
+
+        mm.PatternInstances.Add(newInstance)
+
+        'Clear the previous selection and hover.
+        _selectionManager.ClearHover()
+        _selectionManager.Clear()
+
+        'Rebuild selection registration and refresh the display.
+        BuildDrawables()
+        RefreshEntityList()
+        pnlPicmodeler.Invalidate()
+
+    End Sub
+
+    Private Function TransformPatternPoint(
+    x As Double,
+    y As Double,
+    instance As PatternInstance) As PointF
+
+        Return PatternGeometry.TransformPatternPoint(
+        x,
+        y,
+        instance)
+
+    End Function
+    Private Sub DrawPatternInstanceLine(
+    line As GeoLine,
+    instance As PatternInstance,
+    g As Graphics,
+    vt As ViewTransform,
+    panelHeight As Integer)
+
+        If line Is Nothing OrElse
+           line.StartPoint Is Nothing OrElse
+           line.EndPoint Is Nothing Then
+            Return
+        End If
+
+        'Respect the original geometry's layer visibility.
+        Dim layer As Layer = TryCast(line.Association, Layer)
+
+        If layer IsNot Nothing AndAlso Not layer.Visible Then
+            Return
+        End If
+
+        'Transform the original geometry into Instance coordinates.
+        Dim worldStart As PointF =
+            TransformPatternPoint(
+                line.StartPoint.X,
+                line.StartPoint.Y,
+                instance)
+
+        Dim worldEnd As PointF =
+            TransformPatternPoint(
+                line.EndPoint.X,
+                line.EndPoint.Y,
+                instance)
+
+        'Convert transformed world coordinates to screen coordinates.
+        Dim screenStart As PointF =
+            WorldToScreen(worldStart.X, worldStart.Y, vt, panelHeight)
+
+        Dim screenEnd As PointF =
+            WorldToScreen(worldEnd.X, worldEnd.Y, vt, panelHeight)
+
+        'Selection belongs to the Instance, not the original line.
+        Dim drawColor As Color = line.Color
+
+        If instance.IsSelected Then
+            drawColor = Color.Red
+        ElseIf instance.IsHovered Then
+            drawColor = Color.Red
+        End If
+
+        Using pen As New Pen(drawColor, 1.0F)
+            g.DrawLine(pen, screenStart, screenEnd)
+        End Using
+
+    End Sub
+
+
+    Private Sub DrawPatternInstanceCircle(
+    c As GeoCircle,
+    instance As PatternInstance,
+    g As Graphics,
+    vt As ViewTransform,
+    panelHeight As Integer)
+
+        If c Is Nothing OrElse
+       c.Center Is Nothing OrElse
+       instance Is Nothing Then
+            Return
+        End If
+
+        'Respect the original geometry's layer visibility.
+        Dim layer As Layer = TryCast(c.Association, Layer)
+
+        If layer IsNot Nothing AndAlso Not layer.Visible Then
+            Return
+        End If
+
+        'Transform the circle center into Instance coordinates.
+        Dim worldCenter As PointF =
+        TransformPatternPoint(
+            c.Center.X,
+            c.Center.Y,
+            instance)
+
+        'Convert transformed center to screen coordinates.
+        Dim screenCenter As PointF =
+        WorldToScreen(
+            worldCenter.X,
+            worldCenter.Y,
+            vt,
+            panelHeight)
+
+        'Rotation does not change a circle's radius.
+        Dim radius As Single = CSng(c.Radius * vt.Scale)
+
+        Dim p1 As New PointF(
+        screenCenter.X - radius,
+        screenCenter.Y - radius)
+
+        Dim p2 As New PointF(
+        screenCenter.X + radius,
+        screenCenter.Y + radius)
+
+        Dim rect As RectangleF =
+        HelperFunctions.RectFromPoints(p1, p2)
+
+        'Selection and hover belong to the Instance.
+        Dim drawColor As Color = c.Color
+
+        If instance.IsSelected OrElse instance.IsHovered Then
+            drawColor = Color.Red
+        End If
+
+        Using pen As New Pen(drawColor, 1.0F)
+            g.DrawEllipse(pen, rect)
+        End Using
+
+    End Sub
+
+
+    Private Sub DrawPatternInstancePoint(
+    pt As GeoPoint,
+    instance As PatternInstance,
+    g As Graphics,
+    vt As ViewTransform,
+    panelHeight As Integer)
+
+        If pt Is Nothing OrElse instance Is Nothing Then Exit Sub
+
+        'Transform Pattern geometry into Instance coordinates.
+        Dim worldPt As PointF =
+        TransformPatternPoint(
+            pt.X,
+            pt.Y,
+            instance)
+
+        Dim screenPt As PointF =
+        WorldToScreen(
+            worldPt.X,
+            worldPt.Y,
+            vt,
+            panelHeight)
+
+        Const PointSize As Single = 6.0F
+
+        Dim rect As New RectangleF(
+        screenPt.X - PointSize / 2.0F,
+        screenPt.Y - PointSize / 2.0F,
+        PointSize,
+        PointSize)
+
+        Dim drawColor As Color = pt.Color
+        Dim drawWidth As Single = 1.0F
+
+        If instance.IsSelected OrElse instance.IsHovered Then
+            drawColor = Color.Red
+        End If
+
+        If instance.IsHovered Then
+            drawWidth = 2.0F
+        End If
+
+        Using pen As New Pen(drawColor, drawWidth)
+            g.DrawRectangle(pen, rect.X, rect.Y, rect.Width, rect.Height)
+        End Using
+
+    End Sub
+
+    Private Sub DrawPatternInstanceArc(
+    a As GeoArc,
+    instance As PatternInstance,
+    g As Graphics,
+    vt As ViewTransform,
+    panelHeight As Integer)
+
+        If a Is Nothing OrElse
+       a.Center Is Nothing OrElse
+       instance Is Nothing Then
+            Return
+        End If
+
+        'Respect the original geometry's layer visibility.
+        Dim layer As Layer = TryCast(a.Association, Layer)
+
+        If layer IsNot Nothing AndAlso Not layer.Visible Then
+            Return
+        End If
+
+        'Transform the arc center into Instance coordinates.
+        Dim worldCenter As PointF =
+        TransformPatternPoint(
+            a.Center.X,
+            a.Center.Y,
+            instance)
+
+        Dim centerScreen As PointF =
+        WorldToScreen(
+            worldCenter.X,
+            worldCenter.Y,
+            vt,
+            panelHeight)
+
+        'Rotation does not change the arc radius.
+        Dim r As Single = CSng(a.Radius * vt.Scale)
+
+        Dim p1 As New PointF(
+        centerScreen.X - r,
+        centerScreen.Y - r)
+
+        Dim p2 As New PointF(
+        centerScreen.X + r,
+        centerScreen.Y + r)
+
+        Dim rect As RectangleF =
+        HelperFunctions.RectFromPoints(p1, p2)
+
+        'Preserve the original arc sweep.
+        Dim sweep As Single
+
+        If a.IsClockwise Then
+
+            sweep = CSng(a.StartAngle - a.EndAngle)
+
+            If sweep < 0 Then
+                sweep += 360
+            End If
+
+        Else
+
+            sweep = CSng(a.EndAngle - a.StartAngle)
+
+            If sweep < 0 Then
+                sweep += 360
+            End If
+
+        End If
+
+        'Apply Instance rotation to the arc orientation.
+        Dim rotatedStartAngle As Double =
+        a.StartAngle + instance.Angle
+
+        'Convert world angles to screen angles.
+        Dim startAngle As Single =
+        CSng(-rotatedStartAngle)
+
+        Dim sweepAngle As Single
+
+        If a.IsClockwise Then
+            sweepAngle = sweep
+        Else
+            sweepAngle = -sweep
+        End If
+
+        'Selection and hover belong to the Instance.
+        Dim drawColor As Color = a.Color
+
+        If instance.IsSelected OrElse instance.IsHovered Then
+            drawColor = Color.Red
+        End If
+
+        Using pen As New Pen(drawColor, 1.0F)
+            g.DrawArc(pen, rect, startAngle, sweepAngle)
+        End Using
+
+    End Sub
+
+
+
+
+    Private Sub BarShowInstanceText_CheckedChanged(sender As Object, e As ItemClickEventArgs) Handles BarShowInstanceText.CheckedChanged
+
+        _showInstanceText = BarShowInstanceText.Checked
+        pnlPicmodeler.Invalidate()
+
+    End Sub
+
+    Private Sub BarShowHandles_CheckedChanged(sender As Object, e As ItemClickEventArgs) Handles BarShowHandles.CheckedChanged
+
+        _showHandles = BarShowHandles.Checked
+        pnlPicmodeler.Invalidate()
+
+    End Sub
+
+    Private Sub DrawPatternInstanceHandle(
+    instance As PatternInstance,
+    g As Graphics,
+    vt As ViewTransform,
+    panelHeight As Integer)
+
+        If instance Is Nothing Then Return
+
+        If Not _showHandles Then Return
+
+        'The Instance X/Y coordinates define its anchor.
+        Dim screenPoint As PointF =
+            WorldToScreen(
+                instance.X,
+                instance.Y,
+                vt,
+                panelHeight)
+
+        'Keep the marker a constant size on screen.
+        Using font As New Font("Arial", 10.0F, FontStyle.Bold)
+
+            Using brush As New SolidBrush(Color.White)
+
+                Dim textSize As SizeF =
+                    g.MeasureString("@", font)
+
+                Dim drawX As Single =
+                    screenPoint.X - textSize.Width / 2.0F
+
+                Dim drawY As Single =
+                    screenPoint.Y - textSize.Height / 2.0F
+
+                g.DrawString(
+                    "@",
+                    font,
+                    brush,
+                    drawX,
+                    drawY)
+
+            End Using
+
+        End Using
+
+    End Sub
+
+    Private Function GetPatternInstanceLineBounds(
+    pattern As Pattern,
+    instance As PatternInstance) As RectangleF?
+
+        If pattern Is Nothing OrElse instance Is Nothing Then
+            Return Nothing
+        End If
+
+        Dim minX As Double = Double.PositiveInfinity
+        Dim minY As Double = Double.PositiveInfinity
+        Dim maxX As Double = Double.NegativeInfinity
+        Dim maxY As Double = Double.NegativeInfinity
+
+        For Each entity As GeoEntity In pattern.Geometry
+
+            If entity Is Nothing Then Continue For
+
+            'Respect the original geometry's layer visibility.
+            Dim layer As Layer = TryCast(entity.Association, Layer)
+
+            If layer IsNot Nothing AndAlso Not layer.Visible Then
+                Continue For
+            End If
+
+            If TypeOf entity Is GeoLine Then
+
+                Dim line As GeoLine = DirectCast(entity, GeoLine)
+
+                If line.StartPoint Is Nothing OrElse
+               line.EndPoint Is Nothing Then
+                    Continue For
+                End If
+
+                Dim p1 As PointF =
+                TransformPatternPoint(
+                    line.StartPoint.X,
+                    line.StartPoint.Y,
+                    instance)
+
+                Dim p2 As PointF =
+                TransformPatternPoint(
+                    line.EndPoint.X,
+                    line.EndPoint.Y,
+                    instance)
+
+                minX = Math.Min(minX, Math.Min(p1.X, p2.X))
+                minY = Math.Min(minY, Math.Min(p1.Y, p2.Y))
+
+                maxX = Math.Max(maxX, Math.Max(p1.X, p2.X))
+                maxY = Math.Max(maxY, Math.Max(p1.Y, p2.Y))
+
+            ElseIf TypeOf entity Is GeoCircle Then
+
+                Dim circle As GeoCircle = DirectCast(entity, GeoCircle)
+
+                If circle.Center Is Nothing Then
+                    Continue For
+                End If
+
+                'Transform the center into Instance coordinates.
+                Dim center As PointF =
+                TransformPatternPoint(
+                    circle.Center.X,
+                    circle.Center.Y,
+                    instance)
+
+                'Rotation does not change a circle's radius.
+                Dim radius As Double = circle.Radius
+
+                minX = Math.Min(minX, center.X - radius)
+                minY = Math.Min(minY, center.Y - radius)
+
+                maxX = Math.Max(maxX, center.X + radius)
+                maxY = Math.Max(maxY, center.Y + radius)
+
+
+            ElseIf TypeOf entity Is GeoArc Then
+
+                Dim arc As GeoArc = DirectCast(entity, GeoArc)
+
+                If arc.Center Is Nothing Then Continue For
+
+                'Transform the arc center into Instance coordinates.
+                Dim center As PointF =
+        TransformPatternPoint(
+            arc.Center.X,
+            arc.Center.Y,
+            instance)
+
+                Dim radius As Double = arc.Radius
+
+                'Calculate the rotated start and end angles.
+                Dim startAngle As Double =
+        arc.StartAngle + instance.Angle
+
+                Dim endAngle As Double =
+        arc.EndAngle + instance.Angle
+
+                'Determine the arc sweep in degrees.
+                Dim sweep As Double
+
+                If arc.IsClockwise Then
+                    sweep = (startAngle - endAngle + 360.0) Mod 360.0
+                Else
+                    sweep = (endAngle - startAngle + 360.0) Mod 360.0
+                End If
+
+                'Test endpoints and cardinal extrema.
+                Dim testAngles As Double() = {
+        startAngle,
+        endAngle,
+        0.0,
+        90.0,
+        180.0,
+        270.0
+    }
+
+                For Each angle As Double In testAngles
+
+                    Dim relativeAngle As Double
+
+                    If arc.IsClockwise Then
+                        relativeAngle =
+                (startAngle - angle + 360.0) Mod 360.0
+                    Else
+                        relativeAngle =
+                (angle - startAngle + 360.0) Mod 360.0
+                    End If
+
+                    If relativeAngle > sweep + 0.000001 Then
+                        Continue For
+                    End If
+
+                    Dim radians As Double = angle * Math.PI / 180.0
+
+                    Dim x As Double =
+            center.X + radius * Math.Cos(radians)
+
+                    Dim y As Double =
+            center.Y + radius * Math.Sin(radians)
+
+                    minX = Math.Min(minX, x)
+                    minY = Math.Min(minY, y)
+
+                    maxX = Math.Max(maxX, x)
+                    maxY = Math.Max(maxY, y)
+
+                Next
+
+
+            ElseIf TypeOf entity Is GeoPoint Then
+
+                Dim pt As GeoPoint = DirectCast(entity, GeoPoint)
+
+                'Transform the point into Instance coordinates.
+                Dim worldPt As PointF =
+        TransformPatternPoint(
+            pt.X,
+            pt.Y,
+            instance)
+
+                minX = Math.Min(minX, worldPt.X)
+                minY = Math.Min(minY, worldPt.Y)
+
+                maxX = Math.Max(maxX, worldPt.X)
+                maxY = Math.Max(maxY, worldPt.Y)
+
+
+            End If
+
+        Next
+
+        If Double.IsPositiveInfinity(minX) Then
+            Return Nothing
+        End If
+
+        Return New RectangleF(
+        CSng(minX),
+        CSng(minY),
+        CSng(maxX - minX),
+        CSng(maxY - minY))
+
+    End Function
+
+
+
+    Private Sub DrawPatternInstanceText(
+    pattern As Pattern,
+    instance As PatternInstance,
+    g As Graphics,
+    vt As ViewTransform,
+    panelHeight As Integer)
+
+        If pattern Is Nothing OrElse instance Is Nothing Then Return
+
+        If Not _showInstanceText Then Return
+
+        If String.IsNullOrWhiteSpace(pattern.Description) Then Return
+
+        'Get the transformed Instance bounding box.
+        Dim bounds As RectangleF? =
+        GetPatternInstanceLineBounds(pattern, instance)
+
+        If Not bounds.HasValue Then Return
+
+        'Calculate its center in world coordinates.
+        Dim centerX As Double =
+        bounds.Value.Left + bounds.Value.Width / 2.0
+
+        Dim centerY As Double =
+        bounds.Value.Top + bounds.Value.Height / 2.0
+
+        'Convert to screen coordinates.
+        Dim screenCenter As PointF =
+        WorldToScreen(centerX, centerY, vt, panelHeight)
+
+        'Draw centered, constant-size text.
+        Using font As New Font("Arial", 9.0F, FontStyle.Regular)
+
+            Using brush As New SolidBrush(Color.White)
+
+                Using format As New StringFormat()
+
+                    format.Alignment = StringAlignment.Center
+                    format.LineAlignment = StringAlignment.Center
+
+                    g.DrawString(
+                    pattern.Description,
+                    font,
+                    brush,
+                    screenCenter,
+                    format)
+
+                End Using
+
+            End Using
+
+        End Using
+
+    End Sub
+    Private Sub iSave_ItemClick(
+    sender As Object,
+    e As ItemClickEventArgs) Handles iSave.ItemClick
+
+        Dim targetSheet As JobSheet = GetCurrentJobSheet()
+
+        If targetSheet Is Nothing Then
+            MessageBox.Show(
+            "A production job with exactly one sheet is required.",
+            "Save",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Information)
+            Return
+        End If
+
+        Dim selectedPath As String = targetSheet.MM3FilePath
+
+        'If the sheet has never been saved, request a filename.
+        If String.IsNullOrWhiteSpace(selectedPath) Then
+
+            selectedPath = SelectMM3SavePath(Nothing)
+
+            If String.IsNullOrWhiteSpace(selectedPath) Then
+                Return
+            End If
+
+        End If
+
+        Try
+
+            Dim activeLayer As Layer =
+    TryCast(_activeAssociation, Layer)
+
+            If activeLayer IsNot Nothing Then
+
+                If Not targetSheet.Parts.Any(
+        Function(part) part.Layers.Any(
+            Function(layer) Object.ReferenceEquals(layer, activeLayer))) Then
+
+                    Throw New System.IO.InvalidDataException(
+            "The active layer does not belong to the current JobSheet.")
+
+                End If
+
+            End If
+
+            Dim nativeFile As MM3NativeFile =
+    MM3NativeFileService.BuildNativeFile(
+        CurrentProductionJob,
+        targetSheet,
+        CurrentJob,
+        selectedPath,
+        "JobSheet",
+        True,
+        activeLayer)
+
+            MM3NativeFileService.WriteNativeFile(
+            selectedPath,
+            nativeFile)
+
+            'Update the active filename only after successful save.
+            targetSheet.MM3FilePath = selectedPath
+
+        Catch ex As Exception
+
+            MessageBox.Show(
+            "Unable to save MM3 file." &
+            Environment.NewLine &
+            ex.ToString(),
+            "Save",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Error)
+
+        End Try
+
+    End Sub
+
+    Private Sub bbViewEntityList_ItemClick(sender As Object, e As ItemClickEventArgs) Handles bbViewEntityList.ItemClick
+        dockPanelEntityList.Show()
+    End Sub
+
+    Private Sub iSaveAs_ItemClick(
+    sender As Object,
+    e As ItemClickEventArgs) Handles iSaveAs.ItemClick
+
+        Dim targetSheet As JobSheet = GetCurrentJobSheet()
+
+        If targetSheet Is Nothing Then
+            MessageBox.Show(
+            "A production job with exactly one sheet is required.",
+            "Save As",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Information)
+            Return
+        End If
+
+        Dim selectedPath As String =
+        SelectMM3SavePath(targetSheet.MM3FilePath)
+
+        If String.IsNullOrWhiteSpace(selectedPath) Then
+            Return
+        End If
+
+
+        If Not String.IsNullOrWhiteSpace(targetSheet.MM3FilePath) Then
+
+            Dim currentPath As String =
+        System.IO.Path.GetFullPath(targetSheet.MM3FilePath)
+
+            Dim destinationPath As String =
+        System.IO.Path.GetFullPath(selectedPath)
+
+            If String.Equals(
+        currentPath,
+        destinationPath,
+        StringComparison.OrdinalIgnoreCase) Then
+
+                MessageBox.Show(
+            "The selected filename is already the active model." &
+            Environment.NewLine &
+            "Use Save to update the existing model, or " &
+            "choose a different filename for Save As.",
+            "Save As",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Information)
+
+                Return
+
+            End If
+
+        End If
+
+        Try
+
+
+            Dim activeLayer As Layer =
+    TryCast(_activeAssociation, Layer)
+
+            If activeLayer IsNot Nothing Then
+
+                If Not targetSheet.Parts.Any(
+        Function(part) part.Layers.Any(
+            Function(layer) Object.ReferenceEquals(layer, activeLayer))) Then
+
+                    Throw New System.IO.InvalidDataException(
+            "The active layer does not belong to the current JobSheet.")
+
+                End If
+
+            End If
+
+            Dim nativeFile As MM3NativeFile =
+    MM3NativeFileService.BuildNativeFile(
+        CurrentProductionJob,
+        targetSheet,
+        CurrentJob,
+        selectedPath,
+        "JobSheet",
+        True,
+        activeLayer)
+
+            MM3NativeFileService.WriteNativeFile(
+            selectedPath,
+            nativeFile)
+
+            'Update the active filename only after a successful write.
+            targetSheet.MM3FilePath = selectedPath
+
+        Catch ex As Exception
+
+            MessageBox.Show(
+            "Unable to save MM3 file." &
+            Environment.NewLine &
+            ex.ToString(),
+            "Save As",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Error)
+
+        End Try
+
+    End Sub
+
+    Private Function SelectMM3SavePath(
+        Optional suggestedPath As String = Nothing) As String
+
+        With dlgFileSaveDialog
+            .Title = "Save WE-CIM Model"
+            .FilterIndex = 1
+            .DefaultExt = "mm3"
+            .AddExtension = True
+            .FileName = If(suggestedPath, String.Empty)
+        End With
+
+        If dlgFileSaveDialog.ShowDialog(Me) <> DialogResult.OK Then
+            Return Nothing
+        End If
+
+        Return dlgFileSaveDialog.FileName
+
+    End Function
+
+    Private Function GetGeometryDisplayName(entity As GeoEntity) As String
+
+        If entity Is Nothing Then Return String.Empty
+
+        If TypeOf entity Is GeoLine Then
+            Return "Line"
+
+        ElseIf TypeOf entity Is GeoCircle Then
+            Return "Circle"
+
+        ElseIf TypeOf entity Is GeoArc Then
+            Return "Arc"
+
+        ElseIf TypeOf entity Is GeoPoint Then
+            Return "Point"
+
+        End If
+
+        Return entity.GetType().Name
+
+    End Function
+
+    Private Sub iNew_ItemClick(
+    sender As Object,
+    e As ItemClickEventArgs) Handles iNew.ItemClick
+
+        Using frm As New frmNewProject()
+
+            If frm.ShowDialog() <> DialogResult.OK Then
+                Return
+            End If
+
+            ' Preserve Job-level information.
+            PendingCustomerName = frm.CustomerName
+            PendingOrderPO = frm.OrderPO
+            PendingDueDate = frm.DueDate
+
+            ' Create the new production job.
+            If Not CreateNewProductionJob() Then
+                Return
+            End If
+
+            ' Establish the initial active layer.
+            Dim initialLayer As Layer =
+            CurrentProductionJob.JobSheets(0).Parts(0).Layers.
+            First(Function(layer) String.Equals(
+                layer.Name,
+                "Layer_1",
+                StringComparison.OrdinalIgnoreCase))
+
+            OnActiveLayerChanged(initialLayer)
+
+            ' Clear previous selection.
+            _selectionManager.Clear()
+
+            ' Clear legacy CAD collections.
+            _cadEntities = New List(Of CadEntity)
+            _visibleEntities = New List(Of CadEntity)
+
+            ' Clear the previous DXF filename.
+            _selectedDxfPath = String.Empty
+
+            ' Enable rendering.
+            _DoDrawUI = True
+            _sceneReady = True
+
+            ' Rebuild geometry and selection registration.
+            BuildDrawables()
+
+            ' Refresh the user interface.
+            InitializeWorkZonesPanel()
+            InitializeEntityList()
+            RefreshEntityList()
+
+            pnlPicmodeler.Invalidate()
+
+        End Using
+
+    End Sub
+
+    Private Function TryReturnTangentEntityToControl(
+        parameterName As String,
+        mouseScreen As Point) As Boolean
+
+        Dim runtimeValue As HoleParameterValue = Nothing
+
+        If Not _holeParameterValues.TryGetValue(
+            parameterName, runtimeValue) Then
+
+            Return False
+
+        End If
+
+        'Use the actual mouse location, not the snapped point.
+        Dim worldPoint As PointF =
+            ScreenToWorld(
+                mouseScreen,
+                myTransform,
+                pnlPicmodeler.ClientSize.Height)
+
+        Dim scale As Single =
+            Math.Max(CSng(myTransform.Scale), 0.0001F)
+
+        Dim tolWorld As Single =
+            Math.Max(HitTolerancePx / scale, 0.1F)
+
+        Dim entity As GeoEntity =
+            _selectionManager.HitTestTangentEntity(
+                worldPoint, tolWorld)
+
+        If entity Is Nothing Then Return False
+
+        Dim tangent As New TangentSelection With {
+            .Entity = entity,
+            .PickPoint = worldPoint
+        }
+
+        runtimeValue.EnteredValue = entity.ID.ToString()
+        runtimeValue.EvaluatedValue = tangent
+        runtimeValue.IsValid = True
+
+        Dim tangentRow = FindHoleGridRow(parameterName)
+
+        If tangentRow IsNot Nothing Then
+
+            _updatingHoleGrid = True
+
+            Try
+                tangentRow.Properties.Value = entity.ID.ToString()
+            Finally
+                _updatingHoleGrid = False
+            End Try
+
+        End If
+
+        If parameterName = "stan" Then
+
+            'Advance to End Pt or End Tan.
+            Dim nextRow = FindHoleGridRow("catHoleSection2")
+
+            If nextRow IsNot Nothing Then
+
+                vgCreateHoles.FocusedRow = nextRow
+                vgCreateHoles.Focus()
+
+            End If
+
+        ElseIf parameterName = "etan" Then
+
+            Select Case _activeCreateOperation
+
+                Case "Arc"
+
+                    'Advance to Radius.
+                    Dim nextRow = FindHoleGridRow("catHoleSection3")
+
+                    If nextRow IsNot Nothing Then
+
+                        vgCreateHoles.FocusedRow = nextRow
+                        vgCreateHoles.Focus()
+
+                    End If
+
+                Case Else
+
+                    'All graphical input is complete.
+                    btnAcceptHole.Focus()
+
+            End Select
+
+        End If
+
+        pnlPicmodeler.Invalidate()
+
+        Return True
+
+    End Function
+
+    Private Sub AcceptLineStartTanEndPt()
+
+        Dim requiredParameters As String() =
+            {"stan", "pe_x", "pe_y"}
+
+        For Each parameterName As String In requiredParameters
+
+            Dim parameterValue As HoleParameterValue = Nothing
+
+            If Not _holeParameterValues.TryGetValue(
+                parameterName, parameterValue) Then
+
+                MessageBox.Show(
+                    "Missing required parameter: " & parameterName,
+                    "Create Line",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning)
+
+                Return
+
+            End If
+
+            If Not parameterValue.IsValid OrElse
+               parameterValue.EvaluatedValue Is Nothing Then
+
+                MessageBox.Show(
+                    "Please enter a valid value for " & parameterName,
+                    "Create Line",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning)
+
+                Return
+
+            End If
+
+        Next
+
+        Dim x2 As Double =
+            Convert.ToDouble(_holeParameterValues("pe_x").EvaluatedValue)
+
+        Dim y2 As Double =
+            Convert.ToDouble(_holeParameterValues("pe_y").EvaluatedValue)
+
+        Dim tangent As TangentSelection =
+            TryCast(_holeParameterValues("stan").EvaluatedValue,
+                    TangentSelection)
+
+        If tangent Is Nothing Then
+
+            MessageBox.Show(
+                "Please select a Start Tan entity.",
+                "Create Line",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
+
+            Return
+
+        End If
+
+        Dim x1 As Double
+        Dim y1 As Double
+
+        If Not TangentGeometry.TryGetTangentPoint(
+            x2, y2, tangent, x1, y1) Then
+
+            MessageBox.Show(
+                "No valid tangent solution exists.",
+                "Create Line",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
+
+            Return
+
+        End If
+
+        Dim targetSheet As JobSheet = GetCurrentJobSheet()
+
+        If targetSheet Is Nothing Then
+
+            MessageBox.Show(
+                "A production job with exactly one sheet is required.",
+                "Create Line",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
+
+            Return
+
+        End If
+
+        If targetSheet.Parts Is Nothing OrElse
+           targetSheet.Parts.Count <> 1 Then
+
+            MessageBox.Show(
+                "The current sheet must contain exactly one Part.",
+                "Create Line",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
+
+            Return
+
+        End If
+
+        Dim targetPart As Part = targetSheet.Parts(0)
+
+        Dim creator As New CreateGeo()
+
+        Dim newLine As GeoLine =
+            creator.CreateLine(x1, y1, x2, y2)
+
+        If newLine Is Nothing Then
+
+            MessageBox.Show(
+        "The specified parameters do not produce a valid line.",
+        "Create Line",
+        MessageBoxButtons.OK,
+        MessageBoxIcon.Warning)
+
+            Return
+
+        End If
+        newLine.Association = _activeAssociation
+
+        targetPart.Geometry.Add(newLine)
+
+        BuildDrawables()
+
+        RefreshEntityList()
+        pnlPicmodeler.Invalidate()
+
+        'Return focus to Start Tan.
+        Dim startTangentRow = FindHoleGridRow("catHoleSection1")
+
+        If startTangentRow IsNot Nothing Then
+            vgCreateHoles.FocusedRow = startTangentRow
+            vgCreateHoles.Focus()
+        End If
+
+    End Sub
+
+
+
+    Private Sub AcceptLineStartTanEndTan()
+
+        Dim startValue As HoleParameterValue = Nothing
+        Dim endValue As HoleParameterValue = Nothing
+
+        If Not _holeParameterValues.TryGetValue(
+            "stan", startValue) OrElse
+           Not _holeParameterValues.TryGetValue(
+            "etan", endValue) Then
+
+            MessageBox.Show(
+                "Missing required tangent parameters.",
+                "Create Line",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
+
+            Return
+
+        End If
+
+        Dim startTangent As TangentSelection =
+            TryCast(startValue.EvaluatedValue, TangentSelection)
+
+        Dim endTangent As TangentSelection =
+            TryCast(endValue.EvaluatedValue, TangentSelection)
+
+        If Not startValue.IsValid OrElse
+           startTangent Is Nothing Then
+
+            MessageBox.Show(
+                "Please select a Start Tan entity.",
+                "Create Line",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
+
+            Return
+
+        End If
+
+        If Not endValue.IsValid OrElse
+           endTangent Is Nothing Then
+
+            MessageBox.Show(
+                "Please select an End Tan entity.",
+                "Create Line",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
+
+            Return
+
+        End If
+
+        Dim x1 As Double
+        Dim y1 As Double
+        Dim x2 As Double
+        Dim y2 As Double
+
+        If Not TangentGeometry.TryGetCommonTangent(
+            startTangent,
+            endTangent,
+            x1, y1,
+            x2, y2) Then
+
+            MessageBox.Show(
+                "No valid common tangent solution exists.",
+                "Create Line",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
+
+            Return
+
+        End If
+
+        Dim targetSheet As JobSheet = GetCurrentJobSheet()
+
+        If targetSheet Is Nothing Then
+
+            MessageBox.Show(
+                "A production job with exactly one sheet is required.",
+                "Create Line",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
+
+            Return
+
+        End If
+
+        If targetSheet.Parts Is Nothing OrElse
+           targetSheet.Parts.Count <> 1 Then
+
+            MessageBox.Show(
+                "The current sheet must contain exactly one Part.",
+                "Create Line",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
+
+            Return
+
+        End If
+
+        Dim targetPart As Part = targetSheet.Parts(0)
+
+        Dim creator As New CreateGeo()
+
+        Dim newLine As GeoLine =
+            creator.CreateLine(x1, y1, x2, y2)
+
+        If newLine Is Nothing Then
+
+            MessageBox.Show(
+        "The specified parameters do not produce a valid line.",
+        "Create Line",
+        MessageBoxButtons.OK,
+        MessageBoxIcon.Warning)
+
+            Return
+
+        End If
+
+        newLine.Association = _activeAssociation
+
+        targetPart.Geometry.Add(newLine)
+
+        BuildDrawables()
+
+        RefreshEntityList()
+        pnlPicmodeler.Invalidate()
+
+        'Return focus to Start Tan.
+        Dim startTangentRow = FindHoleGridRow("catHoleSection1")
+
+        If startTangentRow IsNot Nothing Then
+            vgCreateHoles.FocusedRow = startTangentRow
+            vgCreateHoles.Focus()
+        End If
+
+    End Sub
+    Private Sub bbCreateArc_ItemClick(
+    sender As Object,
+    e As ItemClickEventArgs
+) Handles bbCreateArc.ItemClick
+
+        _activeCreateOperation = "Arc"
+
+        dockPanelCreateHole.Show()
+
+        Dim filePath As String =
+        IO.Path.Combine(
+            dataFolder,
+            "ArcDefinitions.json")
+
+        _holeArrangementDefinitions =
+        HoleArrangementDefinitionLoader.Load(filePath)
+
+        Dim definitions As HoleArrangementDefinitions =
+        _holeArrangementDefinitions
+
+        cbeHoleDefinition.Properties.Items.Clear()
+
+        For Each arrangement As HoleArrangementDefinition In definitions.Arrangements
+
+            cbeHoleDefinition.Properties.Items.Add(
+            arrangement.Description)
+
+        Next
+
+        Dim definition As HoleArrangementDefinition =
+        definitions.Arrangements.FirstOrDefault(
+            Function(a) a.ID = 201)
+
+        If definition Is Nothing Then
+
+            MessageBox.Show(
+            "Center Pt / Radius definition not found.")
+
+            Return
+
+        End If
+
+        cbeHoleDefinition.SelectedIndex = 0
+
+        PopulateHoleArrangementGrid(definition)
+
+    End Sub
+
+    Private Sub AcceptCircleCenterRadius()
+
+        Dim requiredParameters As String() = {
+            "pc_x",
+            "pc_y",
+            "radius",
+            "direction"
+        }
+
+        For Each parameterName As String In requiredParameters
+
+            Dim parameterValue As HoleParameterValue = Nothing
+
+            If Not _holeParameterValues.TryGetValue(
+                parameterName, parameterValue) OrElse
+               Not parameterValue.IsValid OrElse
+               parameterValue.EvaluatedValue Is Nothing Then
+
+                MessageBox.Show(
+                    "Invalid or missing parameter: " & parameterName,
+                    "Create Circle",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning)
+
+                Return
+
+            End If
+
+        Next
+
+        Dim centerX As Double =
+            CDbl(_holeParameterValues("pc_x").EvaluatedValue)
+
+        Dim centerY As Double =
+            CDbl(_holeParameterValues("pc_y").EvaluatedValue)
+
+        Dim radius As Double =
+            CDbl(_holeParameterValues("radius").EvaluatedValue)
+
+        Dim direction As String =
+            Convert.ToString(
+                _holeParameterValues("direction").EvaluatedValue)
+
+        If radius <= 0.0 OrElse
+           Double.IsNaN(radius) OrElse
+           Double.IsInfinity(radius) Then
+
+            MessageBox.Show(
+                "Radius must be greater than zero.",
+                "Create Circle",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
+
+            Return
+
+        End If
+
+        If direction <> "CW" AndAlso direction <> "CCW" Then
+
+            MessageBox.Show(
+                "Invalid Circle direction.",
+                "Create Circle",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
+
+            Return
+
+        End If
+
+        Dim isClockwise As Boolean = (direction = "CW")
+
+        Dim targetSheet As JobSheet = GetCurrentJobSheet()
+
+        If targetSheet Is Nothing Then
+
+            MessageBox.Show(
+                "A production job with exactly one sheet is required.")
+
+            Return
+
+        End If
+
+        If targetSheet.Parts Is Nothing OrElse
+           targetSheet.Parts.Count <> 1 Then
+
+            MessageBox.Show(
+                "The current sheet must contain exactly one Part.")
+
+            Return
+
+        End If
+
+        Dim targetPart As Part = targetSheet.Parts(0)
+
+        Dim creator As New CreateGeo()
+
+        Dim newCircle As GeoCircle =
+    creator.CreateCircle(
+        centerX,
+        centerY,
+        radius,
+        isClockwise)
+
+        If newCircle Is Nothing Then
+
+            MessageBox.Show(
+        "The specified parameters do not produce a valid circle.",
+        "Create Circle",
+        MessageBoxButtons.OK,
+        MessageBoxIcon.Warning)
+
+            Return
+
+        End If
+
+        newCircle.Association = _activeAssociation
+
+        newCircle.Association = _activeAssociation
+
+        targetPart.Geometry.Add(newCircle)
+
+        BuildDrawables()
+
+        RefreshEntityList()
+
+        pnlPicmodeler.Invalidate()
+
+        'Return focus to Center Pt.
+        Dim centerPointRow = FindHoleGridRow("catHoleSection1")
+
+        If centerPointRow IsNot Nothing Then
+
+            vgCreateHoles.FocusedRow = centerPointRow
+            vgCreateHoles.Focus()
+
+        End If
+
+    End Sub
+
+    Private Sub AcceptArcThreePoints()
+
+        Dim requiredParameters As String() = {
+            "ps_x", "ps_y",
+            "pe_x", "pe_y",
+            "pi_x", "pi_y"
+        }
+
+        For Each parameterName As String In requiredParameters
+
+            If Not _holeParameterValues.ContainsKey(parameterName) Then
+                MessageBox.Show("Missing parameter: " & parameterName)
+                Return
+            End If
+
+            Dim parameter = _holeParameterValues(parameterName)
+
+            If Not parameter.IsValid OrElse
+               parameter.EvaluatedValue Is Nothing Then
+
+                MessageBox.Show("Invalid parameter: " & parameterName)
+                Return
+
+            End If
+
+        Next
+
+        Dim startX As Double =
+            CDbl(_holeParameterValues("ps_x").EvaluatedValue)
+
+        Dim startY As Double =
+            CDbl(_holeParameterValues("ps_y").EvaluatedValue)
+
+        Dim endX As Double =
+            CDbl(_holeParameterValues("pe_x").EvaluatedValue)
+
+        Dim endY As Double =
+            CDbl(_holeParameterValues("pe_y").EvaluatedValue)
+
+        Dim intX As Double =
+            CDbl(_holeParameterValues("pi_x").EvaluatedValue)
+
+        Dim intY As Double =
+            CDbl(_holeParameterValues("pi_y").EvaluatedValue)
+
+        Dim targetSheet As JobSheet = GetCurrentJobSheet()
+
+        If targetSheet Is Nothing Then Return
+
+        If targetSheet.Parts.Count <> 1 Then
+
+            MessageBox.Show(
+                "The current sheet must contain exactly one Part.")
+
+            Return
+
+        End If
+
+        Dim targetPart As Part = targetSheet.Parts(0)
+
+        Dim creator As New CreateGeo
+
+        Dim newArc As GeoArc =
+            creator.CreateArcThreePoints(
+                startX,
+                startY,
+                endX,
+                endY,
+                intX,
+                intY)
+
+        If newArc Is Nothing Then
+
+            MessageBox.Show(
+                "Cannot create an Arc from the specified points." &
+                vbCrLf &
+                "The points are coincident or collinear.",
+                "Create Arc")
+
+            Return
+
+        End If
+
+        newArc.Association = _activeAssociation
+
+        targetPart.Geometry.Add(newArc)
+
+        BuildDrawables()
+
+        RefreshEntityList()
+
+        pnlPicmodeler.Invalidate()
+
+        Dim startRow = FindHoleGridRow("catHoleSection1")
+
+        If startRow IsNot Nothing Then
+
+            vgCreateHoles.FocusedRow = startRow
+
+            vgCreateHoles.OptionsSelectionAndFocus.
+                EnableAppearanceFocusedRow = True
+
+            vgCreateHoles.OptionsView.ShowFocusedFrame = True
+
+            vgCreateHoles.Focus()
+
+        End If
+
+    End Sub
+
+    Private Sub AcceptArcStartEndRadius()
+
+        Dim requiredParameters As String() = {
+            "ps_x", "ps_y",
+            "pe_x", "pe_y",
+            "radius", "direction", "solution"
+        }
+
+        For Each parameterName As String In requiredParameters
+
+            If Not _holeParameterValues.ContainsKey(parameterName) Then
+                MessageBox.Show("Missing parameter: " & parameterName)
+                Return
+            End If
+
+            Dim parameter = _holeParameterValues(parameterName)
+
+            If Not parameter.IsValid OrElse
+               parameter.EvaluatedValue Is Nothing Then
+
+                MessageBox.Show("Invalid parameter: " & parameterName)
+                Return
+
+            End If
+
+        Next
+
+        Dim startX As Double =
+            CDbl(_holeParameterValues("ps_x").EvaluatedValue)
+
+        Dim startY As Double =
+            CDbl(_holeParameterValues("ps_y").EvaluatedValue)
+
+        Dim endX As Double =
+            CDbl(_holeParameterValues("pe_x").EvaluatedValue)
+
+        Dim endY As Double =
+            CDbl(_holeParameterValues("pe_y").EvaluatedValue)
+
+        Dim radius As Double =
+            CDbl(_holeParameterValues("radius").EvaluatedValue)
+
+        Dim direction As String =
+            Convert.ToString(
+                _holeParameterValues("direction").EvaluatedValue)
+
+        Dim solution As String =
+            Convert.ToString(
+                _holeParameterValues("solution").EvaluatedValue)
+
+        If direction <> "CW" AndAlso direction <> "CCW" Then
+
+            MessageBox.Show("Invalid Arc Direction.", "Create Arc")
+            Return
+
+        End If
+
+        If solution <> "Small" AndAlso solution <> "Large" Then
+
+            MessageBox.Show("Invalid Arc Solution.", "Create Arc")
+            Return
+
+        End If
+
+        Dim isClockwise As Boolean = (direction = "CW")
+        Dim isLarge As Boolean = (solution = "Large")
+
+        Dim targetSheet As JobSheet = GetCurrentJobSheet()
+
+        If targetSheet Is Nothing Then Return
+
+        If targetSheet.Parts.Count <> 1 Then
+
+            MessageBox.Show(
+                "The current sheet must contain exactly one Part.")
+
+            Return
+
+        End If
+
+        Dim targetPart As Part = targetSheet.Parts(0)
+
+        Dim creator As New CreateGeo
+
+        Dim newArc As GeoArc =
+            creator.CreateArcStartEndRadius(
+                startX,
+                startY,
+                endX,
+                endY,
+                radius,
+                isClockwise,
+                isLarge)
+
+        If newArc Is Nothing Then
+
+            MessageBox.Show(
+                "Cannot create an Arc from the specified parameters." &
+                vbCrLf &
+                "Verify the Start Point, End Point and Radius.",
+                "Create Arc")
+
+            Return
+
+        End If
+
+        newArc.Association = _activeAssociation
+
+        targetPart.Geometry.Add(newArc)
+
+        BuildDrawables()
+
+        RefreshEntityList()
+
+        pnlPicmodeler.Invalidate()
+
+        Dim startRow = FindHoleGridRow("catHoleSection1")
+
+        If startRow IsNot Nothing Then
+
+            vgCreateHoles.FocusedRow = startRow
+
+            vgCreateHoles.OptionsSelectionAndFocus.
+                EnableAppearanceFocusedRow = True
+
+            vgCreateHoles.OptionsView.ShowFocusedFrame = True
+
+            vgCreateHoles.Focus()
+
+        End If
+
+    End Sub
+
+    Private Sub AcceptArcStartCenterAngle()
+
+        Dim requiredParameters As String() = {
+            "ps_x", "ps_y",
+            "pc_x", "pc_y",
+            "angle", "direction"
+        }
+
+        For Each parameterName As String In requiredParameters
+
+            If Not _holeParameterValues.ContainsKey(parameterName) Then
+                MessageBox.Show("Missing parameter: " & parameterName)
+                Return
+            End If
+
+            Dim parameter = _holeParameterValues(parameterName)
+
+            If Not parameter.IsValid OrElse
+               parameter.EvaluatedValue Is Nothing Then
+
+                MessageBox.Show("Invalid parameter: " & parameterName)
+                Return
+
+            End If
+
+        Next
+
+        Dim startX As Double =
+            CDbl(_holeParameterValues("ps_x").EvaluatedValue)
+
+        Dim startY As Double =
+            CDbl(_holeParameterValues("ps_y").EvaluatedValue)
+
+        Dim centerX As Double =
+            CDbl(_holeParameterValues("pc_x").EvaluatedValue)
+
+        Dim centerY As Double =
+            CDbl(_holeParameterValues("pc_y").EvaluatedValue)
+
+        Dim angle As Double =
+            CDbl(_holeParameterValues("angle").EvaluatedValue)
+
+        Dim direction As String =
+            Convert.ToString(
+                _holeParameterValues("direction").EvaluatedValue)
+
+        If direction <> "CW" AndAlso direction <> "CCW" Then
+
+            MessageBox.Show("Invalid Arc Direction.", "Create Arc")
+            Return
+
+        End If
+
+        Dim isClockwise As Boolean = (direction = "CW")
+
+        Dim targetSheet As JobSheet = GetCurrentJobSheet()
+
+        If targetSheet Is Nothing Then Return
+
+        If targetSheet.Parts.Count <> 1 Then
+
+            MessageBox.Show(
+                "The current sheet must contain exactly one Part.")
+
+            Return
+
+        End If
+
+        Dim targetPart As Part = targetSheet.Parts(0)
+
+        Dim creator As New CreateGeo
+
+        Dim newEntity As GeoEntity =
+            creator.CreateArcStartCenterAngle(
+                startX,
+                startY,
+                centerX,
+                centerY,
+                angle,
+                isClockwise)
+
+        If newEntity Is Nothing Then
+
+            MessageBox.Show(
+                "Cannot create geometry from the specified parameters." &
+                vbCrLf &
+                "Verify the Start Point, Center Point and Angle.",
+                "Create Arc")
+
+            Return
+
+        End If
+
+        newEntity.Association = _activeAssociation
+
+        targetPart.Geometry.Add(newEntity)
+
+        BuildDrawables()
+
+        RefreshEntityList()
+
+        pnlPicmodeler.Invalidate()
+
+        Dim startRow = FindHoleGridRow("catHoleSection1")
+
+        If startRow IsNot Nothing Then
+
+            vgCreateHoles.FocusedRow = startRow
+
+            vgCreateHoles.OptionsSelectionAndFocus.
+                EnableAppearanceFocusedRow = True
+
+            vgCreateHoles.OptionsView.ShowFocusedFrame = True
+
+            vgCreateHoles.Focus()
+
+        End If
+
+    End Sub
+
+    Private Sub AcceptArcStartCenterEnd()
+
+        Dim requiredParameters As String() = {
+            "ps_x", "ps_y",
+            "pc_x", "pc_y",
+            "pe_x", "pe_y",
+            "direction"
+        }
+
+        For Each parameterName As String In requiredParameters
+
+            If Not _holeParameterValues.ContainsKey(parameterName) Then
+                MessageBox.Show("Missing parameter: " & parameterName)
+                Return
+            End If
+
+            Dim parameter = _holeParameterValues(parameterName)
+
+            If Not parameter.IsValid OrElse
+               parameter.EvaluatedValue Is Nothing Then
+
+                MessageBox.Show("Invalid parameter: " & parameterName)
+                Return
+
+            End If
+
+        Next
+
+        Dim startX As Double =
+            CDbl(_holeParameterValues("ps_x").EvaluatedValue)
+
+        Dim startY As Double =
+            CDbl(_holeParameterValues("ps_y").EvaluatedValue)
+
+        Dim centerX As Double =
+            CDbl(_holeParameterValues("pc_x").EvaluatedValue)
+
+        Dim centerY As Double =
+            CDbl(_holeParameterValues("pc_y").EvaluatedValue)
+
+        Dim endX As Double =
+            CDbl(_holeParameterValues("pe_x").EvaluatedValue)
+
+        Dim endY As Double =
+            CDbl(_holeParameterValues("pe_y").EvaluatedValue)
+
+        Dim direction As String =
+            Convert.ToString(
+                _holeParameterValues("direction").EvaluatedValue)
+
+        If direction <> "CW" AndAlso direction <> "CCW" Then
+
+            MessageBox.Show("Invalid Arc Direction.", "Create Arc")
+            Return
+
+        End If
+
+        Dim isClockwise As Boolean = (direction = "CW")
+
+        Dim targetSheet As JobSheet = GetCurrentJobSheet()
+
+        If targetSheet Is Nothing Then Return
+
+        If targetSheet.Parts.Count <> 1 Then
+
+            MessageBox.Show(
+                "The current sheet must contain exactly one Part.")
+
+            Return
+
+        End If
+
+        Dim targetPart As Part = targetSheet.Parts(0)
+
+        Dim creator As New CreateGeo
+
+        Dim newArc As GeoArc =
+            creator.CreateArcStartCenterEnd(
+                startX,
+                startY,
+                centerX,
+                centerY,
+                endX,
+                endY,
+                isClockwise)
+
+        If newArc Is Nothing Then
+
+            MessageBox.Show(
+                "Cannot create an Arc from the specified points." &
+                vbCrLf &
+                "Start and End Points must be distinct and lie " &
+                "on the same circumference with a nonzero Radius.",
+                "Create Arc")
+
+            Return
+
+        End If
+
+        newArc.Association = _activeAssociation
+
+        targetPart.Geometry.Add(newArc)
+
+        BuildDrawables()
+
+        RefreshEntityList()
+
+        pnlPicmodeler.Invalidate()
+
+        Dim startRow = FindHoleGridRow("catHoleSection1")
+
+        If startRow IsNot Nothing Then
+
+            vgCreateHoles.FocusedRow = startRow
+
+            vgCreateHoles.OptionsSelectionAndFocus.
+                EnableAppearanceFocusedRow = True
+
+            vgCreateHoles.OptionsView.ShowFocusedFrame = True
+
+            vgCreateHoles.Focus()
+
+        End If
+
+    End Sub
+
+
+    Private Sub AcceptArcStartPointEndTangent()
+
+        Dim requiredParameters As String() = {
+            "ps_x", "ps_y",
+            "etan", "radius", "direction"
+        }
+
+        For Each parameterName As String In requiredParameters
+
+            If Not _holeParameterValues.ContainsKey(parameterName) Then
+                MessageBox.Show("Missing parameter: " & parameterName)
+                Return
+            End If
+
+            Dim parameter = _holeParameterValues(parameterName)
+
+            If Not parameter.IsValid OrElse
+               parameter.EvaluatedValue Is Nothing Then
+
+                MessageBox.Show("Invalid parameter: " & parameterName)
+                Return
+
+            End If
+
+        Next
+
+        Dim startX As Double =
+            CDbl(_holeParameterValues("ps_x").EvaluatedValue)
+
+        Dim startY As Double =
+            CDbl(_holeParameterValues("ps_y").EvaluatedValue)
+
+        Dim radius As Double =
+            CDbl(_holeParameterValues("radius").EvaluatedValue)
+
+        Dim direction As String =
+            Convert.ToString(
+                _holeParameterValues("direction").EvaluatedValue)
+
+        Dim tangent As TangentSelection =
+            TryCast(
+                _holeParameterValues("etan").EvaluatedValue,
+                TangentSelection)
+
+        If tangent Is Nothing OrElse tangent.Entity Is Nothing Then
+
+            MessageBox.Show(
+                "Select an End Tan entity.",
+                "Create Arc")
+
+            Return
+
+        End If
+
+        If direction <> "CW" AndAlso direction <> "CCW" Then
+
+            MessageBox.Show("Invalid Arc Direction.", "Create Arc")
+            Return
+
+        End If
+
+        Dim isClockwise As Boolean = (direction = "CW")
+
+        Dim targetSheet As JobSheet = GetCurrentJobSheet()
+
+        If targetSheet Is Nothing Then Return
+
+        If targetSheet.Parts.Count <> 1 Then
+
+            MessageBox.Show(
+                "The current sheet must contain exactly one Part.")
+
+            Return
+
+        End If
+
+        Dim targetPart As Part = targetSheet.Parts(0)
+
+        Dim creator As New CreateGeo
+
+        Dim newArc As GeoArc =
+            creator.CreateArcStartPointEndTangent(
+                startX,
+                startY,
+                tangent,
+                radius,
+                isClockwise)
+
+        If newArc Is Nothing Then
+
+            MessageBox.Show(
+                "No valid tangent Arc solution exists." &
+                vbCrLf &
+                "Verify the Start Point, tangent entity and Radius.",
+                "Create Arc")
+
+            Return
+
+        End If
+
+        newArc.Association = _activeAssociation
+
+        targetPart.Geometry.Add(newArc)
+
+        BuildDrawables()
+
+        RefreshEntityList()
+
+        pnlPicmodeler.Invalidate()
+
+        Dim startRow = FindHoleGridRow("catHoleSection1")
+
+        If startRow IsNot Nothing Then
+
+            vgCreateHoles.FocusedRow = startRow
+
+            vgCreateHoles.OptionsSelectionAndFocus.
+                EnableAppearanceFocusedRow = True
+
+            vgCreateHoles.OptionsView.ShowFocusedFrame = True
+
+            vgCreateHoles.Focus()
+
+        End If
+
+    End Sub
+
+    Private Sub AcceptArcStartTangentEndPoint()
+
+        Dim requiredParameters As String() = {
+            "stan", "pe_x", "pe_y",
+            "radius", "direction"
+        }
+
+        For Each parameterName As String In requiredParameters
+
+            If Not _holeParameterValues.ContainsKey(parameterName) Then
+                MessageBox.Show("Missing parameter: " & parameterName)
+                Return
+            End If
+
+            Dim parameter = _holeParameterValues(parameterName)
+
+            If Not parameter.IsValid OrElse
+               parameter.EvaluatedValue Is Nothing Then
+
+                MessageBox.Show("Invalid parameter: " & parameterName)
+                Return
+
+            End If
+
+        Next
+
+        Dim endX As Double =
+            CDbl(_holeParameterValues("pe_x").EvaluatedValue)
+
+        Dim endY As Double =
+            CDbl(_holeParameterValues("pe_y").EvaluatedValue)
+
+        Dim radius As Double =
+            CDbl(_holeParameterValues("radius").EvaluatedValue)
+
+        Dim direction As String =
+            Convert.ToString(
+                _holeParameterValues("direction").EvaluatedValue)
+
+        Dim tangent As TangentSelection =
+            TryCast(
+                _holeParameterValues("stan").EvaluatedValue,
+                TangentSelection)
+
+        If tangent Is Nothing OrElse tangent.Entity Is Nothing Then
+
+            MessageBox.Show(
+                "Select a Start Tan entity.",
+                "Create Arc")
+
+            Return
+
+        End If
+
+        If direction <> "CW" AndAlso direction <> "CCW" Then
+
+            MessageBox.Show("Invalid Arc Direction.", "Create Arc")
+            Return
+
+        End If
+
+        Dim isClockwise As Boolean = (direction = "CW")
+
+        Dim targetSheet As JobSheet = GetCurrentJobSheet()
+
+        If targetSheet Is Nothing Then Return
+
+        If targetSheet.Parts.Count <> 1 Then
+
+            MessageBox.Show(
+                "The current sheet must contain exactly one Part.")
+
+            Return
+
+        End If
+
+        Dim targetPart As Part = targetSheet.Parts(0)
+
+        Dim creator As New CreateGeo
+
+        Dim newArc As GeoArc =
+            creator.CreateArcStartTangentEndPoint(
+                tangent,
+                endX,
+                endY,
+                radius,
+                isClockwise)
+
+        If newArc Is Nothing Then
+
+            MessageBox.Show(
+                "No valid tangent Arc solution exists." &
+                vbCrLf &
+                "Verify the tangent entity, End Point and Radius.",
+                "Create Arc")
+
+            Return
+
+        End If
+
+        newArc.Association = _activeAssociation
+
+        targetPart.Geometry.Add(newArc)
+
+        BuildDrawables()
+
+        RefreshEntityList()
+
+        pnlPicmodeler.Invalidate()
+
+        Dim startRow = FindHoleGridRow("catHoleSection1")
+
+        If startRow IsNot Nothing Then
+
+            vgCreateHoles.FocusedRow = startRow
+
+            vgCreateHoles.OptionsSelectionAndFocus.
+                EnableAppearanceFocusedRow = True
+
+            vgCreateHoles.OptionsView.ShowFocusedFrame = True
+
+            vgCreateHoles.Focus()
+
+        End If
+
+    End Sub
+
+    Private Sub AcceptArcStartTangentEndTangent()
+
+        Dim requiredParameters As String() = {
+            "stan", "etan",
+            "radius", "direction", "solution"
+        }
+
+        For Each parameterName As String In requiredParameters
+
+            If Not _holeParameterValues.ContainsKey(parameterName) Then
+                MessageBox.Show("Missing parameter: " & parameterName)
+                Return
+            End If
+
+            Dim parameter = _holeParameterValues(parameterName)
+
+            If Not parameter.IsValid OrElse
+               parameter.EvaluatedValue Is Nothing Then
+
+                MessageBox.Show("Invalid parameter: " & parameterName)
+                Return
+
+            End If
+
+        Next
+
+        Dim startTangent As TangentSelection =
+            TryCast(
+                _holeParameterValues("stan").EvaluatedValue,
+                TangentSelection)
+
+        Dim endTangent As TangentSelection =
+            TryCast(
+                _holeParameterValues("etan").EvaluatedValue,
+                TangentSelection)
+
+        Dim radius As Double =
+            CDbl(_holeParameterValues("radius").EvaluatedValue)
+
+        Dim direction As String =
+            Convert.ToString(
+                _holeParameterValues("direction").EvaluatedValue)
+
+        Dim solution As String =
+            Convert.ToString(
+                _holeParameterValues("solution").EvaluatedValue)
+
+        If startTangent Is Nothing OrElse
+           startTangent.Entity Is Nothing Then
+
+            MessageBox.Show(
+                "Select a Start Tan entity.",
+                "Create Arc")
+
+            Return
+
+        End If
+
+        If endTangent Is Nothing OrElse
+           endTangent.Entity Is Nothing Then
+
+            MessageBox.Show(
+                "Select an End Tan entity.",
+                "Create Arc")
+
+            Return
+
+        End If
+
+        If direction <> "CW" AndAlso direction <> "CCW" Then
+
+            MessageBox.Show("Invalid Arc Direction.", "Create Arc")
+            Return
+
+        End If
+
+        If solution <> "Small" AndAlso solution <> "Large" Then
+
+            MessageBox.Show("Invalid Arc Solution.", "Create Arc")
+            Return
+
+        End If
+
+        Dim isClockwise As Boolean = (direction = "CW")
+        Dim isLarge As Boolean = (solution = "Large")
+
+        Dim targetSheet As JobSheet = GetCurrentJobSheet()
+
+        If targetSheet Is Nothing Then Return
+
+        If targetSheet.Parts.Count <> 1 Then
+
+            MessageBox.Show(
+                "The current sheet must contain exactly one Part.")
+
+            Return
+
+        End If
+
+        Dim targetPart As Part = targetSheet.Parts(0)
+
+        Dim creator As New CreateGeo
+
+        Dim newArc As GeoArc =
+            creator.CreateArcStartTangentEndTangent(
+                startTangent,
+                endTangent,
+                radius,
+                isClockwise,
+                isLarge)
+
+        If newArc Is Nothing Then
+
+            MessageBox.Show(
+                "No valid tangent Arc solution exists." &
+                vbCrLf &
+                "Verify the tangent entities, Radius, " &
+                "Direction and Solution.",
+                "Create Arc")
+
+            Return
+
+        End If
+
+        newArc.Association = _activeAssociation
+
+        targetPart.Geometry.Add(newArc)
+
+        BuildDrawables()
+
+        RefreshEntityList()
+
+        pnlPicmodeler.Invalidate()
+
+        Dim startRow = FindHoleGridRow("catHoleSection1")
+
+        If startRow IsNot Nothing Then
+
+            vgCreateHoles.FocusedRow = startRow
+
+            vgCreateHoles.OptionsSelectionAndFocus.
+                EnableAppearanceFocusedRow = True
+
+            vgCreateHoles.OptionsView.ShowFocusedFrame = True
+
+            vgCreateHoles.Focus()
+
+        End If
+
+    End Sub
+
+    Private Function TryGetActiveLayer(
+        targetPart As Part,
+        ByRef activeLayer As Layer
+    ) As Boolean
+
+        activeLayer = Nothing
+
+        If targetPart Is Nothing OrElse
+           targetPart.Layers Is Nothing Then
+
+            Return False
+
+        End If
+
+        Dim selectedLayer As Layer =
+            TryCast(_activeAssociation, Layer)
+
+        If selectedLayer Is Nothing Then
+            Return False
+        End If
+
+        If Not targetPart.Layers.Any(
+            Function(layer) Object.ReferenceEquals(
+                layer, selectedLayer)) Then
+
+            Return False
+
+        End If
+
+        activeLayer = selectedLayer
+
+        Return True
+
+    End Function
+
+    Private Function IsValidTangentSelection(
+        selection As TangentSelection,
+        targetPart As Part
+    ) As Boolean
+
+        If selection Is Nothing OrElse
+           selection.Entity Is Nothing Then
+
+            Return False
+
+        End If
+
+        If targetPart Is Nothing OrElse
+           targetPart.Geometry Is Nothing Then
+
+            Return False
+
+        End If
+
+        If Not (TypeOf selection.Entity Is GeoCircle OrElse
+                TypeOf selection.Entity Is GeoArc) Then
+
+            Return False
+
+        End If
+
+        Return targetPart.Geometry.Any(
+            Function(entity) Object.ReferenceEquals(
+                entity, selection.Entity))
+
+    End Function
+    Private Sub BarShowNibbleHits_CheckedChanged(sender As Object, e As DevExpress.XtraBars.ItemClickEventArgs) Handles BarShowNibbleHits.CheckedChanged
+
+        pnlPicmodeler.Invalidate()
+
+    End Sub
+
+    Private Sub bbiTools_ItemClick(sender As Object, e As ItemClickEventArgs) Handles bbiTools.ItemClick
+
+        RemoveHandler frmSelectTool.ToolAssignmentRequested,
+                      AddressOf HandleToolAssignmentRequested
+
+        AddHandler frmSelectTool.ToolAssignmentRequested,
+                   AddressOf HandleToolAssignmentRequested
+
+        ' --- Connect Set Current Tool event ---
+        RemoveHandler frmSelectTool.CurrentToolRequested,
+              AddressOf HandleCurrentToolRequested
+
+        AddHandler frmSelectTool.CurrentToolRequested,
+           AddressOf HandleCurrentToolRequested
+
+
+
+
+        If frmSelectTool.Visible Then
+            frmSelectTool.Activate()
+            Return
+        End If
+
+        frmSelectTool.Show(Me)
+
+
+    End Sub
+
+    Private Sub bbiSetLayer_ItemClick(sender As Object, e As ItemClickEventArgs) Handles bbiSetLayer.ItemClick
+
+        If CurrentProductionJob Is Nothing Then Return
+
+        frmLayers.ProductionJob = CurrentProductionJob
+
+        RemoveHandler frmLayers.ActiveLayerChanged,
+        AddressOf OnActiveLayerChanged
+
+        AddHandler frmLayers.ActiveLayerChanged,
+        AddressOf OnActiveLayerChanged
+
+        RemoveHandler frmLayers.LayerVisibilityChanged,
+        AddressOf OnLayerVisibilityChanged
+
+        AddHandler frmLayers.LayerVisibilityChanged,
+        AddressOf OnLayerVisibilityChanged
+
+        frmLayers.Show(Me)
+
+    End Sub
+
+    Private Sub PrintEntityList_ItemClick(sender As Object, e As ItemClickEventArgs) Handles PrintEntityList.ItemClick
+        dockPanelEntityList.Show()
+    End Sub
+
+    Public Sub ResetProductionSelection()
+
+        _selectionManager.Clear()
+        _selectionManager.ClearHover()
+
+    End Sub
+
+End Class
+
+
+

@@ -502,6 +502,12 @@
     <Compile Include="Forms\frmMain.vb">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="Forms\frmMove.Designer.vb">
+      <DependentUpon>frmMove.vb</DependentUpon>
+    </Compile>
+    <Compile Include="Forms\frmMove.vb">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="Forms\frmNewProject.Designer.vb">
       <DependentUpon>frmNewProject.vb</DependentUpon>
     </Compile>
@@ -571,6 +577,7 @@
     <Compile Include="Modules\modRegistry.vb" />
     <Compile Include="Modules\modSelection.vb" />
     <Compile Include="Modules\modSnap.vb" />
+    <Compile Include="Modules\modVgrid.vb" />
     <Compile Include="Modules\modView.vb" />
     <Compile Include="Modules\MyStopWatch.vb" />
     <Compile Include="Modules\PartGeometryBuilder.vb" />
@@ -710,6 +717,9 @@
     <EmbeddedResource Include="Forms\frmMain.resx">
       <DependentUpon>frmMain.vb</DependentUpon>
       <SubType>Designer</SubType>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Forms\frmMove.resx">
+      <DependentUpon>frmMove.vb</DependentUpon>
     </EmbeddedResource>
     <EmbeddedResource Include="Forms\frmNewProject.resx">
       <DependentUpon>frmNewProject.vb</DependentUpon>

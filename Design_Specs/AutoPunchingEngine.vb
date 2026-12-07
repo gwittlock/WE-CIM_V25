@@ -359,6 +359,109 @@ Public Class AutoPunchingEngine
         Return Nothing
 
     End Function
+    ' CTG exact single-hit match. The caller handles profile classification,
+    ' layer directives and already-tooled geometry.
+    ' Only Custom and Forming participate. No Hole +/- allowance is applied.
+    Public Shared Function FindExactCtgPunch(
+        profile As GeoProfile,
+        toolSetupID As Integer,
+        Optional tolerance As Double = 0.000001) As StandardShapeMatchResult
+
+        If Not IsFinite(tolerance) OrElse tolerance <= 0 Then Return Nothing
+        Dim partPath = GetStandardShapeComparisonPath(profile, tolerance)
+        If partPath Is Nothing Then Return Nothing
+
+        For Each member As ToolSetupMember In AppData.ToolSetupMembers
+            If member.ToolSetupID <> toolSetupID Then Continue For
+
+            Dim station = AppData.StationsTable.Rows.FirstOrDefault(
+                Function(s) CInt(s("ID")) = member.StationID)
+            If station Is Nothing Then Continue For
+
+            Dim tool As Tool = AppData.ToolCrib.FirstOrDefault(
+                Function(t) t.ID = member.ToolID)
+            If tool Is Nothing OrElse (tool.TypeID <> 25 AndAlso tool.TypeID <> 29) Then
+                Continue For
+            End If
+
+            Dim shape As ToolShapes.ToolShape = Nothing
+            If Not ToolShapeResolver.TryResolve(member.ID, tool, shape) Then Continue For
+            If Not TypeOf shape Is ToolShapes.CustomToolShape Then Continue For
+
+            Dim result As StandardShapeMatchResult =
+                MatchCtgPaths(partPath, shape.CuttingProfile,
+                              IsAutoIndexStation(member), member.IndexAngle, tolerance)
+
+            If result IsNot Nothing Then
+                result.ToolSetupMemberID = member.ID
+                Return result
+            End If
+        Next
+
+        Return Nothing
+    End Function
+
+    Private Shared Function MatchCtgPaths(
+        partPath As ToolShapes.IPath2D,
+        toolPath As ToolShapes.IPath2D,
+        autoIndex As Boolean,
+        loadedAngle As Double,
+        tolerance As Double) As StandardShapeMatchResult
+
+        If Not HasMatchingSegmentStructure(partPath, toolPath, tolerance) Then Return Nothing
+
+        ' A single full-circle arc has no usable endpoint chord. Its center
+        ' can be matched directly without depending on its arbitrary start angle.
+        If toolPath.Segments.Count() = 1 Then
+            Dim toolArc = TryCast(toolPath.Segments.First(), ToolShapes.ArcSegment2D)
+            Dim partArc = TryCast(partPath.Segments.First(), ToolShapes.ArcSegment2D)
+
+            If toolArc Is Nothing OrElse partArc Is Nothing Then Return Nothing
+            If Not IsFinite(toolArc.Radius) OrElse toolArc.Radius <= 0 OrElse
+               Not IsFinite(partArc.Radius) OrElse partArc.Radius <= 0 Then Return Nothing
+
+            Dim toolSweep As Double = ToolShapes.Geometry2D.GetDirectedArcSweep(
+                toolArc.StartAngle, toolArc.EndAngle, toolArc.IsClockwise)
+            Dim partSweep As Double = ToolShapes.Geometry2D.GetDirectedArcSweep(
+                partArc.StartAngle, partArc.EndAngle, partArc.IsClockwise)
+
+            If Not IsFinite(toolSweep) OrElse Not IsFinite(partSweep) Then Return Nothing
+            If Math.Abs(2.0 * Math.PI - toolSweep) * toolArc.Radius > tolerance OrElse
+               Math.Abs(2.0 * Math.PI - partSweep) * partArc.Radius > tolerance OrElse
+               Math.Abs(toolArc.Radius - partArc.Radius) > tolerance Then Return Nothing
+
+            ' Preserve the loaded angle when the circle has no unique
+            ' orientation. Do not invent a value for an invalid setup.
+            If Not IsFinite(loadedAngle) Then Return Nothing
+
+            Dim degrees As Double = loadedAngle Mod 360.0
+            If degrees < 0 Then degrees += 360.0
+            Dim radians As Double = degrees * Math.PI / 180.0
+            Dim c As Double = Math.Cos(radians)
+            Dim s As Double = Math.Sin(radians)
+
+            ' Match transformed circle centers, NOT the CTG origin to the
+            ' part circle center. The circle itself may be eccentric.
+            Dim x As Double = partArc.CenterD.X -
+                (c * toolArc.CenterD.X - s * toolArc.CenterD.Y)
+            Dim y As Double = partArc.CenterD.Y -
+                (s * toolArc.CenterD.X + c * toolArc.CenterD.Y)
+
+            If Not IsFinite(x) OrElse Not IsFinite(y) Then Return Nothing
+
+            Return New StandardShapeMatchResult With {
+                .X = x,
+                .Y = y,
+                .Angle = degrees
+            }
+        End If
+
+        ' Existing exact comparison preserves the original tool origin and
+        ' orientation and supports cyclic starts and reversed traversal.
+        Return MatchStandardPaths(partPath, toolPath, autoIndex, loadedAngle, tolerance)
+
+    End Function
+
     ' Single-hit tolerance fallback for sharp-corner squares and rectangles.
     ' Call only after the standard exact-match pass finds no match.
     Public Shared Function FindToleranceSquareOrRectanglePunch(
@@ -1984,6 +2087,8 @@ Public Class AutoPunchingEngine
         TestStage4TrapezoidTolerance(check)
         TestStage4KeyholeTolerance(check)
         TestStage4HexagonTolerance(check)
+        TestStage4CtgMatching(check)
+        TestStage4CircularSpecialTools(check)
 
         System.Diagnostics.Debug.WriteLine("------------------------------------")
         System.Diagnostics.Debug.WriteLine($"Passed: {passed}")
@@ -3251,6 +3356,472 @@ Public Class AutoPunchingEngine
               Object.ReferenceEquals(AppData.ToolSetupMembers, savedMembers) AndAlso
               Object.ReferenceEquals(AppData.ToolCrib, savedTools) AndAlso
               Object.ReferenceEquals(AppData.StationsTable, savedStations))
+    End Sub
+
+    ' CTG regression fixtures are written into a private temporary directory.
+    ' They exercise the actual loader, factory, resolver and production matcher.
+    ' Circular display geometry must not change machining classification.
+    Private Shared Sub TestStage4CircularSpecialTools(check As Action(Of String, Boolean))
+        Const setupID As Integer = 1
+        Const diameter As Double = 0.625123456789
+        Const tol As Double = 0.000001
+
+        Dim savedMembers = AppData.ToolSetupMembers
+        Dim savedTools = AppData.ToolCrib
+        Dim savedStations = AppData.StationsTable
+
+        Try
+            Dim machine As New MachineDefinition With {
+                .Hole_Plus_Tolerance = 0.01,
+                .Hole_Minus_Tolerance = 0.01
+            }
+            Dim circle As New GeoCircle With {
+                .Center = New GeoPoint With {.X = 2.0, .Y = 3.0},
+                .Radius = diameter / 2.0
+            }
+            Dim profile As New GeoProfile With {.IsClosed = True}
+            profile.Entities.Add(circle)
+            profile.Segments.Add(New GeoProfileSegment With {.Entity = circle, .Reversed = False})
+
+            Dim drill As New Tool With {
+                .ID = 1, .Description = "Stage 4 Drill", .TypeID = 8,
+                .Attributes = New Dictionary(Of String, Object) From {{"DIAMETER", diameter}}
+            }
+            Dim tap As New Tool With {
+                .ID = 2, .Description = "Stage 4 Tap", .TypeID = 7,
+                .Attributes = New Dictionary(Of String, Object) From {{"DIAMETER", diameter}, {"Pitch", 0.05}}
+            }
+            Dim centerPunch As New Tool With {
+                .ID = 3, .Description = "Stage 4 Center Punch", .TypeID = 12,
+                .Attributes = New Dictionary(Of String, Object) From {{"DIAMETER", diameter}}
+            }
+            Dim roundPunch As New Tool With {
+                .ID = 4, .Description = "Stage 4 Round", .TypeID = 15,
+                .Attributes = New Dictionary(Of String, Object) From {{"DIAMETER", diameter}}
+            }
+            Dim station As New Newtonsoft.Json.Linq.JObject()
+            station("ID") = New Newtonsoft.Json.Linq.JValue(1)
+            station("AutoIndex") = New Newtonsoft.Json.Linq.JValue(False)
+            AppData.StationsTable = New AppData.JsonTable(Of Newtonsoft.Json.Linq.JObject)()
+            AppData.StationsTable.Rows.Add(station)
+            AppData.ToolCrib = New List(Of Tool) From {drill, tap, centerPunch, roundPunch}
+            AppData.ToolSetupMembers = New List(Of ToolSetupMember) From {
+                New ToolSetupMember With {.ID = 1, .ToolID = drill.ID, .ToolSetupID = setupID, .StationID = 1},
+                New ToolSetupMember With {.ID = 2, .ToolID = tap.ID, .ToolSetupID = setupID, .StationID = 1},
+                New ToolSetupMember With {.ID = 3, .ToolID = centerPunch.ID, .ToolSetupID = setupID, .StationID = 1}
+            }
+
+            For Each candidate As Tool In New Tool() {drill, tap, centerPunch}
+                Dim resolvedTool As Tool = Nothing
+                Dim shape As ToolShapes.ToolShape = Nothing
+                Dim label As String = If(candidate.TypeID = 8, "Drill", If(candidate.TypeID = 7, "Tap", "Center Punch"))
+                Dim resolved As Boolean = ToolShapeResolver.TryResolve(candidate.ID, resolvedTool, shape)
+                check(label & " - resolves to circular display geometry",
+                      resolved AndAlso TypeOf shape Is ToolShapes.RoundToolShape)
+                check(label & " - diameter retained",
+                      shape IsNot Nothing AndAlso Math.Abs(shape.EffectiveDiameter - diameter) <= 0.000000000001)
+                check(label & " - original tool type retained",
+                      Object.ReferenceEquals(resolvedTool, candidate) AndAlso
+                      resolvedTool.TypeID = candidate.TypeID)
+                Dim punchDiameter As Double = 0.0
+                Dim hole As New HoleFeature With {.ToolSetupMemberID = candidate.ID}
+                check(label & " - not a round punch diameter",
+                      Not TryGetRoundPunchDiameter(hole, punchDiameter))
+            Next
+
+            check("Drill/Tap/Center Punch - no exact round AutoTool match",
+                  FindExactRoundPunch(circle, setupID, machine) = 0)
+            circle.Radius = (diameter - 0.005) / 2.0
+            check("Drill/Tap/Center Punch - no plus-tolerance AutoTool match",
+                  FindExactRoundPunch(circle, setupID, machine) = 0)
+            circle.Radius = (diameter + 0.005) / 2.0
+            check("Drill/Tap/Center Punch - no minus-tolerance AutoTool match",
+                  FindExactRoundPunch(circle, setupID, machine) = 0)
+            circle.Radius = diameter / 2.0
+            check("Drill/Tap/Center Punch - no standard non-round match",
+                  FindExactStandardPunch(profile, setupID, tol) Is Nothing)
+            check("Drill/Tap/Center Punch - no CTG match",
+                  FindExactCtgPunch(profile, setupID, tol) Is Nothing)
+
+            AppData.ToolSetupMembers.Add(
+                New ToolSetupMember With {.ID = 4, .ToolID = roundPunch.ID, .ToolSetupID = setupID, .StationID = 1})
+            check("Round punch wins over equal-diameter Drill, Tap and Center Punch",
+                  FindExactRoundPunch(circle, setupID, machine) = 4)
+        Catch ex As Exception
+            check("Drill/Tap/Center Punch regression exception: " & ex.Message, False)
+        Finally
+            AppData.ToolSetupMembers = savedMembers
+            AppData.ToolCrib = savedTools
+            AppData.StationsTable = savedStations
+        End Try
+        check("Drill/Tap/Center Punch - original application data restored",
+              Object.ReferenceEquals(AppData.ToolSetupMembers, savedMembers) AndAlso
+              Object.ReferenceEquals(AppData.ToolCrib, savedTools) AndAlso
+              Object.ReferenceEquals(AppData.StationsTable, savedStations))
+    End Sub
+
+    Private Shared Sub TestStage4CtgMatching(check As Action(Of String, Boolean))
+
+        Const tol As Double = 0.000001
+        Const tx As Double = 1000000.123456789
+        Const ty As Double = -1000000.234567891
+        Const rotation As Double = 37.125
+        Const setupID As Integer = 1
+
+        Dim savedMembers = AppData.ToolSetupMembers
+        Dim savedTools = AppData.ToolCrib
+        Dim savedStations = AppData.StationsTable
+        Dim tempFolder As String = System.IO.Path.Combine(
+            System.IO.Path.GetTempPath(), "WE-CIM-CTG-" & Guid.NewGuid().ToString("N"))
+
+        Try
+            System.IO.Directory.CreateDirectory(tempFolder)
+            Dim filename As String = System.IO.Path.Combine(tempFolder, "tool.ctg")
+
+            Dim records As String() = {
+                "0 -0.700000123456789 -0.4",
+                "1 0.5 -0.4",
+                "3 0.5 0.1",
+                "1 0.5 0.6",
+                "1 -0.3 0.6",
+                "1 -0.700000123456789 0.2",
+                "1 -0.700000123456789 -0.4"
+            }
+            System.IO.File.WriteAllLines(filename, records)
+
+            ' Independent expected profile, not reconstructed from the loader.
+            Dim a As New PointD(-0.700000123456789, -0.4)
+            Dim b As New PointD(0.5, -0.4)
+            Dim c As New PointD(0.5, 0.6)
+            Dim d As New PointD(-0.3, 0.6)
+            Dim e As New PointD(-0.700000123456789, 0.2)
+            Dim expected As New ToolShapes.Path2D()
+            expected.Add(New ToolShapes.LineSegment2D(a, b))
+            expected.Add(New ToolShapes.ArcSegment2D(
+                New PointD(0.5, 0.1), 0.5, -Math.PI / 2.0, Math.PI / 2.0, False))
+            expected.Add(New ToolShapes.LineSegment2D(c, d))
+            expected.Add(New ToolShapes.LineSegment2D(d, e))
+            expected.Add(New ToolShapes.LineSegment2D(e, a))
+
+            Dim tool As New Tool With {
+                .ID = 1, .TypeID = 29, .Description = "Stage 4 CTG test tool",
+                .Attributes = New Dictionary(Of String, Object) From {
+                    {"Filename", filename}, {"Length", 9.0}, {"Width", 8.0}
+                }
+            }
+            Dim member As New ToolSetupMember With {
+                .ID = 1, .ToolSetupID = setupID, .ToolID = tool.ID,
+                .StationID = 1, .IndexAngle = rotation
+            }
+            Dim station As New Newtonsoft.Json.Linq.JObject()
+            station("ID") = New Newtonsoft.Json.Linq.JValue(1)
+            station("AutoIndex") = New Newtonsoft.Json.Linq.JValue(True)
+            AppData.ToolCrib = New List(Of Tool) From {tool}
+            AppData.ToolSetupMembers = New List(Of ToolSetupMember) From {member}
+            AppData.StationsTable = New AppData.JsonTable(Of Newtonsoft.Json.Linq.JObject)()
+            AppData.StationsTable.Rows.Add(station)
+
+            Dim resolvedTool As Tool = Nothing
+            Dim resolvedShape As ToolShapes.ToolShape = Nothing
+            Dim resolve As Func(Of Boolean) =
+                Function() ToolShapeResolver.TryResolve(member.ID, resolvedTool, resolvedShape)
+
+            check("CTG - Custom resolves", resolve())
+            check("CTG - five profile segments",
+                  resolvedShape IsNot Nothing AndAlso resolvedShape.CuttingProfile.Segments.Count() = 5)
+            check("CTG - Double coordinate retained",
+                  resolvedShape IsNot Nothing AndAlso
+                  Math.Abs(resolvedShape.CuttingProfile.Segments.First().StartPointD.X - a.X) <= 0.000000000001)
+            check("CTG - actual geometry, not fallback dimensions",
+                  resolvedShape IsNot Nothing AndAlso
+                  Math.Abs(resolvedShape.CuttingProfile.BoundingBoxD.Width - (1.0 - a.X)) <= tol)
+
+            Dim rotated As GeoProfile = Stage4TestGeoProfile(
+                Stage4TransformTestPath(expected, tx, ty, rotation, False), False)
+            Dim reversed As GeoProfile = Stage4TestGeoProfile(
+                Stage4TransformTestPath(expected, tx, ty, rotation, True), True)
+            Dim find As Func(Of GeoProfile, StandardShapeMatchResult) =
+                Function(p) FindExactCtgPunch(p, setupID, tol)
+
+            Dim result = find(rotated)
+            check("CTG - Custom exact auto-index match",
+                  result IsNot Nothing AndAlso result.ToolSetupMemberID = member.ID)
+            check("CTG - original X origin", result IsNot Nothing AndAlso Math.Abs(result.X - tx) <= tol)
+            check("CTG - original Y origin", result IsNot Nothing AndAlso Math.Abs(result.Y - ty) <= tol)
+            check("CTG - original zero-degree orientation",
+                  result IsNot Nothing AndAlso Math.Abs(result.Angle - rotation) <= tol)
+
+            result = find(reversed)
+            check("CTG - reversed traversal and cyclic start", result IsNot Nothing)
+            check("CTG - reversed origin",
+                  result IsNot Nothing AndAlso Math.Abs(result.X - tx) <= tol AndAlso
+                  Math.Abs(result.Y - ty) <= tol)
+
+            station("AutoIndex") = New Newtonsoft.Json.Linq.JValue(False)
+            result = find(rotated)
+            check("CTG - correct fixed angle accepted",
+                  result IsNot Nothing AndAlso Math.Abs(result.Angle - rotation) <= tol)
+            member.IndexAngle = rotation + 13.0
+            check("CTG - wrong fixed angle rejected", find(rotated) Is Nothing)
+            member.IndexAngle = rotation
+            station("AutoIndex") = New Newtonsoft.Json.Linq.JValue(True)
+
+            tool.TypeID = 25
+            check("CTG - Forming resolves and retains type",
+                  resolve() AndAlso resolvedTool IsNot Nothing AndAlso resolvedTool.TypeID = 25)
+            check("CTG - Forming exact match", find(rotated) IsNot Nothing)
+            For Each excludedType As Integer In New Integer() {7, 8, 10, 11, 12, 15, 26}
+                tool.TypeID = excludedType
+                check("CTG - excluded tool type " & excludedType.ToString(), find(rotated) Is Nothing)
+            Next
+            tool.TypeID = 29
+            check("CTG - other tool setup rejected", FindExactCtgPunch(rotated, setupID + 1, tol) Is Nothing)
+            member.StationID = 2
+            check("CTG - missing station rejected", find(rotated) Is Nothing)
+            member.StationID = 1
+
+            Dim openProfile As GeoProfile = Stage4TestGeoProfile(expected, False)
+            openProfile.IsClosed = False
+            check("CTG - open PartGeo rejected", find(openProfile) Is Nothing)
+
+            ' Slightly change one vertex in the actual file, leaving the shape
+            ' closed. The difference is within common Hole +/- settings but
+            ' outside the numerical allowance, and must not match.
+            Dim changedRecords As String() = CType(records.Clone(), String())
+            changedRecords(4) = "1 -0.304 0.6"
+            System.IO.File.WriteAllLines(filename, changedRecords)
+            check("CTG - valid but dimensionally different CTG resolves", resolve())
+            check("CTG - no Hole +/- fallback", find(rotated) Is Nothing)
+
+            ' Reverse the CTG traversal itself to exercise clockwise loading.
+            System.IO.File.WriteAllLines(filename, New String() {
+                "0 -0.700000123456789 -0.4",
+                "1 -0.700000123456789 0.2",
+                "1 -0.3 0.6", "1 0.5 0.6",
+                "2 0.5 0.1", "1 0.5 -0.4",
+                "1 -0.700000123456789 -0.4"
+            })
+            check("CTG - clockwise arc file resolves", resolve())
+            check("CTG - clockwise file matches counterclockwise PartGeo", find(rotated) IsNot Nothing)
+
+            System.IO.File.WriteAllLines(filename, New String() {
+                "0 -0.75 -0.4", "1 0.9 -0.4", "1 0.2 0.7", "1 -0.75 -0.4"
+            })
+            Dim triangle As New ToolShapes.Path2D()
+            Dim p0 As New PointD(-0.75, -0.4)
+            Dim p1 As New PointD(0.9, -0.4)
+            Dim p2 As New PointD(0.2, 0.7)
+            triangle.Add(New ToolShapes.LineSegment2D(p0, p1))
+            triangle.Add(New ToolShapes.LineSegment2D(p1, p2))
+            triangle.Add(New ToolShapes.LineSegment2D(p2, p0))
+            check("CTG - line-only profile resolves", resolve())
+            check("CTG - line-only profile matches",
+                  find(Stage4TestGeoProfile(
+                      Stage4TransformTestPath(triangle, tx, ty, rotation, False), False)) IsNot Nothing)
+
+            ' Use a real circular CTG fixture with an eccentric center.
+            System.IO.File.WriteAllLines(filename, New String() {
+                "0 0.9 -0.125", "3 0.15 -0.125", "1 0.9 -0.125"
+            })
+            check("CTG - full circle resolves", resolve())
+            Dim radians As Double = rotation * Math.PI / 180.0
+            Dim cx As Double = tx + 0.15 * Math.Cos(radians) + 0.125 * Math.Sin(radians)
+            Dim cy As Double = ty + 0.15 * Math.Sin(radians) - 0.125 * Math.Cos(radians)
+            Dim circle As New GeoCircle With {
+                .Center = New GeoPoint With {.X = cx, .Y = cy}, .Radius = 0.75
+            }
+            Dim circleProfile As New GeoProfile With {.IsClosed = True}
+            circleProfile.Entities.Add(circle)
+            circleProfile.Segments.Add(New GeoProfileSegment With {.Entity = circle, .Reversed = False})
+            result = find(circleProfile)
+            check("CTG - full-circle GeoCircle exact match", result IsNot Nothing)
+            check("CTG - eccentric circle insertion point",
+                  result IsNot Nothing AndAlso Math.Abs(result.X - tx) <= tol AndAlso
+                  Math.Abs(result.Y - ty) <= tol)
+            check("CTG - circle preserves loaded angle",
+                  result IsNot Nothing AndAlso Math.Abs(result.Angle - rotation) <= tol)
+            station("AutoIndex") = New Newtonsoft.Json.Linq.JValue(False)
+            check("CTG - circle fixed station match", find(circleProfile) IsNot Nothing)
+            circle.Radius += 0.004
+            check("CTG - different circle radius rejected", find(circleProfile) Is Nothing)
+            station("AutoIndex") = New Newtonsoft.Json.Linq.JValue(True)
+
+            ' Real V24 C-tool: seven rapid records, one 20-segment contour.
+            System.IO.File.WriteAllLines(filename, New String() {
+                "0    0.25000   -0.18375",
+                "1    0.25000   -0.34750",
+                "0    0.06250   -0.09375",
+                "1    0.16000   -0.09375",
+                "0    0.16000   -0.43750",
+                "1    0.09350   -0.43750",
+                "0    0.16000   -0.09375",
+                "2    0.16000   -0.18375",
+                "1    0.25000   -0.18375",
+                "0    0.25000   -0.34750",
+                "2    0.16000   -0.34750",
+                "1    0.16000   -0.43750",
+                "0    0.25000    0.34750",
+                "3    0.16000    0.34750",
+                "1    0.16000    0.43750",
+                "1    0.09350    0.43750",
+                "3    0.09350    0.06250",
+                "1   -0.02821    0.41720",
+                "1   -0.32187    0.30573",
+                "3   -0.28130    0.18750",
+                "1   -0.40630    0.18750",
+                "1   -0.40630   -0.18750",
+                "3   -0.28130   -0.18750",
+                "1   -0.32187   -0.30573",
+                "1   -0.02821   -0.41720",
+                "3    0.09350   -0.06250",
+                "1    0.09350   -0.43750",
+                "0    0.06250   -0.09375",
+                "2    0.06250   -0.03125",
+                "1    0.00000   -0.03125",
+                "1    0.00000    0.03125",
+                "2    0.06250    0.03125",
+                "1    0.06250    0.09375",
+                "1    0.16000    0.09375",
+                "3    0.16000    0.18375",
+                "1    0.25000    0.18375",
+                "1    0.25000    0.34750"
+            })
+            check("CTG legacy C-tool - fragmented profile resolves", resolve())
+            check("CTG legacy C-tool - all 20 segments retained",
+                  resolvedShape IsNot Nothing AndAlso resolvedShape.CuttingProfile.Segments.Count() = 20)
+            check("CTG legacy C-tool - ten lines and ten arcs",
+                  resolvedShape IsNot Nothing AndAlso
+                  resolvedShape.CuttingProfile.Segments.OfType(Of ToolShapes.LineSegment2D)().Count() = 10 AndAlso
+                  resolvedShape.CuttingProfile.Segments.OfType(Of ToolShapes.ArcSegment2D)().Count() = 10)
+            ' Independent DXF polyline geometry, extracted from dsandstuff(1).dxf.
+            ' This fixture includes the actual legacy coordinate differences.
+            Const legacyTol As Double = 0.0001
+            Dim legacyPart As New ToolShapes.Path2D()
+            legacyPart.Add(New ToolShapes.LineSegment2D(
+                New PointD(1.3619749505, 10.8478106505), New PointD(1.3619749505, 11.0116106505)))
+            legacyPart.Add(New ToolShapes.ArcSegment2D(
+                New PointD(1.271974950504134, 11.01161065050413), 0.0899999999958663,
+                -4.592869294971377e-11, 1.570796326840827, False))
+            legacyPart.Add(New ToolShapes.LineSegment2D(
+                New PointD(1.2719749505, 11.1016106505), New PointD(1.2054749505, 11.1016106505)))
+            legacyPart.Add(New ToolShapes.ArcSegment2D(
+                New PointD(1.205480556418054, 10.7266267963016), 0.3749838542403063,
+                1.570811276553376, 1.901345220871405, False))
+            legacyPart.Add(New ToolShapes.LineSegment2D(
+                New PointD(1.0837749505, 11.0813106505), New PointD(0.790106436, 10.969844299)))
+            legacyPart.Add(New ToolShapes.ArcSegment2D(
+                New PointD(0.8306749505497656, 10.85161065049135), 0.1250000000497656,
+                1.901330271277723, 3.1415926535206, False))
+            legacyPart.Add(New ToolShapes.LineSegment2D(
+                New PointD(0.7056749505, 10.8516106505), New PointD(0.7056749505, 10.4766106505)))
+            legacyPart.Add(New ToolShapes.ArcSegment2D(
+                New PointD(0.8306356479577314, 10.47660542939537), 0.1249606975668054,
+                3.141550871615665, 4.381813253858541, False))
+            legacyPart.Add(New ToolShapes.LineSegment2D(
+                New PointD(0.7900749505, 10.3584106505), New PointD(1.083769407, 10.2469097051)))
+            legacyPart.Add(New ToolShapes.ArcSegment2D(
+                New PointD(1.205474950535555, 10.60161065037532), 0.3749999998753207,
+                -1.90133027120774, -1.57079632688971, False))
+            legacyPart.Add(New ToolShapes.LineSegment2D(
+                New PointD(1.2054749505, 10.2266106505), New PointD(1.2719749505, 10.2266106505)))
+            legacyPart.Add(New ToolShapes.ArcSegment2D(
+                New PointD(1.271974950504134, 10.31661065049587), 0.0899999999958663,
+                -1.570796326840828, 4.592815017190333e-11, False))
+            legacyPart.Add(New ToolShapes.LineSegment2D(
+                New PointD(1.3619749505, 10.3166106505), New PointD(1.3619749505, 10.4804106505)))
+            legacyPart.Add(New ToolShapes.ArcSegment2D(
+                New PointD(1.271974950504134, 10.48041065050413), 0.0899999999958663,
+                -4.592869294971377e-11, 1.570796326840827, False))
+            legacyPart.Add(New ToolShapes.LineSegment2D(
+                New PointD(1.2719749505, 10.5704106505), New PointD(1.1744749505, 10.5703106505)))
+            legacyPart.Add(New ToolShapes.ArcSegment2D(
+                New PointD(1.174474950497129, 10.63281065049713), 0.06249999999712941,
+                -1.570796326748967, -3.141592653635723, True))
+            legacyPart.Add(New ToolShapes.LineSegment2D(
+                New PointD(1.1119749505, 10.6328106505), New PointD(1.1119749505, 10.6953106505)))
+            legacyPart.Add(New ToolShapes.ArcSegment2D(
+                New PointD(1.174474950497129, 10.69531065050287), 0.06249999999712941,
+                -3.141592653543864, -4.712388980430619, True))
+            legacyPart.Add(New ToolShapes.LineSegment2D(
+                New PointD(1.1744749505, 10.7578106505), New PointD(1.2719749505, 10.7578106505)))
+            legacyPart.Add(New ToolShapes.ArcSegment2D(
+                New PointD(1.271974950504134, 10.84781065049587), 0.0899999999958663,
+                -1.570796326840828, 4.592815017190333e-11, False))
+            Dim legacyProfile = Stage4TestGeoProfile(legacyPart, False)
+            member.IndexAngle = 0.0
+            station("AutoIndex") = New Newtonsoft.Json.Linq.JValue(True)
+            result = FindExactCtgPunch(legacyProfile, setupID, legacyTol)
+            check("CTG legacy C-tool - actual DXF auto-index match",
+                  result IsNot Nothing AndAlso result.ToolSetupMemberID = member.ID)
+            check("CTG legacy C-tool - original insertion point",
+                  result IsNot Nothing AndAlso Math.Abs(result.X - 1.1119749505) <= legacyTol AndAlso
+                  Math.Abs(result.Y - 10.6641106505) <= legacyTol)
+            check("CTG legacy C-tool - original zero-degree orientation",
+                  result IsNot Nothing AndAlso Math.Abs(((result.Angle + 180.0) Mod 360.0) - 180.0) <= 0.000001)
+            station("AutoIndex") = New Newtonsoft.Json.Linq.JValue(False)
+            check("CTG legacy C-tool - actual DXF fixed-angle match",
+                  FindExactCtgPunch(legacyProfile, setupID, legacyTol) IsNot Nothing)
+            member.IndexAngle = 90.0
+            check("CTG legacy C-tool - wrong fixed angle rejected",
+                  FindExactCtgPunch(legacyProfile, setupID, legacyTol) Is Nothing)
+            member.IndexAngle = 0.0
+            tool.TypeID = 25
+            check("CTG legacy C-tool - Forming match retains designation",
+                  resolve() AndAlso resolvedTool.TypeID = 25 AndAlso
+                  FindExactCtgPunch(legacyProfile, setupID, legacyTol) IsNot Nothing)
+            tool.TypeID = 29
+            station("AutoIndex") = New Newtonsoft.Json.Linq.JValue(True)
+            member.IndexAngle = rotation
+
+            ' Exercise malformed tool CTG files through the resolver.
+            Dim invalidCases As New Dictionary(Of String, String()) From {
+                {"empty file", New String() {}},
+                {"no segments", New String() {"0 0 0"}},
+                {"open contour", New String() {"0 0 0", "1 1 0", "1 1 1"}},
+                {"multiple contours", New String() {"0 0 0", "1 1 0", "1 1 1", "1 0 0",
+                                                   "0 2 2", "1 3 2", "1 3 3", "1 2 2"}},
+                {"branched contours", New String() {"0 0 0", "1 1 0", "1 1 1", "1 0 0",
+                                                   "0 0 0", "1 -1 0", "1 -1 -1", "1 0 0"}},
+                {"disconnected fragment", New String() {"0 0 0", "1 1 0", "1 1 1", "1 0 0",
+                                                       "0 2 2", "1 3 3"}},
+                {"zero length", New String() {"0 0 0", "1 0 0", "1 1 0", "1 1 1", "1 0 0"}},
+                {"bad arc radius", New String() {"0 1 0", "3 0 0", "1 0 2", "1 1 0"}},
+                {"missing arc endpoint", New String() {"0 1 0", "2 0 0"}},
+                {"unknown command", New String() {"0 0 0", "4 1 0", "1 0 0"}},
+                {"nonfinite coordinate", New String() {"0 NaN 0", "1 1 0", "1 0 0"}}
+            }
+            For Each entry As KeyValuePair(Of String, String()) In invalidCases
+                System.IO.File.WriteAllLines(filename, entry.Value)
+                check("CTG - invalid " & entry.Key & " rejected", Not resolve())
+            Next
+            tool.Attributes("Filename") = ""
+            check("CTG - missing Custom filename rejected", Not resolve())
+            tool.TypeID = 25
+            check("CTG - missing Forming filename rejected", Not resolve())
+            tool.Attributes("Filename") = System.IO.Path.Combine(tempFolder, "missing.ctg")
+            check("CTG - nonexistent file rejected", Not resolve())
+            check("CTG - invalid candidate never matched", find(rotated) Is Nothing)
+
+        Catch ex As Exception
+            check("CTG regression exception: " & ex.Message, False)
+        Finally
+            AppData.ToolSetupMembers = savedMembers
+            AppData.ToolCrib = savedTools
+            AppData.StationsTable = savedStations
+            Try
+                If System.IO.Directory.Exists(tempFolder) Then
+                    System.IO.Directory.Delete(tempFolder, True)
+                End If
+            Catch ex As Exception
+                check("CTG - temporary fixture cleanup: " & ex.Message, False)
+            End Try
+        End Try
+
+        check("CTG - original application data restored",
+              Object.ReferenceEquals(AppData.ToolSetupMembers, savedMembers) AndAlso
+              Object.ReferenceEquals(AppData.ToolCrib, savedTools) AndAlso
+              Object.ReferenceEquals(AppData.StationsTable, savedStations))
+        check("CTG - temporary fixture directory removed", Not System.IO.Directory.Exists(tempFolder))
     End Sub
 
     Private Shared Function Stage4TransformTestPath(

@@ -2088,6 +2088,7 @@ Public Class AutoPunchingEngine
         TestStage4KeyholeTolerance(check)
         TestStage4HexagonTolerance(check)
         TestStage4CtgMatching(check)
+        TestStage4CircularSpecialTools(check)
 
         System.Diagnostics.Debug.WriteLine("------------------------------------")
         System.Diagnostics.Debug.WriteLine($"Passed: {passed}")
@@ -3359,6 +3360,106 @@ Public Class AutoPunchingEngine
 
     ' CTG regression fixtures are written into a private temporary directory.
     ' They exercise the actual loader, factory, resolver and production matcher.
+    ' Circular display geometry must not change machining classification.
+    Private Shared Sub TestStage4CircularSpecialTools(check As Action(Of String, Boolean))
+        Const setupID As Integer = 1
+        Const diameter As Double = 0.625123456789
+        Const tol As Double = 0.000001
+
+        Dim savedMembers = AppData.ToolSetupMembers
+        Dim savedTools = AppData.ToolCrib
+        Dim savedStations = AppData.StationsTable
+
+        Try
+            Dim machine As New MachineDefinition With {
+                .Hole_Plus_Tolerance = 0.01,
+                .Hole_Minus_Tolerance = 0.01
+            }
+            Dim circle As New GeoCircle With {
+                .Center = New GeoPoint With {.X = 2.0, .Y = 3.0},
+                .Radius = diameter / 2.0
+            }
+            Dim profile As New GeoProfile With {.IsClosed = True}
+            profile.Entities.Add(circle)
+            profile.Segments.Add(New GeoProfileSegment With {.Entity = circle, .Reversed = False})
+
+            Dim drill As New Tool With {
+                .ID = 1, .Description = "Stage 4 Drill", .TypeID = 8,
+                .Attributes = New Dictionary(Of String, Object) From {{"DIAMETER", diameter}}
+            }
+            Dim tap As New Tool With {
+                .ID = 2, .Description = "Stage 4 Tap", .TypeID = 7,
+                .Attributes = New Dictionary(Of String, Object) From {{"DIAMETER", diameter}, {"Pitch", 0.05}}
+            }
+            Dim centerPunch As New Tool With {
+                .ID = 3, .Description = "Stage 4 Center Punch", .TypeID = 12,
+                .Attributes = New Dictionary(Of String, Object) From {{"DIAMETER", diameter}}
+            }
+            Dim roundPunch As New Tool With {
+                .ID = 4, .Description = "Stage 4 Round", .TypeID = 15,
+                .Attributes = New Dictionary(Of String, Object) From {{"DIAMETER", diameter}}
+            }
+            Dim station As New Newtonsoft.Json.Linq.JObject()
+            station("ID") = New Newtonsoft.Json.Linq.JValue(1)
+            station("AutoIndex") = New Newtonsoft.Json.Linq.JValue(False)
+            AppData.StationsTable = New AppData.JsonTable(Of Newtonsoft.Json.Linq.JObject)()
+            AppData.StationsTable.Rows.Add(station)
+            AppData.ToolCrib = New List(Of Tool) From {drill, tap, centerPunch, roundPunch}
+            AppData.ToolSetupMembers = New List(Of ToolSetupMember) From {
+                New ToolSetupMember With {.ID = 1, .ToolID = drill.ID, .ToolSetupID = setupID, .StationID = 1},
+                New ToolSetupMember With {.ID = 2, .ToolID = tap.ID, .ToolSetupID = setupID, .StationID = 1},
+                New ToolSetupMember With {.ID = 3, .ToolID = centerPunch.ID, .ToolSetupID = setupID, .StationID = 1}
+            }
+
+            For Each candidate As Tool In New Tool() {drill, tap, centerPunch}
+                Dim resolvedTool As Tool = Nothing
+                Dim shape As ToolShapes.ToolShape = Nothing
+                Dim label As String = If(candidate.TypeID = 8, "Drill", If(candidate.TypeID = 7, "Tap", "Center Punch"))
+                Dim resolved As Boolean = ToolShapeResolver.TryResolve(candidate.ID, resolvedTool, shape)
+                check(label & " - resolves to circular display geometry",
+                      resolved AndAlso TypeOf shape Is ToolShapes.RoundToolShape)
+                check(label & " - diameter retained",
+                      shape IsNot Nothing AndAlso Math.Abs(shape.EffectiveDiameter - diameter) <= 0.000000000001)
+                check(label & " - original tool type retained",
+                      Object.ReferenceEquals(resolvedTool, candidate) AndAlso
+                      resolvedTool.TypeID = candidate.TypeID)
+                Dim punchDiameter As Double = 0.0
+                Dim hole As New HoleFeature With {.ToolSetupMemberID = candidate.ID}
+                check(label & " - not a round punch diameter",
+                      Not TryGetRoundPunchDiameter(hole, punchDiameter))
+            Next
+
+            check("Drill/Tap/Center Punch - no exact round AutoTool match",
+                  FindExactRoundPunch(circle, setupID, machine) = 0)
+            circle.Radius = (diameter - 0.005) / 2.0
+            check("Drill/Tap/Center Punch - no plus-tolerance AutoTool match",
+                  FindExactRoundPunch(circle, setupID, machine) = 0)
+            circle.Radius = (diameter + 0.005) / 2.0
+            check("Drill/Tap/Center Punch - no minus-tolerance AutoTool match",
+                  FindExactRoundPunch(circle, setupID, machine) = 0)
+            circle.Radius = diameter / 2.0
+            check("Drill/Tap/Center Punch - no standard non-round match",
+                  FindExactStandardPunch(profile, setupID, tol) Is Nothing)
+            check("Drill/Tap/Center Punch - no CTG match",
+                  FindExactCtgPunch(profile, setupID, tol) Is Nothing)
+
+            AppData.ToolSetupMembers.Add(
+                New ToolSetupMember With {.ID = 4, .ToolID = roundPunch.ID, .ToolSetupID = setupID, .StationID = 1})
+            check("Round punch wins over equal-diameter Drill, Tap and Center Punch",
+                  FindExactRoundPunch(circle, setupID, machine) = 4)
+        Catch ex As Exception
+            check("Drill/Tap/Center Punch regression exception: " & ex.Message, False)
+        Finally
+            AppData.ToolSetupMembers = savedMembers
+            AppData.ToolCrib = savedTools
+            AppData.StationsTable = savedStations
+        End Try
+        check("Drill/Tap/Center Punch - original application data restored",
+              Object.ReferenceEquals(AppData.ToolSetupMembers, savedMembers) AndAlso
+              Object.ReferenceEquals(AppData.ToolCrib, savedTools) AndAlso
+              Object.ReferenceEquals(AppData.StationsTable, savedStations))
+    End Sub
+
     Private Shared Sub TestStage4CtgMatching(check As Action(Of String, Boolean))
 
         Const tol As Double = 0.000001

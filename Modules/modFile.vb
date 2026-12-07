@@ -392,9 +392,11 @@ ByRef initialLayer As Layer) As Boolean
             " | Shape=" & fallbackShape.GetType().Name)
 
 
-                            ' Generate candidate round punch linear contour.
+                            ' Circular display geometry is not a round punch.
+                            ' Tap, Drill and Center Punch must never participate in AutoTool fallback.
                             Dim roundShape As ToolShapes.RoundToolShape =
-                                TryCast(fallbackShape, ToolShapes.RoundToolShape)
+                                If(fallbackTool.TypeID = 15,
+                                   TryCast(fallbackShape, ToolShapes.RoundToolShape), Nothing)
 
                             Dim sourceLine As GeoLine =
                                 TryCast(segment.Entity, GeoLine)
@@ -1207,10 +1209,10 @@ ByRef initialLayer As Layer) As Boolean
                     Dim roundShape As ToolShapes.RoundToolShape =
             TryCast(resolvedShape, ToolShapes.RoundToolShape)
 
-                    If roundShape Is Nothing Then
+                    If roundShape Is Nothing OrElse resolvedTool.TypeID <> 15 Then
 
                         Throw New InvalidOperationException(
-                "Corrected candidate requires a round tool.")
+                "Corrected candidate requires a round punch.")
 
                     End If
 
@@ -2409,6 +2411,10 @@ ByRef initialLayer As Layer) As Boolean
 
                 If horizontalAngleValid AndAlso
      horizontalTool IsNot Nothing AndAlso
+     horizontalTool.TypeID <> 25 AndAlso
+     horizontalTool.TypeID <> 7 AndAlso
+     horizontalTool.TypeID <> 8 AndAlso
+     horizontalTool.TypeID <> 12 AndAlso
      lineLength >=
          1.5 * Convert.ToDouble(
              horizontalTool.Attributes("LENGTH"),
@@ -2642,6 +2648,10 @@ ByRef initialLayer As Layer) As Boolean
 
                 If verticalAngleValid AndAlso
            verticalTool IsNot Nothing AndAlso
+           verticalTool.TypeID <> 25 AndAlso
+           verticalTool.TypeID <> 7 AndAlso
+           verticalTool.TypeID <> 8 AndAlso
+           verticalTool.TypeID <> 12 AndAlso
            lineLength >= 1.5 * Convert.ToDouble(
                verticalTool.Attributes("LENGTH"),
                Globalization.CultureInfo.InvariantCulture) Then

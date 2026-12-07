@@ -4614,6 +4614,7 @@ Public Class frmMain
             Function(t) t.ID = member.ToolID)
 
         If selectedTool Is Nothing Then Return
+        If Not ValidateRequiredToolCtg(selectedTool, "Set Active Tool") Then Return
 
         _activeAssociation = selectedTool
         _activeToolSetupMemberID = member.ID
@@ -4690,6 +4691,33 @@ Public Class frmMain
         _selectionManager.Selected.
         OfType(Of GeoCircle)().
         ToList()
+
+        ' Validate before changing any selected circle or existing hole.
+        If circles.Count > 0 Then
+            Dim member As ToolSetupMember = Nothing
+            If CurrentJob IsNot Nothing AndAlso AppData.ToolSetupMembers IsNot Nothing Then
+                member = AppData.ToolSetupMembers.FirstOrDefault(
+                    Function(m) m.ID = toolSetupMemberID AndAlso m.ToolSetupID = CurrentJob.ToolSetupID)
+            End If
+
+            Dim selectedTool As Tool = Nothing
+            If member IsNot Nothing AndAlso AppData.ToolCrib IsNot Nothing Then
+                selectedTool = AppData.ToolCrib.FirstOrDefault(
+                    Function(t) t.ID = member.ToolID)
+            End If
+
+            If selectedTool Is Nothing Then
+                MessageBox.Show(
+                    Me,
+                    "Please select a valid tool from the current tool setup.",
+                    "Assign Tool",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning)
+                Return
+            End If
+
+            If Not ValidateRequiredToolCtg(selectedTool, "Assign Tool") Then Return
+        End If
 
         Dim createdCount As Integer = 0
 
@@ -5351,6 +5379,7 @@ Public Class frmMain
     End Sub
 
     Private Sub BarButtonItem17_ItemClick(sender As Object, e As ItemClickEventArgs) Handles BarButtonItem17.ItemClick
+        frmMove.ShowDialog(Me)
 
 
     End Sub
@@ -6521,6 +6550,12 @@ Public Class frmMain
                 CurrentJob.ToolSetupID)
                         End If
 
+                        ' Forming is available only for a single-hole definition.
+                        If definition.ID >= 301 AndAlso definition.ID <> 301 Then
+                            installedTools = installedTools.Where(
+                                Function(item) Not IsFormingToolMember(Convert.ToInt32(item.ID))).ToList()
+                        End If
+
                         toolEditor.DataSource = installedTools
 
                         toolEditor.ValueMember = "ID"
@@ -6621,6 +6656,8 @@ Public Class frmMain
         Finally
             vgCreateHoles.EndUpdate()
         End Try
+
+        UpdateFormingMirrorRows()
 
     End Sub
 
@@ -6753,6 +6790,10 @@ Public Class frmMain
 
         End If
 
+        If parameterName = "tool" OrElse parameterName = "soln(0)" OrElse
+            parameterName = "soln(1)" Then
+            UpdateFormingMirrorRows()
+        End If
 
     End Sub
 
@@ -6887,6 +6928,138 @@ Public Class frmMain
 
     End Sub
 
+    ' Stage 4C.1: validate required CTGs only at explicit operator actions.
+    ' The factory owns CTG validation; paint and AutoTool remain non-interactive.
+    Private Function ValidateRequiredToolCtg(
+        selectedTool As Tool,
+        caption As String) As Boolean
+
+        If selectedTool Is Nothing Then Return False
+        If selectedTool.TypeID <> 25 AndAlso selectedTool.TypeID <> 29 Then Return True
+
+        Try
+            Dim shape As ToolShape = ToolShapeFactory.Create(selectedTool)
+            If shape Is Nothing OrElse shape.CuttingProfile Is Nothing Then
+                Throw New InvalidDataException("The CTG did not produce a valid tool profile.")
+            End If
+            Return True
+        Catch ex As Exception
+            Dim toolTypeName As String = If(selectedTool.TypeID = 25, "Forming", "Custom")
+            MessageBox.Show(
+                Me,
+                toolTypeName & " tool '" & selectedTool.Description & "' cannot be used." &
+                Environment.NewLine & Environment.NewLine & ex.Message &
+                Environment.NewLine & Environment.NewLine &
+                "Please correct the tool's CTG definition before using this tool.",
+                caption,
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
+            Return False
+        End Try
+
+    End Function
+
+    Private Function GetInstalledToolForHole(memberID As Integer) As Tool
+
+        Dim member As ToolSetupMember = Nothing
+        If CurrentJob IsNot Nothing AndAlso AppData.ToolSetupMembers IsNot Nothing Then
+            member = AppData.ToolSetupMembers.FirstOrDefault(
+                Function(m) m.ID = memberID AndAlso m.ToolSetupID = CurrentJob.ToolSetupID)
+        End If
+
+        Dim selectedTool As Tool = Nothing
+        If member IsNot Nothing AndAlso AppData.ToolCrib IsNot Nothing Then
+            selectedTool = AppData.ToolCrib.FirstOrDefault(
+                Function(t) t.ID = member.ToolID)
+        End If
+
+        Return selectedTool
+
+    End Function
+
+    Private Function IsFormingToolMember(memberID As Integer) As Boolean
+        Dim selectedTool As Tool = GetInstalledToolForHole(memberID)
+        Return selectedTool IsNot Nothing AndAlso selectedTool.TypeID = 25
+    End Function
+
+    Private Function IsHoleOptionChecked(parameterName As String) As Boolean
+        Dim value As HoleParameterValue = Nothing
+        Return _holeParameterValues.TryGetValue(parameterName, value) AndAlso
+            value IsNot Nothing AndAlso value.EvaluatedValue IsNot Nothing AndAlso
+            Convert.ToBoolean(value.EvaluatedValue)
+    End Function
+
+    Private Sub UpdateFormingMirrorRows()
+        If _currentHoleArrangement Is Nothing OrElse
+            _currentHoleArrangement.ID <> 301 Then Return
+
+        Dim value As HoleParameterValue = Nothing
+        Dim isForming As Boolean = False
+
+        If _holeParameterValues.TryGetValue("tool", value) AndAlso
+            value IsNot Nothing AndAlso value.EvaluatedValue IsNot Nothing Then
+
+            Dim memberID As Integer
+            If Integer.TryParse(value.EvaluatedValue.ToString(), memberID) Then
+                isForming = IsFormingToolMember(memberID)
+            End If
+        End If
+
+        For Each optionName As String In New String() {"soln(0)", "soln(1)"}
+            Dim row As DevExpress.XtraVerticalGrid.Rows.BaseRow = FindHoleGridRow(optionName)
+            If row Is Nothing Then Continue For
+
+            ' Do not silently change an existing checked option. Allow the
+            ' operator to uncheck it; once unchecked it cannot be re-enabled.
+            row.Properties.ReadOnly = isForming AndAlso Not IsHoleOptionChecked(optionName)
+        Next
+    End Sub
+
+    Private Function ValidateHoleToolCtg() As Boolean
+
+        Dim memberID As Integer =
+            Convert.ToInt32(_holeParameterValues("tool").EvaluatedValue)
+
+        Dim selectedTool As Tool = GetInstalledToolForHole(memberID)
+
+        If selectedTool Is Nothing Then
+            MessageBox.Show(
+                Me,
+                "Please select a valid tool from the current tool setup.",
+                "Create Hole",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
+            Return False
+        End If
+
+        If selectedTool.TypeID = 25 Then
+            If _currentHoleArrangement Is Nothing OrElse
+                _currentHoleArrangement.ID <> 301 Then
+
+                MessageBox.Show(
+                    Me,
+                    "Forming tools can only be used with the Single Hole definition.",
+                    "Create Hole",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning)
+                Return False
+            End If
+
+            If IsHoleOptionChecked("soln(0)") OrElse IsHoleOptionChecked("soln(1)") Then
+                MessageBox.Show(
+                    Me,
+                    "Forming tools cannot be mirrored. Please clear Mirror X and Mirror Y.",
+                    "Create Hole",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning)
+                Return False
+            End If
+        End If
+
+        Return ValidateRequiredToolCtg(selectedTool, "Create Hole")
+
+    End Function
+
     Private Sub AcceptSingleHole()
 
         Dim requiredParameters As String() = {"ps_x", "ps_y", "tool"}
@@ -6945,6 +7118,8 @@ Public Class frmMain
         'targetSheet.ManufacturingModel.ManufacturingGeometry.Count.ToString())
 
 
+
+        If Not ValidateHoleToolCtg() Then Return
 
         Dim mm As MM3 = targetSheet.ManufacturingModel
 
@@ -7092,6 +7267,29 @@ Public Class frmMain
         'Validate the active CAD layer for nominal geometry creation.
         If _activeCreateOperation = "Line" OrElse
    _activeCreateOperation = "Arc" Then
+
+            Dim activeTool As Tool = TryCast(_activeAssociation, Tool)
+            If activeTool IsNot Nothing AndAlso activeTool.TypeID = 25 Then
+                MessageBox.Show(
+                    Me,
+                    "Forming tools are single-hit tools and cannot create line or arc toolpaths.",
+                    "Create Geometry",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning)
+                Return
+            End If
+
+            If activeTool IsNot Nothing AndAlso
+                (activeTool.TypeID = 7 OrElse activeTool.TypeID = 8 OrElse activeTool.TypeID = 12) Then
+
+                MessageBox.Show(
+                    Me,
+                    "Drill, Tap and Center Punch tools cannot create line or arc toolpaths. Use a hole definition instead.",
+                    "Create Geometry",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning)
+                Return
+            End If
 
             Dim targetSheet As JobSheet = GetCurrentJobSheet()
 
@@ -7894,6 +8092,8 @@ Public Class frmMain
             Return
 
         End If
+
+        If Not ValidateHoleToolCtg() Then Return
 
         Dim mm As MM3 = targetSheet.ManufacturingModel
 

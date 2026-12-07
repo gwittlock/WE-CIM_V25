@@ -19,7 +19,9 @@ Namespace ToolShapes
 
             Select Case tool.TypeID
 
-                Case 15
+                Case 7, 8, 12, 15 ' Tap, Drill, Center Punch, Round
+                    ' Shared circular geometry only. Tool.TypeID remains
+                    ' authoritative for machining and automatic tool selection.
                     Return New RoundToolShape(
         GetDouble(tool, "Diameter"))
 
