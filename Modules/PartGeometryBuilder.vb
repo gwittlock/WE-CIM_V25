@@ -716,7 +716,7 @@ Public Module PartGeometryBuilder
     End Function
 
 
-    Private Function GetSegmentEndPoint(
+    Friend Function GetSegmentEndPoint(
     segment As GeoProfileSegment) As GeoPoint
 
         If segment Is Nothing OrElse segment.Entity Is Nothing Then
@@ -751,7 +751,7 @@ Public Module PartGeometryBuilder
 
     End Function
 
-    Private Function GetSegmentStartPoint(
+    Friend Function GetSegmentStartPoint(
     segment As GeoProfileSegment) As GeoPoint
 
         If segment Is Nothing OrElse segment.Entity Is Nothing Then
@@ -1141,7 +1141,7 @@ Public Module PartGeometryBuilder
 
     End Function
 
-    Private Function CalculateGeoProfileSignedArea(
+    Friend Function CalculateGeoProfileSignedArea(
     profile As GeoProfile) As Double
 
         If profile Is Nothing OrElse

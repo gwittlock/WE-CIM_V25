@@ -20,14 +20,21 @@ Partial Class frmMove
     <System.Diagnostics.DebuggerStepThrough()> _
     Private Sub InitializeComponent()
         Me.PanelControl1 = New DevExpress.XtraEditors.PanelControl()
-        Me.PanelControl2 = New DevExpress.XtraEditors.PanelControl()
-        Me.SimpleButton1 = New DevExpress.XtraEditors.SimpleButton()
         Me.VGridControl1 = New DevExpress.XtraVerticalGrid.VGridControl()
+        Me.catMoveMain = New DevExpress.XtraVerticalGrid.Rows.CategoryRow()
+        Me.catMoveFrom = New DevExpress.XtraVerticalGrid.Rows.CategoryRow()
+        Me.rowFromX = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
+        Me.rowFromY = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
+        Me.catMoveTo = New DevExpress.XtraVerticalGrid.Rows.CategoryRow()
+        Me.rowToX = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
+        Me.rowToY = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
+        Me.PanelControl2 = New DevExpress.XtraEditors.PanelControl()
+        Me.sbApply = New DevExpress.XtraEditors.SimpleButton()
         CType(Me.PanelControl1, System.ComponentModel.ISupportInitialize).BeginInit()
         Me.PanelControl1.SuspendLayout()
+        CType(Me.VGridControl1, System.ComponentModel.ISupportInitialize).BeginInit()
         CType(Me.PanelControl2, System.ComponentModel.ISupportInitialize).BeginInit()
         Me.PanelControl2.SuspendLayout()
-        CType(Me.VGridControl1, System.ComponentModel.ISupportInitialize).BeginInit()
         Me.SuspendLayout()
         '
         'PanelControl1
@@ -40,30 +47,71 @@ Partial Class frmMove
         Me.PanelControl1.Size = New System.Drawing.Size(284, 359)
         Me.PanelControl1.TabIndex = 0
         '
+        'VGridControl1
+        '
+        Me.VGridControl1.Cursor = System.Windows.Forms.Cursors.Default
+        Me.VGridControl1.Dock = System.Windows.Forms.DockStyle.Fill
+        Me.VGridControl1.LayoutStyle = DevExpress.XtraVerticalGrid.LayoutViewStyle.SingleRecordView
+        Me.VGridControl1.Location = New System.Drawing.Point(2, 2)
+        Me.VGridControl1.Name = "VGridControl1"
+        Me.VGridControl1.RecordWidth = 120
+        Me.VGridControl1.RowHeaderWidth = 80
+        Me.VGridControl1.Rows.AddRange(New DevExpress.XtraVerticalGrid.Rows.BaseRow() {Me.catMoveMain, Me.catMoveFrom, Me.rowFromX, Me.rowFromY, Me.catMoveTo, Me.rowToX, Me.rowToY})
+        Me.VGridControl1.Size = New System.Drawing.Size(280, 302)
+        Me.VGridControl1.TabIndex = 3
+        '
+        'catMoveMain
+        '
+        Me.catMoveMain.Name = "catMoveMain"
+        Me.catMoveMain.Properties.Caption = "Move Selected Entities"
+        '
+        'catMoveFrom
+        '
+        Me.catMoveFrom.Name = "catMoveFrom"
+        Me.catMoveFrom.Properties.Caption = "Move From"
+        '
+        'rowFromX
+        '
+        Me.rowFromX.Name = "rowFromX"
+        Me.rowFromX.Properties.Caption = "X: "
+        '
+        'rowFromY
+        '
+        Me.rowFromY.Name = "rowFromY"
+        Me.rowFromY.Properties.Caption = "Y: "
+        '
+        'catMoveTo
+        '
+        Me.catMoveTo.Name = "catMoveTo"
+        Me.catMoveTo.Properties.Caption = "Move To:"
+        '
+        'rowToX
+        '
+        Me.rowToX.Name = "rowToX"
+        Me.rowToX.Properties.Caption = "X:"
+        '
+        'rowToY
+        '
+        Me.rowToY.Name = "rowToY"
+        Me.rowToY.Properties.Caption = "Y:"
+        '
         'PanelControl2
         '
-        Me.PanelControl2.Controls.Add(Me.SimpleButton1)
+        Me.PanelControl2.Controls.Add(Me.sbApply)
         Me.PanelControl2.Dock = System.Windows.Forms.DockStyle.Bottom
         Me.PanelControl2.Location = New System.Drawing.Point(2, 304)
         Me.PanelControl2.Name = "PanelControl2"
         Me.PanelControl2.Size = New System.Drawing.Size(280, 53)
         Me.PanelControl2.TabIndex = 2
         '
-        'SimpleButton1
+        'sbApply
         '
-        Me.SimpleButton1.Location = New System.Drawing.Point(10, 5)
-        Me.SimpleButton1.Name = "SimpleButton1"
-        Me.SimpleButton1.Size = New System.Drawing.Size(181, 36)
-        Me.SimpleButton1.TabIndex = 3
-        Me.SimpleButton1.Text = "SimpleButton1"
-        '
-        'VGridControl1
-        '
-        Me.VGridControl1.Dock = System.Windows.Forms.DockStyle.Fill
-        Me.VGridControl1.Location = New System.Drawing.Point(2, 2)
-        Me.VGridControl1.Name = "VGridControl1"
-        Me.VGridControl1.Size = New System.Drawing.Size(280, 302)
-        Me.VGridControl1.TabIndex = 3
+        Me.sbApply.Dock = System.Windows.Forms.DockStyle.Fill
+        Me.sbApply.Location = New System.Drawing.Point(2, 2)
+        Me.sbApply.Name = "sbApply"
+        Me.sbApply.Size = New System.Drawing.Size(276, 49)
+        Me.sbApply.TabIndex = 3
+        Me.sbApply.Text = "Apply"
         '
         'frmMove
         '
@@ -75,15 +123,22 @@ Partial Class frmMove
         Me.Text = "frmMove"
         CType(Me.PanelControl1, System.ComponentModel.ISupportInitialize).EndInit()
         Me.PanelControl1.ResumeLayout(False)
+        CType(Me.VGridControl1, System.ComponentModel.ISupportInitialize).EndInit()
         CType(Me.PanelControl2, System.ComponentModel.ISupportInitialize).EndInit()
         Me.PanelControl2.ResumeLayout(False)
-        CType(Me.VGridControl1, System.ComponentModel.ISupportInitialize).EndInit()
         Me.ResumeLayout(False)
 
     End Sub
 
     Friend WithEvents PanelControl1 As PanelControl
-    Friend WithEvents SimpleButton1 As SimpleButton
+    Friend WithEvents sbApply As SimpleButton
     Friend WithEvents PanelControl2 As PanelControl
     Friend WithEvents VGridControl1 As DevExpress.XtraVerticalGrid.VGridControl
+    Friend WithEvents catMoveMain As DevExpress.XtraVerticalGrid.Rows.CategoryRow
+    Friend WithEvents catMoveFrom As DevExpress.XtraVerticalGrid.Rows.CategoryRow
+    Friend WithEvents rowFromX As DevExpress.XtraVerticalGrid.Rows.EditorRow
+    Friend WithEvents rowFromY As DevExpress.XtraVerticalGrid.Rows.EditorRow
+    Friend WithEvents catMoveTo As DevExpress.XtraVerticalGrid.Rows.CategoryRow
+    Friend WithEvents rowToX As DevExpress.XtraVerticalGrid.Rows.EditorRow
+    Friend WithEvents rowToY As DevExpress.XtraVerticalGrid.Rows.EditorRow
 End Class

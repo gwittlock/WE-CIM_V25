@@ -3701,52 +3701,52 @@ Public Class AutoPunchingEngine
                 New PointD(1.3619749505, 10.8478106505), New PointD(1.3619749505, 11.0116106505)))
             legacyPart.Add(New ToolShapes.ArcSegment2D(
                 New PointD(1.271974950504134, 11.01161065050413), 0.0899999999958663,
-                -0.00000000004592869294971377, 1.5707963268408269, False))
+                -4.592869294971377e-11, 1.570796326840827, False))
             legacyPart.Add(New ToolShapes.LineSegment2D(
                 New PointD(1.2719749505, 11.1016106505), New PointD(1.2054749505, 11.1016106505)))
             legacyPart.Add(New ToolShapes.ArcSegment2D(
-                New PointD(1.205480556418054, 10.7266267963016), 0.37498385424030628,
-                1.5708112765533759, 1.901345220871405, False))
+                New PointD(1.205480556418054, 10.7266267963016), 0.3749838542403063,
+                1.570811276553376, 1.901345220871405, False))
             legacyPart.Add(New ToolShapes.LineSegment2D(
                 New PointD(1.0837749505, 11.0813106505), New PointD(0.790106436, 10.969844299)))
             legacyPart.Add(New ToolShapes.ArcSegment2D(
-                New PointD(0.83067495054976559, 10.851610650491351), 0.12500000004976561,
-                1.9013302712777229, 3.1415926535206, False))
+                New PointD(0.8306749505497656, 10.85161065049135), 0.1250000000497656,
+                1.901330271277723, 3.1415926535206, False))
             legacyPart.Add(New ToolShapes.LineSegment2D(
                 New PointD(0.7056749505, 10.8516106505), New PointD(0.7056749505, 10.4766106505)))
             legacyPart.Add(New ToolShapes.ArcSegment2D(
-                New PointD(0.83063564795773137, 10.47660542939537), 0.1249606975668054,
-                3.141550871615665, 4.3818132538585406, False))
+                New PointD(0.8306356479577314, 10.47660542939537), 0.1249606975668054,
+                3.141550871615665, 4.381813253858541, False))
             legacyPart.Add(New ToolShapes.LineSegment2D(
                 New PointD(0.7900749505, 10.3584106505), New PointD(1.083769407, 10.2469097051)))
             legacyPart.Add(New ToolShapes.ArcSegment2D(
-                New PointD(1.2054749505355551, 10.601610650375321), 0.37499999987532068,
+                New PointD(1.205474950535555, 10.60161065037532), 0.3749999998753207,
                 -1.90133027120774, -1.57079632688971, False))
             legacyPart.Add(New ToolShapes.LineSegment2D(
                 New PointD(1.2054749505, 10.2266106505), New PointD(1.2719749505, 10.2266106505)))
             legacyPart.Add(New ToolShapes.ArcSegment2D(
-                New PointD(1.271974950504134, 10.316610650495869), 0.0899999999958663,
-                -1.570796326840828, 0.000000000045928150171903332, False))
+                New PointD(1.271974950504134, 10.31661065049587), 0.0899999999958663,
+                -1.570796326840828, 4.592815017190333e-11, False))
             legacyPart.Add(New ToolShapes.LineSegment2D(
                 New PointD(1.3619749505, 10.3166106505), New PointD(1.3619749505, 10.4804106505)))
             legacyPart.Add(New ToolShapes.ArcSegment2D(
                 New PointD(1.271974950504134, 10.48041065050413), 0.0899999999958663,
-                -0.00000000004592869294971377, 1.5707963268408269, False))
+                -4.592869294971377e-11, 1.570796326840827, False))
             legacyPart.Add(New ToolShapes.LineSegment2D(
                 New PointD(1.2719749505, 10.5704106505), New PointD(1.1744749505, 10.5703106505)))
             legacyPart.Add(New ToolShapes.ArcSegment2D(
-                New PointD(1.174474950497129, 10.632810650497129), 0.062499999997129407,
-                -1.5707963267489671, -3.141592653635723, True))
+                New PointD(1.174474950497129, 10.63281065049713), 0.06249999999712941,
+                -1.570796326748967, -3.141592653635723, True))
             legacyPart.Add(New ToolShapes.LineSegment2D(
                 New PointD(1.1119749505, 10.6328106505), New PointD(1.1119749505, 10.6953106505)))
             legacyPart.Add(New ToolShapes.ArcSegment2D(
-                New PointD(1.174474950497129, 10.69531065050287), 0.062499999997129407,
-                -3.1415926535438641, -4.7123889804306192, True))
+                New PointD(1.174474950497129, 10.69531065050287), 0.06249999999712941,
+                -3.141592653543864, -4.712388980430619, True))
             legacyPart.Add(New ToolShapes.LineSegment2D(
                 New PointD(1.1744749505, 10.7578106505), New PointD(1.2719749505, 10.7578106505)))
             legacyPart.Add(New ToolShapes.ArcSegment2D(
                 New PointD(1.271974950504134, 10.84781065049587), 0.0899999999958663,
-                -1.570796326840828, 0.000000000045928150171903332, False))
+                -1.570796326840828, 4.592815017190333e-11, False))
             Dim legacyProfile = Stage4TestGeoProfile(legacyPart, False)
             member.IndexAngle = 0.0
             station("AutoIndex") = New Newtonsoft.Json.Linq.JValue(True)
@@ -3769,6 +3769,79 @@ Public Class AutoPunchingEngine
             check("CTG legacy C-tool - Forming match retains designation",
                   resolve() AndAlso resolvedTool.TypeID = 25 AndAlso
                   FindExactCtgPunch(legacyProfile, setupID, legacyTol) IsNot Nothing)
+            tool.TypeID = 29
+            station("AutoIndex") = New Newtonsoft.Json.Linq.JValue(True)
+            member.IndexAngle = rotation
+
+            ' CTG endpoint connectivity is independent of exact AutoTool matching.
+            Dim exactTriangle As New ToolShapes.Path2D()
+            exactTriangle.Add(New ToolShapes.LineSegment2D(New PointD(0, 0), New PointD(1, 0)))
+            exactTriangle.Add(New ToolShapes.LineSegment2D(New PointD(1, 0), New PointD(1, 1)))
+            exactTriangle.Add(New ToolShapes.LineSegment2D(New PointD(1, 1), New PointD(0, 0)))
+            Dim triangleProfile As GeoProfile = Stage4TestGeoProfile(exactTriangle, False)
+            System.IO.File.WriteAllLines(filename, New String() {
+                "0 0 0", "1 1 0", "1 1 1", "1 0 0.00005"
+            })
+            check("CTG endpoint tolerance - 0.00005 gap resolves", resolve())
+            check("CTG endpoint tolerance - original gap retained",
+                  resolvedShape IsNot Nothing AndAlso
+                  resolvedShape.CuttingProfile.Segments.Count() = 3 AndAlso
+                  Math.Abs(resolvedShape.CuttingProfile.Segments.Last().EndPointD.Y - 0.00005) <= 0.000000000001)
+            check("CTG endpoint tolerance - exact AutoTool still rejects gap",
+                  find(triangleProfile) Is Nothing)
+            System.IO.File.WriteAllLines(filename, New String() {
+                "0 0 0", "1 1 0", "1 1 1", "1 0 0.0001"
+            })
+            check("CTG endpoint tolerance - inclusive 0.0001 limit", resolve())
+            System.IO.File.WriteAllLines(filename, New String() {
+                "0 0 0", "1 1 0", "1 1 1", "1 0 0.00011"
+            })
+            check("CTG endpoint tolerance - 0.00011 gap rejected", Not resolve())
+
+            ' Actual tester-supplied louver. The first ten records are
+            ' informational arrows; only the test fixture omits them.
+            Dim louverRecords As String() = {
+                "0   -0.62900   -0.12130",
+                "1   -0.61700    0.07350",
+                "1   -0.65920    0.02330",
+                "0   -0.61700    0.07350",
+                "1   -0.58680    0.04140",
+                "0    0.56450   -0.10520",
+                "1    0.52440    0.06550",
+                "1    0.48820    0.01720",
+                "0    0.52440    0.06550",
+                "1    0.57860    0.03930",
+                "0    1.00000   -0.22000",
+                "1   -1.00000   -0.22000",
+                "0   -0.60000    0.22000",
+                "1    0.60000    0.22000",
+                "0    1.00000   -0.17560",
+                "1    1.00000   -0.22000",
+                "0   -1.00000   -0.18000",
+                "2   -0.60000   -0.18000",
+                "1   -0.60000    0.22000",
+                "0    0.60000    0.22000",
+                "2    0.60217   -0.17781",
+                "1    0.99998   -0.17564",
+                "0   -1.00000   -0.22000",
+                "1   -1.00000   -0.18000"
+            }
+            tool.TypeID = 25
+            station("AutoIndex") = New Newtonsoft.Json.Linq.JValue(False)
+            member.IndexAngle = 0.0
+            System.IO.File.WriteAllLines(filename, louverRecords)
+            check("CTG louver - original arrows still rejected for Forming", Not resolve())
+            tool.TypeID = 29
+            check("CTG louver - original arrows still rejected for Custom", Not resolve())
+            System.IO.File.WriteAllLines(filename, louverRecords.Skip(10).ToArray())
+            check("CTG louver - arrow-free outer profile resolves for Custom", resolve())
+            tool.TypeID = 25
+            check("CTG louver - arrow-free outer profile resolves for Forming", resolve())
+            check("CTG louver - four lines and two arcs retained",
+                  resolvedShape IsNot Nothing AndAlso
+                  resolvedShape.CuttingProfile.Segments.Count() = 6 AndAlso
+                  resolvedShape.CuttingProfile.Segments.OfType(Of ToolShapes.LineSegment2D)().Count() = 4 AndAlso
+                  resolvedShape.CuttingProfile.Segments.OfType(Of ToolShapes.ArcSegment2D)().Count() = 2)
             tool.TypeID = 29
             station("AutoIndex") = New Newtonsoft.Json.Linq.JValue(True)
             member.IndexAngle = rotation

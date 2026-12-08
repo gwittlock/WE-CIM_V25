@@ -27,6 +27,12 @@ Imports DevExpress.XtraVerticalGrid.Rows
 Public Class frmMain
     Inherits RibbonForm
 
+
+    Private _moveForm As frmMove
+    Private ReadOnly _modelEditHistory As New UndoRedoHistory
+    Private _refreshingModelEdit As Boolean = False
+    Private _expectedEditState As List(Of Object)
+
     Private _materialDisplayColor As Color = System.Drawing.Color.LightGray
 
     ' Application lifecycle
@@ -191,6 +197,7 @@ Public Class frmMain
         InitSkins()
 
         InitializeComponent()
+        UpdateModelHistoryButtons()
 
 
         Me.InitSkinGallery()
@@ -262,6 +269,8 @@ Public Class frmMain
 
         Try
 
+
+
             Me.KeyPreview = True
             dockPanelEntityList.Visible = False
             dockPanelCreateHole.Visible = False
@@ -330,6 +339,7 @@ Public Class frmMain
             bbiMaterialColor.EditValue = _materialDisplayColor
             ConfigurationManagerForm.MaterialDisplayColor = _materialDisplayColor
 
+
             Logging.Log("AppState loaded successfully.")
 
 
@@ -349,7 +359,15 @@ Public Class frmMain
     End Sub
     Private Sub iOpen_ItemClick(sender As Object, e As ItemClickEventArgs) Handles iOpen.ItemClick
 
-        FileOpen()
+        Dim previousJob As Object = CurrentProductionJob
+
+        Try
+            FileOpen()
+        Finally
+            If Not Object.ReferenceEquals(previousJob, CurrentProductionJob) Then
+                InvalidateModelEditHistory()
+            End If
+        End Try
 
 
     End Sub
@@ -1388,6 +1406,10 @@ Public Class frmMain
 
 
     Public Sub BuildDrawables()
+
+        ' All existing external rebuilds are model-change boundaries.
+        ' Preserve history only for our own Move/Undo/Redo refresh.
+        If Not _refreshingModelEdit Then InvalidateModelEditHistory()
 
 
         Debug.WriteLine("ENTERED BuildDrawables")
@@ -2486,6 +2508,9 @@ Public Class frmMain
 
             Debug.Print("ACTIVE CREATE OPERATION = [" & _activeCreateOperation & "]")
 
+            If TryReturnGraphicPointToMoveControl(e.Location) Then
+                Return
+            End If
 
             Select Case _activeCreateOperation
 
@@ -4740,6 +4765,7 @@ Public Class frmMain
 
             If existingHole IsNot Nothing Then
 
+                InvalidateModelEditHistory()
                 existingHole.ToolSetupMemberID = toolSetupMemberID
 
                 Continue For
@@ -4757,6 +4783,7 @@ Public Class frmMain
             .ToolSetupMemberID = toolSetupMemberID
         }
 
+            InvalidateModelEditHistory()
             owningPart.Features.Add(hole)
             _selectionManager.RegisterMachiningFeature(hole)
 
@@ -5395,6 +5422,8 @@ Public Class frmMain
             patternNode.Expanded = True
             partGeoNode.Expanded = True
             manufacturingGeoNode.Expanded = True
+            SetEntityListBG()
+
 
         Finally
             tlEntityList.EndUnboundLoad()
@@ -5403,6 +5432,10 @@ Public Class frmMain
     End Sub
 
     Public Sub RefreshEntityList()
+
+        If Not _refreshingModelEdit Then CheckModelHistoryState()
+
+        SetEntityListBG()
 
         ' No production job loaded
         If CurrentProductionJob Is Nothing Then Exit Sub
@@ -6440,6 +6473,10 @@ Public Class frmMain
         ToolShapes.ToolShapePrecisionTests.TestStage3ToolShapes()
         AutoPunchingEngine.TestStage4StandardMatching()
         HolePatternGeometry.TestRowInXPrecision()
+        modEdit.TestPartGeometryMove()
+        modEdit.TestManufacturingGeometryMove()
+        modEdit.TestUndoRedoHistory()
+        modEdit.TestMoveUndoRedo()
 
     End Sub
 
@@ -7224,6 +7261,7 @@ Public Class frmMain
     .SourceGeometryID = 0
 }
 
+        InvalidateModelEditHistory()
         mm.ManufacturingGeometry.Add(hole)
 
         '    Debug.WriteLine(
@@ -8165,6 +8203,7 @@ Public Class frmMain
 
         Dim mm As MM3 = targetSheet.ManufacturingModel
         row.ID = mm.GetNextFeatureID()
+        InvalidateModelEditHistory()
         mm.ManufacturingGeometry.Add(row)
         _selectionManager.RegisterMachiningFeature(row)
         RefreshEntityList()
@@ -8216,6 +8255,7 @@ Public Class frmMain
 
         Dim mm As MM3 = targetSheet.ManufacturingModel
         row.ID = mm.GetNextFeatureID()
+        InvalidateModelEditHistory()
         mm.ManufacturingGeometry.Add(row)
         _selectionManager.RegisterMachiningFeature(row)
         RefreshEntityList()
@@ -8278,6 +8318,7 @@ Public Class frmMain
 
         Dim mm As MM3 = targetSheet.ManufacturingModel
         bolt.ID = mm.GetNextFeatureID()
+        InvalidateModelEditHistory()
         mm.ManufacturingGeometry.Add(bolt)
         _selectionManager.RegisterMachiningFeature(bolt)
         RefreshEntityList()
@@ -8341,6 +8382,7 @@ Public Class frmMain
 
         Dim mm As MM3 = targetSheet.ManufacturingModel
         grid.ID = mm.GetNextFeatureID()
+        InvalidateModelEditHistory()
         mm.ManufacturingGeometry.Add(grid)
         _selectionManager.RegisterMachiningFeature(grid)
         RefreshEntityList()
@@ -8484,6 +8526,7 @@ Public Class frmMain
         '    "Existing Manufacturing Features: " &
         '    mm.ManufacturingGeometry.Count.ToString())
 
+        InvalidateModelEditHistory()
         mm.ManufacturingGeometry.Add(rowFeature)
 
         _selectionManager.RegisterMachiningFeature(rowFeature)
@@ -8983,6 +9026,8 @@ Public Class frmMain
     End Function
     Private Sub frmMain_KeyUp(sender As Object, e As KeyEventArgs) Handles Me.KeyUp
         If e.KeyCode = Keys.F7 Then
+            SetEntityListBG()
+
             dockPanelEntityList.Show()
 
         End If
@@ -9057,6 +9102,7 @@ Public Class frmMain
 
                     If mm.ManufacturingGeometry.Remove(feature) Then
 
+                        InvalidateModelEditHistory()
                         _selectionManager.UnregisterMachiningFeature(feature)
 
                         removedCount += 1
@@ -9089,6 +9135,7 @@ Public Class frmMain
     " | Remaining=" & part.Geometry.Count)
 
                     If removed Then
+                        InvalidateModelEditHistory()
                         removedCount += 1
                     End If
 
@@ -9099,6 +9146,7 @@ Public Class frmMain
                 For Each profile As GeoProfile In selectedProfiles
 
                     If part.GeoProfiles.Remove(profile) Then
+                        InvalidateModelEditHistory()
                         removedCount += 1
                     End If
 
@@ -9193,6 +9241,7 @@ Public Class frmMain
                 For Each feature As MachiningFeature In selectedFeatures
 
                     If mm.ManufacturingGeometry.Remove(feature) Then
+                        InvalidateModelEditHistory()
                         _selectionManager.UnregisterMachiningFeature(feature)
                         removedCount += 1
                     End If
@@ -9248,6 +9297,8 @@ Public Class frmMain
     Private Sub bbModClamps_ItemClick(sender As Object, e As ItemClickEventArgs) Handles bbModClamps.ItemClick
 
         If dlgEditClamps.ShowDialog() = DialogResult.OK Then
+
+            InvalidateModelEditHistory()
 
             pnlPicmodeler.SuspendLayout()
             'DrawMachineClamps(pnlPicmodeler)
@@ -9502,6 +9553,7 @@ Public Class frmMain
     End Sub
 
     Private Sub HandleWorkZoneChanged()
+        InvalidateModelEditHistory()
 
         pnlPicmodeler.Invalidate()
 
@@ -9607,6 +9659,7 @@ Public Class frmMain
 
             If assignment Is Nothing Then
 
+                InvalidateModelEditHistory()
                 mm.WorkZoneAssignments.Add(
                 New MM3WorkZoneAssignment With {
                     .Entity = entity,
@@ -9615,6 +9668,7 @@ Public Class frmMain
 
             Else
 
+                InvalidateModelEditHistory()
                 assignment.WorkZoneIndex = zone.Index
 
             End If
@@ -9847,6 +9901,7 @@ Public Class frmMain
         newPattern.GeoProfiles.AddRange(selectedProfiles)
         newPattern.Features.AddRange(selectedFeatures)
 
+        InvalidateModelEditHistory()
         mm.Patterns.Add(newPattern)
 
         'Remove WorkZone assignments belonging to
@@ -10593,6 +10648,8 @@ Public Class frmMain
     End Sub
 
     Private Sub bbViewEntityList_ItemClick(sender As Object, e As ItemClickEventArgs) Handles bbViewEntityList.ItemClick
+        SetEntityListBG()
+
         dockPanelEntityList.Show()
     End Sub
 
@@ -10757,6 +10814,8 @@ Public Class frmMain
             If Not CreateNewProductionJob() Then
                 Return
             End If
+
+            InvalidateModelEditHistory()
 
             ' Establish the initial active layer.
             Dim initialLayer As Layer =
@@ -12377,6 +12436,8 @@ Public Class frmMain
     End Sub
 
     Private Sub PrintEntityList_ItemClick(sender As Object, e As ItemClickEventArgs) Handles PrintEntityList.ItemClick
+        SetEntityListBG()
+
         dockPanelEntityList.Show()
     End Sub
 
@@ -12387,6 +12448,618 @@ Public Class frmMain
 
     End Sub
 
+    Public Sub SetEntityListBG()
+
+        ' Change these two for a uniform background color
+        tlEntityList.Appearance.Empty.BackColor = _materialDisplayColor
+        tlEntityList.Appearance.Row.BackColor = _materialDisplayColor
+
+        ' Force the colors to be used
+        tlEntityList.Appearance.Empty.Options.UseBackColor = True
+        tlEntityList.Appearance.Row.Options.UseBackColor = True
+    End Sub
+
+    Public Sub InitializeMovePanel()
+
+        If _moveForm IsNot Nothing AndAlso
+            Not _moveForm.IsDisposed Then
+
+            Return
+
+        End If
+
+        _moveForm = New frmMove()
+
+        AddHandler _moveForm.MoveRequested,
+            AddressOf HandleMoveRequested
+
+        With _moveForm
+            .TopLevel = False
+            .FormBorderStyle = FormBorderStyle.None
+            .Dock = DockStyle.Fill
+            .Parent = ControlContainer3
+            .Show()
+        End With
+
+    End Sub
+
+    '========================================================
+    ' Model-edit history (separate from view/zoom history).
+    '========================================================
+
+    Public Sub InvalidateModelEditHistory()
+
+        _modelEditHistory.Clear()
+        _expectedEditState = Nothing
+        UpdateModelHistoryButtons()
+
+    End Sub
+
+    Private Sub UpdateModelHistoryButtons()
+
+        Dim canUndo As Boolean = _modelEditHistory.CanUndo
+        Dim canRedo As Boolean = _modelEditHistory.CanRedo
+
+        iUndo.Enabled = canUndo
+        iRedo.Enabled = canRedo
+        tbUndo_Undo.Enabled = canUndo
+        tbUndo_Redo.Enabled = canRedo
+
+        Dim undoText As String =
+            If(canUndo, "Undo " & _modelEditHistory.UndoDescription, "Undo Last Operation")
+
+        Dim redoText As String =
+            If(canRedo, "Redo " & _modelEditHistory.RedoDescription, "Redo Last Undo")
+
+        iUndo.Hint = undoText
+        iRedo.Hint = redoText
+        tbUndo_Undo.ToolTipText = undoText & " (Ctrl+Z)"
+        tbUndo_Redo.ToolTipText = redoText & " (Ctrl+Y)"
+
+    End Sub
+
+    Private Sub iUndo_ItemClick(sender As Object, e As ItemClickEventArgs) Handles iUndo.ItemClick
+        ApplyModelHistory(False)
+    End Sub
+
+    Private Sub iRedo_ItemClick(sender As Object, e As ItemClickEventArgs) Handles iRedo.ItemClick
+        ApplyModelHistory(True)
+    End Sub
+
+    Private Sub tbUndo_Undo_Click(sender As Object, e As EventArgs) Handles tbUndo_Undo.Click
+        ApplyModelHistory(False)
+    End Sub
+
+    Private Sub tbUndo_Redo_Click(sender As Object, e As EventArgs) Handles tbUndo_Redo.Click
+        ApplyModelHistory(True)
+    End Sub
+
+    Private Sub ApplyModelHistory(redo As Boolean)
+
+        If _modelEditHistory.IsBusy Then Return
+
+        If (redo AndAlso Not _modelEditHistory.CanRedo) OrElse
+           (Not redo AndAlso Not _modelEditHistory.CanUndo) Then
+            Return
+        End If
+
+        Dim restorationRecorded As Boolean = False
+
+        Try
+
+            ' Never restore into a replaced or independently edited model.
+            If Not CheckModelHistoryState() Then
+                MessageBox.Show(Me,
+                    "The production model changed outside the edit history. Undo/Redo history has been reset.",
+                    "Undo/Redo", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                Return
+            End If
+
+            Dim restored As Boolean = If(redo, _modelEditHistory.Redo(), _modelEditHistory.Undo())
+
+            If Not restored Then Return
+
+            RememberModelHistoryState()
+            restorationRecorded = _expectedEditState IsNot Nothing
+            RefreshAfterModelEdit()
+
+        Catch ex As Exception
+
+            If Not restorationRecorded Then InvalidateModelEditHistory()
+            MessageBox.Show(Me, ex.Message, "Undo/Redo",
+                            MessageBoxButtons.OK, MessageBoxIcon.Error)
+
+        Finally
+
+            UpdateModelHistoryButtons()
+
+        End Try
+
+    End Sub
+
+    Private Sub RefreshAfterModelEdit()
+
+        ' Move and Undo/Redo preserve the selected model objects.
+        ' Only transient hit testing / hover and spatial caches are rebuilt.
+        _activeSnap = Nothing
+        _snapScreenPoint = Nothing
+        _currentHotDot = Nothing
+        _selectionManager.ClearHover()
+
+        _refreshingModelEdit = True
+
+        Try
+
+            BuildDrawables()
+
+            Dim previousUpdating As Boolean = _updatingEntityListSelection
+            _updatingEntityListSelection = True
+
+            Try
+                RefreshEntityList()
+            Finally
+                _updatingEntityListSelection = previousUpdating
+            End Try
+
+            SyncEntityListSelection()
+            UpdateEntityProperties()
+            pnlPicmodeler.Invalidate()
+
+        Finally
+
+            _refreshingModelEdit = False
+
+        End Try
+
+    End Sub
+
+    '========================================================
+    ' Defensive model-state guard.
+    '
+    ' Untracked commands explicitly invalidate history. This
+    ' additional guard prevents restoring stale Move state
+    ' if another code path changes coordinates / topology.
+    ' This is not a second Undo snapshot; it is read-only.
+    '========================================================
+
+    Private Sub RememberModelHistoryState()
+
+        _expectedEditState = CaptureModelHistoryState()
+
+        If _expectedEditState Is Nothing Then
+            InvalidateModelEditHistory()
+        End If
+
+    End Sub
+
+    Private Function CheckModelHistoryState() As Boolean
+
+        If _modelEditHistory.UndoCount = 0 AndAlso
+           _modelEditHistory.RedoCount = 0 Then Return True
+
+        Dim actual As List(Of Object) = Nothing
+
+        Try
+            actual = CaptureModelHistoryState()
+        Catch ex As Exception
+            Debug.WriteLine("Model history guard: " & ex.Message)
+            InvalidateModelEditHistory()
+            Return False
+        End Try
+
+        If actual IsNot Nothing AndAlso
+           _expectedEditState IsNot Nothing AndAlso
+           actual.Count = _expectedEditState.Count Then
+
+            Dim same As Boolean = True
+
+            For index As Integer = 0 To actual.Count - 1
+
+                Dim a As Object = actual(index)
+                Dim b As Object = _expectedEditState(index)
+
+                If Object.ReferenceEquals(a, b) Then Continue For
+
+                ' Domain object identities matter; scalar values compare
+                ' by value. Selection and hover are deliberately excluded.
+                If a Is Nothing OrElse b Is Nothing OrElse
+                   Not (a.GetType().IsValueType OrElse TypeOf a Is String) OrElse
+                   Not Object.Equals(a, b) Then
+                    same = False
+                    Exit For
+                End If
+
+            Next
+
+            If same Then Return True
+
+        End If
+
+        InvalidateModelEditHistory()
+        Return False
+
+    End Function
+
+    Private Function CaptureModelHistoryState() As List(Of Object)
+
+        Dim sheet As JobSheet = GetCurrentJobSheet()
+
+        If sheet Is Nothing OrElse sheet.Parts Is Nothing OrElse
+           sheet.Parts.Count <> 1 OrElse sheet.Parts(0) Is Nothing OrElse
+           sheet.ManufacturingModel Is Nothing Then Return Nothing
+
+        Dim part As Part = sheet.Parts(0)
+        Dim mm As MM3 = sheet.ManufacturingModel
+
+        If part.Geometry Is Nothing OrElse part.GeoProfiles Is Nothing OrElse
+           mm.ManufacturingGeometry Is Nothing Then Return Nothing
+
+        Dim state As New List(Of Object) From {
+            CurrentProductionJob, sheet, part, mm,
+            CurrentProductionJob.LayerSetupID,
+            CurrentProductionJob.ToolSetupID,
+            CurrentProductionJob.MachineID,
+            sheet.Length, sheet.Width,
+            part.Geometry.Count, part.GeoProfiles.Count,
+            mm.ManufacturingGeometry.Count
+        }
+
+        For Each entity As GeoEntity In part.Geometry
+            AddHistoryGeometryState(state, entity)
+        Next
+
+        For Each profile As GeoProfile In part.GeoProfiles
+
+            state.Add(profile)
+            If profile Is Nothing Then Continue For
+
+            state.Add(profile.IsClosed)
+            state.Add(profile.SignedArea)
+
+            state.Add(If(profile.Entities Is Nothing, -1, profile.Entities.Count))
+            If profile.Entities IsNot Nothing Then
+                For Each entity As GeoEntity In profile.Entities
+                    AddHistoryGeometryState(state, entity)
+                Next
+            End If
+
+            state.Add(If(profile.Segments Is Nothing, -1, profile.Segments.Count))
+            If profile.Segments IsNot Nothing Then
+                For Each segment As GeoProfileSegment In profile.Segments
+                    If segment Is Nothing Then
+                        state.Add(Nothing)
+                    Else
+                        state.Add(segment.Entity)
+                        state.Add(segment.Reversed)
+                    End If
+                Next
+            End If
+
+        Next
+
+        For Each feature As MachiningFeature In mm.ManufacturingGeometry
+
+            state.Add(feature)
+            If feature Is Nothing Then Continue For
+
+            state.Add(feature.ID)
+            state.Add(feature.FeatureType)
+            state.Add(feature.ToolSetupMemberID)
+
+            If TypeOf feature Is HoleFeature Then
+
+                Dim hole = DirectCast(feature, HoleFeature)
+                state.Add(hole.X)
+                state.Add(hole.Y)
+                state.Add(hole.Angle)
+                state.Add(hole.SourceGeometryID)
+
+            ElseIf TypeOf feature Is ContourFeature Then
+
+                Dim contour = DirectCast(feature, ContourFeature)
+                state.Add(contour.Path)
+                state.Add(contour.IsLogicallyClosed)
+                state.Add(contour.OverLap)
+                state.Add(contour.DOff)
+                state.Add(contour.ToolIndexAngle)
+
+                If contour.Path IsNot Nothing AndAlso contour.Path.Segments IsNot Nothing Then
+                    Dim segments = contour.Path.Segments.ToList()
+                    state.Add(segments.Count)
+                    For Each segment As IPathSegment In segments
+                        state.Add(segment)
+                        If segment Is Nothing Then Continue For
+                        state.Add(segment.StartPointD.X)
+                        state.Add(segment.StartPointD.Y)
+                        state.Add(segment.EndPointD.X)
+                        state.Add(segment.EndPointD.Y)
+                    Next
+                End If
+
+            ElseIf TypeOf feature Is AreaClearFeature Then
+
+                Dim area = DirectCast(feature, AreaClearFeature)
+                Dim cad = area.ProfileEntity
+                state.Add(cad)
+                If cad IsNot Nothing Then
+                    state.Add(cad.LayerName)
+                    state.Add(cad.Color)
+                    state.Add(cad.GeometryType)
+                End If
+                state.Add(area.Angle)
+                state.Add(area.IndexAngle)
+                state.Add(area.StepOverDistance)
+
+                If TypeOf cad Is CadEntity.CadLine Then
+                    Dim line = DirectCast(cad, CadEntity.CadLine)
+                    state.Add(line.StartPoint.X)
+                    state.Add(line.StartPoint.Y)
+                    state.Add(line.EndPoint.X)
+                    state.Add(line.EndPoint.Y)
+                ElseIf TypeOf cad Is CadEntity.CadCircle Then
+                    Dim circle = DirectCast(cad, CadEntity.CadCircle)
+                    state.Add(circle.Center.X)
+                    state.Add(circle.Center.Y)
+                    state.Add(circle.Radius)
+                ElseIf TypeOf cad Is CadEntity.CadArc Then
+                    Dim arc = DirectCast(cad, CadEntity.CadArc)
+                    state.Add(arc.Center.X)
+                    state.Add(arc.Center.Y)
+                    state.Add(arc.Radius)
+                    state.Add(arc.StartAngle)
+                    state.Add(arc.EndAngle)
+                    state.Add(arc.IsClockwise)
+                End If
+
+            End If
+
+        Next
+
+        ' Changes in ownership/assignments invalidate the history as well.
+        state.Add(If(part.Features Is Nothing, -1, part.Features.Count))
+        If part.Features IsNot Nothing Then
+            For Each feature In part.Features
+                state.Add(feature)
+            Next
+        End If
+
+        state.Add(If(mm.WorkZoneAssignments Is Nothing, -1, mm.WorkZoneAssignments.Count))
+        If mm.WorkZoneAssignments IsNot Nothing Then
+            For Each assignment In mm.WorkZoneAssignments
+                state.Add(assignment)
+                If assignment Is Nothing Then Continue For
+                state.Add(assignment.Entity)
+                state.Add(assignment.WorkZoneIndex)
+            Next
+        End If
+
+        state.Add(If(mm.Patterns Is Nothing, -1, mm.Patterns.Count))
+        state.Add(If(mm.PatternInstances Is Nothing, -1, mm.PatternInstances.Count))
+
+        Return state
+
+    End Function
+
+    Private Sub AddHistoryGeometryState(state As List(Of Object), entity As GeoEntity)
+
+        state.Add(entity)
+        If entity Is Nothing Then Return
+
+        state.Add(entity.ID)
+        state.Add(entity.Association)
+
+        If TypeOf entity Is GeoPoint Then
+            AddHistoryPointState(state, DirectCast(entity, GeoPoint))
+        ElseIf TypeOf entity Is GeoLine Then
+            Dim line = DirectCast(entity, GeoLine)
+            AddHistoryPointState(state, line.StartPoint)
+            AddHistoryPointState(state, line.EndPoint)
+        ElseIf TypeOf entity Is GeoCircle Then
+            Dim circle = DirectCast(entity, GeoCircle)
+            AddHistoryPointState(state, circle.Center)
+            state.Add(circle.Radius)
+        ElseIf TypeOf entity Is GeoArc Then
+            Dim arc = DirectCast(entity, GeoArc)
+            AddHistoryPointState(state, arc.StartPoint)
+            AddHistoryPointState(state, arc.EndPoint)
+            AddHistoryPointState(state, arc.Center)
+            state.Add(arc.Radius)
+            state.Add(arc.StartAngle)
+            state.Add(arc.EndAngle)
+            state.Add(arc.IsClockwise)
+        End If
+
+    End Sub
+
+    Private Sub AddHistoryPointState(state As List(Of Object), point As GeoPoint)
+
+        state.Add(point)
+        If point Is Nothing Then Return
+
+        state.Add(point.X)
+        state.Add(point.Y)
+        state.Add(point.Association)
+
+    End Sub
+
+    Private Sub HandleMoveRequested(
+        deltaX As Double,
+        deltaY As Double)
+
+        If _modelEditHistory.IsBusy Then Return
+
+        Dim moveRecorded As Boolean = False
+
+        Try
+
+            Dim sheet As JobSheet = GetCurrentJobSheet()
+
+            If sheet Is Nothing OrElse sheet.Parts Is Nothing OrElse
+               sheet.Parts.Count <> 1 OrElse sheet.Parts(0) Is Nothing OrElse
+               sheet.ManufacturingModel Is Nothing Then
+
+                MessageBox.Show(Me, "Move requires a production job with one sheet and one Part.",
+                                "Move", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                Return
+
+            End If
+
+            Dim part As Part = sheet.Parts(0)
+            Dim mm As MM3 = sheet.ManufacturingModel
+
+            If part.Geometry Is Nothing OrElse part.GeoProfiles Is Nothing OrElse
+               mm.ManufacturingGeometry Is Nothing Then
+
+                MessageBox.Show(Me, "The production geometry collections are not available.",
+                                "Move", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                Return
+
+            End If
+
+            Dim selected As List(Of isSelectable) =
+                _selectionManager.Selected.ToList()
+
+            If selected.Count = 0 Then
+                MessageBox.Show(Me, "Select geometry before applying Move.",
+                                "Move", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                Return
+            End If
+
+            ' Arrangement movement requires its own anchor/mirror handling.
+            ' Reject explicitly rather than moving only part of a selection.
+            For Each item As isSelectable In selected
+
+                Dim feature As MachiningFeature = TryCast(item, MachiningFeature)
+
+                If feature IsNot Nothing AndAlso
+                   HolePatternGeometry.IsHoleArrangement(feature) Then
+
+                    MessageBox.Show(Me, "Move for hole arrangements is not yet implemented. No geometry was moved.",
+                                    "Move", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                    Return
+
+                End If
+
+            Next
+
+            Dim connectionTolerance As Double = 0.0
+
+            If selected.Any(Function(item) TypeOf item Is GeoEntity OrElse TypeOf item Is GeoProfile) Then
+
+                ' Use the configured layer setup tolerance, not a pixel
+                ' hit tolerance or an arbitrary manufacturing tolerance.
+                Dim layerSetup As AppData.layersetup = Nothing
+
+                If AppData.LayerSetups IsNot Nothing Then
+                    layerSetup = AppData.LayerSetups.FirstOrDefault(
+                        Function(ls) ls IsNot Nothing AndAlso
+                            ls.ID = CurrentProductionJob.LayerSetupID)
+                End If
+
+                If layerSetup Is Nothing Then
+
+                    MessageBox.Show(Me, "The current layer setup is not available. No geometry was moved.",
+                                    "Move", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                    Return
+
+                End If
+
+                connectionTolerance = layerSetup.GapTolerance
+
+            End If
+
+            ' A stale history must not be reused, but a new explicit Move
+            ' can still be performed on the current model.
+            CheckModelHistoryState()
+
+            If Not modEdit.MoveGeometryWithUndo(
+                _modelEditHistory,
+                part.Geometry, part.GeoProfiles,
+                mm.ManufacturingGeometry,
+                selected, deltaX, deltaY, connectionTolerance) Then
+
+                MessageBox.Show(Me, "Move could not be completed. No geometry was changed.",
+                                "Move", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                Return
+
+            End If
+
+            RememberModelHistoryState()
+            moveRecorded = _expectedEditState IsNot Nothing
+            RefreshAfterModelEdit()
+
+        Catch ex As Exception
+
+            If Not moveRecorded Then InvalidateModelEditHistory()
+            MessageBox.Show(Me, ex.Message, "Move",
+                            MessageBoxButtons.OK, MessageBoxIcon.Error)
+
+        Finally
+
+            UpdateModelHistoryButtons()
+
+        End Try
+
+    End Sub
+
+    Private Sub bbTransformMove_ItemClick(
+    sender As Object,
+    e As ItemClickEventArgs
+) Handles bbTransformMove.ItemClick
+
+        InitializeMovePanel()
+
+        tbSelect_Enable.Checked = False
+        _selectionEnabled = False
+        _selectionMode = Nothing
+
+        UpdateSelectionIcons()
+
+        dpModify.Show()
+
+        pnlPicmodeler.Invalidate()
+
+    End Sub
+
+    Private Function TryReturnGraphicPointToMoveControl(
+        mouseScreen As Point
+    ) As Boolean
+
+        If _moveForm Is Nothing OrElse
+           _moveForm.IsDisposed Then
+
+            Return False
+
+        End If
+
+        If Not dpModify.Visible OrElse
+           Not _moveForm.Visible Then
+
+            Return False
+
+        End If
+
+        Dim worldPoint As PointF =
+            If(_activeSnap.HasValue,
+               _activeSnap.Value.WorldPoint,
+               ScreenToWorld(
+                   mouseScreen,
+                   myTransform,
+                   pnlPicmodeler.ClientSize.Height))
+
+        If Not _moveForm.ReceiveGraphicPoint(
+            CDbl(worldPoint.X),
+            CDbl(worldPoint.Y)) Then
+
+            Return False
+
+        End If
+
+        pnlPicmodeler.Invalidate()
+
+        Return True
+
+    End Function
 End Class
 
 

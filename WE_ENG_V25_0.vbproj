@@ -431,6 +431,7 @@
     <Compile Include="Classes\ToolShapes.vb" />
     <Compile Include="Classes\ToolShapes\ConvexHullArcIterator.vb" />
     <Compile Include="Classes\TrapezoidToolShape,vb.vb" />
+    <Compile Include="Classes\UndoRedoHistory.vb" />
     <Compile Include="Classes\ViewHelper.vb" />
     <Compile Include="Classes\WmChain.vb" />
     <Compile Include="Classes\WmChainAssigner.vb" />
@@ -568,6 +569,7 @@
     <Compile Include="Modules\AutoPunhTest.vb" />
     <Compile Include="Modules\Exporters.vb" />
     <Compile Include="Modules\MachineDefinitionBuilder.vb" />
+    <Compile Include="Modules\modEdit.vb" />
     <Compile Include="Modules\modFile.vb" />
     <Compile Include="Modules\modGeo.vb" />
     <Compile Include="Modules\modMaterial.vb" />

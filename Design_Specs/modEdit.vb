@@ -1,0 +1,3836 @@
+﻿Option Explicit On
+Option Strict On
+Option Infer On
+
+Imports System.Linq
+Imports System.Collections.Generic
+Imports FabV25_WIN8.ToolShapes
+
+Public Module modEdit
+
+    '========================================================
+    ' PART GEOMETRY MOVE
+    '========================================================
+
+    Public Function MovePartGeometry(
+        geometry As IEnumerable(Of GeoEntity),
+        profiles As IEnumerable(Of GeoProfile),
+        selection As IEnumerable(Of isSelectable),
+        deltaX As Double,
+        deltaY As Double,
+        connectionTolerance As Double
+        ) As Boolean
+
+        If geometry Is Nothing OrElse
+           selection Is Nothing Then Return False
+
+        If Not IsFinite(deltaX) OrElse
+           Not IsFinite(deltaY) Then Return False
+
+        If deltaX = 0.0 AndAlso
+           deltaY = 0.0 Then Return False
+
+        If Not IsFinite(connectionTolerance) OrElse
+           connectionTolerance < 0.0 Then Return False
+
+        '----------------------------------------------------
+        ' Collect all available geometry and profiles.
+        '----------------------------------------------------
+
+        Dim allEntities As New HashSet(Of GeoEntity)
+
+        Dim allProfiles As New HashSet(Of GeoProfile)
+
+        For Each entity As GeoEntity In geometry
+
+            If entity IsNot Nothing Then
+                allEntities.Add(entity)
+            End If
+
+        Next
+
+        If profiles IsNot Nothing Then
+
+            For Each profile As GeoProfile In profiles
+
+                If profile Is Nothing Then Continue For
+
+                allProfiles.Add(profile)
+
+                If profile.Entities Is Nothing Then
+                    Continue For
+                End If
+
+                For Each entity As GeoEntity In profile.Entities
+
+                    If entity IsNot Nothing Then
+                        allEntities.Add(entity)
+                    End If
+
+                Next
+
+            Next
+
+        End If
+
+        '----------------------------------------------------
+        ' Collect and expand selected geometry.
+        '----------------------------------------------------
+
+        Dim selectedEntities As HashSet(Of GeoEntity) =
+            CollectSelectedPartGeometry(selection)
+
+        selectedEntities.IntersectWith(allEntities)
+
+        If selectedEntities.Count = 0 Then Return False
+
+        '----------------------------------------------------
+        ' Build the complete translation plan.
+        '
+        ' Each entity owns a set of point references that
+        ' are permitted to move.
+        '----------------------------------------------------
+
+        Dim movePlan As New Dictionary(
+            Of GeoEntity, HashSet(Of GeoPoint))
+
+        For Each entity As GeoEntity In selectedEntities
+
+            If Not HasValidGeometryPoints(entity) Then
+                Return False
+            End If
+
+            For Each point As GeoPoint In GetGeometryPoints(entity)
+
+                AddPointToMovePlan(
+                    movePlan,
+                    entity,
+                    point)
+
+            Next
+
+        Next
+
+        '----------------------------------------------------
+        ' Extend connected, unselected lines.
+        '
+        ' Only existing profile junctions participate.
+        ' Unselected arcs and circles are not adjusted.
+        '----------------------------------------------------
+
+        For Each profile As GeoProfile In allProfiles
+
+            Dim connectedLines =
+                CollectConnectedLineEndPoints(
+                    profile,
+                    selectedEntities,
+                    connectionTolerance)
+
+            For Each entry In connectedLines
+
+                For Each point As GeoPoint In entry.Value
+
+                    AddPointToMovePlan(
+                        movePlan,
+                        entry.Key,
+                        point)
+
+                Next
+
+            Next
+
+        Next
+
+        If movePlan.Count = 0 Then Return False
+
+        '----------------------------------------------------
+        ' Collect unique points requiring translation.
+        '----------------------------------------------------
+
+        Dim translationPoints As New HashSet(Of GeoPoint)
+
+        For Each entry In movePlan
+
+            If Not HasValidGeometryPoints(entry.Key) Then
+                Return False
+            End If
+
+            translationPoints.UnionWith(entry.Value)
+
+        Next
+
+        '----------------------------------------------------
+        ' Validate the destination coordinates BEFORE
+        ' modifying any geometry.
+        '----------------------------------------------------
+
+        For Each point As GeoPoint In translationPoints
+
+            If Not IsFinite(point.X + deltaX) OrElse
+               Not IsFinite(point.Y + deltaY) Then
+
+                Return False
+
+            End If
+
+        Next
+
+        '----------------------------------------------------
+        ' Identify profiles affected by the transformation.
+        '----------------------------------------------------
+
+        Dim affectedProfiles As New HashSet(Of GeoProfile)
+
+        For Each profile As GeoProfile In allProfiles
+
+            If profile.Entities Is Nothing Then
+                Continue For
+            End If
+
+            For Each entity As GeoEntity In profile.Entities
+
+                If entity IsNot Nothing AndAlso
+                   movePlan.ContainsKey(entity) Then
+
+                    affectedProfiles.Add(profile)
+
+                    Exit For
+
+                End If
+
+            Next
+
+        Next
+
+        '----------------------------------------------------
+        ' Separate shared points where necessary.
+        '
+        ' Protect unselected arcs, circles, standalone
+        ' points and unrelated lines.
+        '----------------------------------------------------
+
+        Dim pointsToTranslate As HashSet(Of GeoPoint) =
+            PrepareSharedPoints(
+                allEntities,
+                movePlan,
+                translationPoints)
+
+        '----------------------------------------------------
+        ' Apply the transformation.
+        '
+        ' Every unique point is translated exactly once.
+        '----------------------------------------------------
+
+        For Each point As GeoPoint In pointsToTranslate
+
+            TranslatePoint(
+                point,
+                deltaX,
+                deltaY)
+
+        Next
+
+        '----------------------------------------------------
+        ' Update affected profiles in place.
+        '----------------------------------------------------
+
+        For Each profile As GeoProfile In affectedProfiles
+
+            UpdateProfileGeometry(
+                profile,
+                connectionTolerance)
+
+        Next
+
+        Return True
+
+    End Function
+
+
+    '========================================================
+    ' SELECTION COLLECTION
+    '========================================================
+
+    Private Function CollectSelectedPartGeometry(
+        selection As IEnumerable(Of isSelectable)
+        ) As HashSet(Of GeoEntity)
+
+        Dim entities As New HashSet(Of GeoEntity)
+
+        If selection Is Nothing Then Return entities
+
+        For Each item As isSelectable In selection
+
+            If TypeOf item Is GeoEntity Then
+
+                entities.Add(
+                    DirectCast(item, GeoEntity))
+
+            ElseIf TypeOf item Is GeoProfile Then
+
+                Dim profile As GeoProfile =
+                    DirectCast(item, GeoProfile)
+
+                If profile.Entities Is Nothing Then
+                    Continue For
+                End If
+
+                For Each entity As GeoEntity In profile.Entities
+
+                    If entity IsNot Nothing Then
+                        entities.Add(entity)
+                    End If
+
+                Next
+
+            End If
+
+        Next
+
+        Return entities
+
+    End Function
+
+
+    '========================================================
+    ' GEOMETRY POINT COLLECTION
+    '========================================================
+
+    Private Function GetGeometryPoints(
+        entity As GeoEntity
+        ) As List(Of GeoPoint)
+
+        Dim points As New List(Of GeoPoint)
+
+        If entity Is Nothing Then Return points
+
+        If TypeOf entity Is GeoPoint Then
+
+            points.Add(
+                DirectCast(entity, GeoPoint))
+
+        ElseIf TypeOf entity Is GeoLine Then
+
+            Dim line As GeoLine =
+                DirectCast(entity, GeoLine)
+
+            points.Add(line.StartPoint)
+            points.Add(line.EndPoint)
+
+        ElseIf TypeOf entity Is GeoArc Then
+
+            Dim arc As GeoArc =
+                DirectCast(entity, GeoArc)
+
+            points.Add(arc.StartPoint)
+            points.Add(arc.EndPoint)
+            points.Add(arc.Center)
+
+        ElseIf TypeOf entity Is GeoCircle Then
+
+            Dim circle As GeoCircle =
+                DirectCast(entity, GeoCircle)
+
+            points.Add(circle.Center)
+
+        End If
+
+        points.RemoveAll(Function(p) p Is Nothing)
+
+        Return points
+
+    End Function
+
+
+    '========================================================
+    ' GEOMETRY VALIDATION
+    '========================================================
+
+    Private Function IsFinite(
+        value As Double
+        ) As Boolean
+
+        Return Not Double.IsNaN(value) AndAlso
+               Not Double.IsInfinity(value)
+
+    End Function
+
+
+    Private Function IsValidGeometryPoint(
+        point As GeoPoint
+        ) As Boolean
+
+        Return point IsNot Nothing AndAlso
+               IsFinite(point.X) AndAlso
+               IsFinite(point.Y)
+
+    End Function
+
+
+    Private Function HasValidGeometryPoints(
+        entity As GeoEntity
+        ) As Boolean
+
+        If TypeOf entity Is GeoPoint Then
+
+            Return IsValidGeometryPoint(
+                DirectCast(entity, GeoPoint))
+
+        ElseIf TypeOf entity Is GeoLine Then
+
+            Dim line As GeoLine =
+                DirectCast(entity, GeoLine)
+
+            Return IsValidGeometryPoint(line.StartPoint) AndAlso
+                   IsValidGeometryPoint(line.EndPoint)
+
+        ElseIf TypeOf entity Is GeoArc Then
+
+            Dim arc As GeoArc =
+                DirectCast(entity, GeoArc)
+
+            Return IsValidGeometryPoint(arc.StartPoint) AndAlso
+                   IsValidGeometryPoint(arc.EndPoint) AndAlso
+                   IsValidGeometryPoint(arc.Center)
+
+        ElseIf TypeOf entity Is GeoCircle Then
+
+            Dim circle As GeoCircle =
+                DirectCast(entity, GeoCircle)
+
+            Return IsValidGeometryPoint(circle.Center)
+
+        End If
+
+        Return False
+
+    End Function
+
+
+    '========================================================
+    ' TRANSLATION PLAN
+    '========================================================
+
+    Private Sub AddPointToMovePlan(
+        movePlan As Dictionary(
+            Of GeoEntity, HashSet(Of GeoPoint)),
+        entity As GeoEntity,
+        point As GeoPoint)
+
+        If entity Is Nothing OrElse
+           point Is Nothing Then Return
+
+        Dim points As HashSet(Of GeoPoint) = Nothing
+
+        If Not movePlan.TryGetValue(entity, points) Then
+
+            points = New HashSet(Of GeoPoint)
+
+            movePlan.Add(entity, points)
+
+        End If
+
+        points.Add(point)
+
+    End Sub
+
+
+    Private Function IsPointScheduledToMove(
+        movePlan As Dictionary(
+            Of GeoEntity, HashSet(Of GeoPoint)),
+        entity As GeoEntity,
+        point As GeoPoint
+        ) As Boolean
+
+        Dim points As HashSet(Of GeoPoint) = Nothing
+
+        If Not movePlan.TryGetValue(entity, points) Then
+
+            Return False
+
+        End If
+
+        Return points.Contains(point)
+
+    End Function
+
+
+    '========================================================
+    ' POINT TRANSLATION
+    '========================================================
+
+    Private Sub TranslatePoint(
+        point As GeoPoint,
+        deltaX As Double,
+        deltaY As Double)
+
+        If point Is Nothing Then Return
+
+        point.X += deltaX
+        point.Y += deltaY
+
+    End Sub
+
+
+    '========================================================
+    ' POINT COPYING
+    '========================================================
+
+    Private Function CloneGeometryPoint(
+        source As GeoPoint
+        ) As GeoPoint
+
+        If source Is Nothing Then Return Nothing
+
+        Return New GeoPoint With {
+            .X = source.X,
+            .Y = source.Y,
+            .Association = source.Association
+        }
+
+    End Function
+
+
+    '========================================================
+    ' REPLACE GEOMETRY POINT REFERENCES
+    '========================================================
+
+    Private Sub ReplaceGeometryPoint(
+        entity As GeoEntity,
+        originalPoint As GeoPoint,
+        replacementPoint As GeoPoint)
+
+        If entity Is Nothing OrElse
+           originalPoint Is Nothing OrElse
+           replacementPoint Is Nothing Then Return
+
+        If TypeOf entity Is GeoLine Then
+
+            Dim line As GeoLine =
+                DirectCast(entity, GeoLine)
+
+            If line.StartPoint Is originalPoint Then
+                line.StartPoint = replacementPoint
+            End If
+
+            If line.EndPoint Is originalPoint Then
+                line.EndPoint = replacementPoint
+            End If
+
+        ElseIf TypeOf entity Is GeoArc Then
+
+            Dim arc As GeoArc =
+                DirectCast(entity, GeoArc)
+
+            If arc.StartPoint Is originalPoint Then
+                arc.StartPoint = replacementPoint
+            End If
+
+            If arc.EndPoint Is originalPoint Then
+                arc.EndPoint = replacementPoint
+            End If
+
+            If arc.Center Is originalPoint Then
+                arc.Center = replacementPoint
+            End If
+
+        ElseIf TypeOf entity Is GeoCircle Then
+
+            Dim circle As GeoCircle =
+                DirectCast(entity, GeoCircle)
+
+            If circle.Center Is originalPoint Then
+                circle.Center = replacementPoint
+            End If
+
+        End If
+
+    End Sub
+
+
+    '========================================================
+    ' ENDPOINT CONNECTIVITY
+    '========================================================
+
+    Private Function AreEndpointsCoincident(
+        pointA As GeoPoint,
+        pointB As GeoPoint,
+        tolerance As Double
+        ) As Boolean
+
+        If Not IsValidGeometryPoint(pointA) OrElse
+           Not IsValidGeometryPoint(pointB) Then
+
+            Return False
+
+        End If
+
+        If pointA Is pointB Then Return True
+
+        Dim dx As Double = Math.Abs(pointA.X - pointB.X)
+        Dim dy As Double = Math.Abs(pointA.Y - pointB.Y)
+
+        If dx > tolerance OrElse
+           dy > tolerance Then Return False
+
+        If tolerance = 0.0 Then
+
+            Return dx = 0.0 AndAlso dy = 0.0
+
+        End If
+
+        'Normalize before squaring to avoid overflow.
+
+        dx /= tolerance
+        dy /= tolerance
+
+        Return (dx * dx + dy * dy) <= 1.0
+
+    End Function
+
+
+    '========================================================
+    ' COLLECT EXISTING PROFILE JUNCTIONS
+    '========================================================
+
+    Private Function GetConnectedProfileJunctions(
+        profile As GeoProfile,
+        tolerance As Double
+        ) As List(Of (
+            PreviousSegment As GeoProfileSegment,
+            NextSegment As GeoProfileSegment))
+
+        Dim junctions As New List(Of (
+            PreviousSegment As GeoProfileSegment,
+            NextSegment As GeoProfileSegment))
+
+        If profile Is Nothing OrElse
+           profile.Segments Is Nothing OrElse
+           profile.Segments.Count < 2 Then
+
+            Return junctions
+
+        End If
+
+        Dim count As Integer =
+            profile.Segments.Count
+
+        For i As Integer = 0 To count - 1
+
+            Dim nextIndex As Integer =
+                (i + 1) Mod count
+
+            Dim previousSegment As GeoProfileSegment =
+                profile.Segments(i)
+
+            Dim nextSegment As GeoProfileSegment =
+                profile.Segments(nextIndex)
+
+            If previousSegment Is Nothing OrElse
+               nextSegment Is Nothing OrElse
+               previousSegment.Entity Is Nothing OrElse
+               nextSegment.Entity Is Nothing Then
+
+                Continue For
+
+            End If
+
+            If Not TypeOf previousSegment.Entity Is GeoLine AndAlso
+               Not TypeOf previousSegment.Entity Is GeoArc Then
+
+                Continue For
+
+            End If
+
+            If Not TypeOf nextSegment.Entity Is GeoLine AndAlso
+               Not TypeOf nextSegment.Entity Is GeoArc Then
+
+                Continue For
+
+            End If
+
+            Dim endPoint As GeoPoint =
+                PartGeometryBuilder.GetSegmentEndPoint(
+                    previousSegment)
+
+            Dim startPoint As GeoPoint =
+                PartGeometryBuilder.GetSegmentStartPoint(
+                    nextSegment)
+
+            If AreEndpointsCoincident(
+                endPoint,
+                startPoint,
+                tolerance) Then
+
+                junctions.Add(
+                    (previousSegment, nextSegment))
+
+            End If
+
+        Next
+
+        Return junctions
+
+    End Function
+
+
+    '========================================================
+    ' COLLECT CONNECTED, UNSELECTED LINE ENDPOINTS
+    '========================================================
+
+    Private Function CollectConnectedLineEndPoints(
+        profile As GeoProfile,
+        selectedEntities As HashSet(Of GeoEntity),
+        tolerance As Double
+        ) As Dictionary(Of GeoLine, HashSet(Of GeoPoint))
+
+        Dim result As New Dictionary(
+            Of GeoLine, HashSet(Of GeoPoint))
+
+        For Each junction In GetConnectedProfileJunctions(
+            profile,
+            tolerance)
+
+            Dim previousEntity As GeoEntity =
+                junction.PreviousSegment.Entity
+
+            Dim nextEntity As GeoEntity =
+                junction.NextSegment.Entity
+
+            Dim previousSelected As Boolean =
+                selectedEntities.Contains(previousEntity)
+
+            Dim nextSelected As Boolean =
+                selectedEntities.Contains(nextEntity)
+
+            Dim line As GeoLine = Nothing
+            Dim point As GeoPoint = Nothing
+
+            If previousSelected AndAlso Not nextSelected Then
+
+                line = TryCast(nextEntity, GeoLine)
+
+                If line IsNot Nothing Then
+
+                    point =
+                        PartGeometryBuilder.GetSegmentStartPoint(
+                            junction.NextSegment)
+
+                End If
+
+            ElseIf nextSelected AndAlso Not previousSelected Then
+
+                line = TryCast(previousEntity, GeoLine)
+
+                If line IsNot Nothing Then
+
+                    point =
+                        PartGeometryBuilder.GetSegmentEndPoint(
+                            junction.PreviousSegment)
+
+                End If
+
+            End If
+
+            If line Is Nothing OrElse
+               point Is Nothing Then Continue For
+
+            Dim points As HashSet(Of GeoPoint) = Nothing
+
+            If Not result.TryGetValue(line, points) Then
+
+                points = New HashSet(Of GeoPoint)
+
+                result.Add(line, points)
+
+            End If
+
+            points.Add(point)
+
+        Next
+
+        Return result
+
+    End Function
+
+
+    '========================================================
+    ' BUILD POINT REFERENCE LOOKUP
+    '========================================================
+
+    Private Function BuildPointReferenceLookup(
+        entities As IEnumerable(Of GeoEntity)
+        ) As Dictionary(Of GeoPoint, HashSet(Of GeoEntity))
+
+        Dim lookup As New Dictionary(
+            Of GeoPoint, HashSet(Of GeoEntity))
+
+        For Each entity As GeoEntity In entities
+
+            For Each point As GeoPoint In GetGeometryPoints(entity)
+
+                Dim references As HashSet(Of GeoEntity) = Nothing
+
+                If Not lookup.TryGetValue(
+                    point, references) Then
+
+                    references = New HashSet(Of GeoEntity)
+
+                    lookup.Add(point, references)
+
+                End If
+
+                references.Add(entity)
+
+            Next
+
+        Next
+
+        Return lookup
+
+    End Function
+
+
+    '========================================================
+    ' PREPARE SHARED POINTS
+    '
+    ' Preserve references that are moving together.
+    ' Separate references that must remain stationary.
+    '========================================================
+
+    Private Function PrepareSharedPoints(
+        allEntities As HashSet(Of GeoEntity),
+        movePlan As Dictionary(
+            Of GeoEntity, HashSet(Of GeoPoint)),
+        translationPoints As HashSet(Of GeoPoint)
+        ) As HashSet(Of GeoPoint)
+
+        Dim result As New HashSet(Of GeoPoint)
+
+        Dim referenceLookup =
+            BuildPointReferenceLookup(allEntities)
+
+        For Each point As GeoPoint In translationPoints
+
+            Dim references As HashSet(Of GeoEntity) = Nothing
+
+            If Not referenceLookup.TryGetValue(
+                point, references) Then
+
+                result.Add(point)
+
+                Continue For
+
+            End If
+
+            Dim movingReferences As New List(Of GeoEntity)
+
+            Dim stationaryReferences As New List(Of GeoEntity)
+
+            For Each entity As GeoEntity In references
+
+                If IsPointScheduledToMove(
+                    movePlan,
+                    entity,
+                    point) Then
+
+                    movingReferences.Add(entity)
+
+                Else
+
+                    stationaryReferences.Add(entity)
+
+                End If
+
+            Next
+
+            '------------------------------------------------
+            ' All references are moving.
+            ' Preserve the original point.
+            '------------------------------------------------
+
+            If stationaryReferences.Count = 0 Then
+
+                result.Add(point)
+
+                Continue For
+
+            End If
+
+            '------------------------------------------------
+            ' An independently existing, unselected point
+            ' must retain its identity and position.
+            '
+            ' Clone the point for the moving geometry.
+            '------------------------------------------------
+
+            Dim preserveStationaryPoint As Boolean = False
+
+            For Each entity As GeoEntity In stationaryReferences
+
+                If entity Is point Then
+
+                    preserveStationaryPoint = True
+
+                    Exit For
+
+                End If
+
+            Next
+
+            If preserveStationaryPoint Then
+
+                Dim movingPoint As GeoPoint =
+                    CloneGeometryPoint(point)
+
+                For Each entity As GeoEntity In movingReferences
+
+                    ReplaceGeometryPoint(
+                        entity,
+                        point,
+                        movingPoint)
+
+                Next
+
+                result.Add(movingPoint)
+
+            Else
+
+                '--------------------------------------------
+                ' V24-style endpoint disassociation.
+                '
+                ' Give stationary geometry an independent
+                ' point at its original coordinates.
+                '--------------------------------------------
+
+                Dim stationaryPoint As GeoPoint =
+                    CloneGeometryPoint(point)
+
+                For Each entity As GeoEntity In stationaryReferences
+
+                    ReplaceGeometryPoint(
+                        entity,
+                        point,
+                        stationaryPoint)
+
+                Next
+
+                result.Add(point)
+
+            End If
+
+        Next
+
+        Return result
+
+    End Function
+
+
+    '========================================================
+    ' VALIDATE EXISTING PROFILE CLOSURE
+    '========================================================
+
+    Private Function IsProfileGeometricallyClosed(
+        profile As GeoProfile,
+        tolerance As Double
+        ) As Boolean
+
+        If profile Is Nothing OrElse
+           profile.Entities Is Nothing OrElse
+           profile.Segments Is Nothing OrElse
+           profile.Segments.Count = 0 Then
+
+            Return False
+
+        End If
+
+        If profile.Entities.Count <>
+           profile.Segments.Count Then Return False
+
+        '----------------------------------------------------
+        ' Verify segment membership.
+        '----------------------------------------------------
+
+        Dim remaining As New HashSet(Of GeoEntity)(
+            profile.Entities)
+
+        If remaining.Count <>
+           profile.Entities.Count Then Return False
+
+        For Each segment As GeoProfileSegment In profile.Segments
+
+            If segment Is Nothing OrElse
+               segment.Entity Is Nothing Then Return False
+
+            If Not remaining.Remove(segment.Entity) Then
+                Return False
+            End If
+
+        Next
+
+        If remaining.Count <> 0 Then Return False
+
+        '----------------------------------------------------
+        ' Standalone circle profile.
+        '----------------------------------------------------
+
+        If profile.Segments.Count = 1 Then
+
+            Dim circle As GeoCircle =
+                TryCast(profile.Segments(0).Entity, GeoCircle)
+
+            If circle IsNot Nothing Then
+
+                Return IsValidGeometryPoint(circle.Center) AndAlso
+                       IsFinite(circle.Radius) AndAlso
+                       circle.Radius > 0.0
+
+            End If
+
+            Dim arc As GeoArc =
+                TryCast(profile.Segments(0).Entity, GeoArc)
+
+            If arc Is Nothing Then Return False
+
+            If Not HasValidGeometryPoints(arc) Then
+                Return False
+            End If
+
+            If Not IsFinite(arc.Radius) OrElse
+               arc.Radius <= 0.0 Then Return False
+
+            Return AreEndpointsCoincident(
+                       arc.StartPoint,
+                       arc.EndPoint,
+                       tolerance) AndAlso
+                   Math.Abs(arc.SweepAngle - 360.0) <= 0.000001
+
+        End If
+
+        '----------------------------------------------------
+        ' Check every segment junction, including the
+        ' closing junction from the last to first segment.
+        '----------------------------------------------------
+
+        Dim firstPoint As GeoPoint = Nothing
+        Dim previousEndPoint As GeoPoint = Nothing
+
+        For Each segment As GeoProfileSegment In profile.Segments
+
+            If Not TypeOf segment.Entity Is GeoLine AndAlso
+               Not TypeOf segment.Entity Is GeoArc Then
+
+                Return False
+
+            End If
+
+            If Not HasValidGeometryPoints(segment.Entity) Then
+                Return False
+            End If
+
+            Dim startPoint As GeoPoint =
+                PartGeometryBuilder.GetSegmentStartPoint(segment)
+
+            Dim endPoint As GeoPoint =
+                PartGeometryBuilder.GetSegmentEndPoint(segment)
+
+            If Not IsValidGeometryPoint(startPoint) OrElse
+               Not IsValidGeometryPoint(endPoint) Then
+
+                Return False
+
+            End If
+
+            If firstPoint Is Nothing Then
+
+                firstPoint = startPoint
+
+            Else
+
+                If Not AreEndpointsCoincident(
+                    previousEndPoint,
+                    startPoint,
+                    tolerance) Then
+
+                    Return False
+
+                End If
+
+            End If
+
+            previousEndPoint = endPoint
+
+        Next
+
+        Return AreEndpointsCoincident(
+            previousEndPoint,
+            firstPoint,
+            tolerance)
+
+    End Function
+
+
+    '========================================================
+    ' UPDATE EXISTING PROFILE GEOMETRY
+    '========================================================
+
+    Private Sub UpdateProfileGeometry(
+        profile As GeoProfile,
+        tolerance As Double)
+
+        If profile Is Nothing Then Return
+
+        profile.IsClosed =
+            IsProfileGeometricallyClosed(
+                profile,
+                tolerance)
+
+        If profile.IsClosed Then
+
+            profile.SignedArea =
+                PartGeometryBuilder.CalculateGeoProfileSignedArea(
+                    profile)
+
+        Else
+
+            profile.SignedArea = 0.0
+
+        End If
+
+    End Sub
+
+    Public Sub TestPartGeometryMove()
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Const tolerance As Double = 0.000001R
+
+        Dim check As Action(Of String, Boolean) =
+            Sub(label As String, success As Boolean)
+
+                If success Then
+
+                    passed += 1
+                    Debug.WriteLine("PASS | " & label)
+
+                Else
+
+                    failed += 1
+                    Debug.WriteLine("FAIL | " & label)
+
+                End If
+
+            End Sub
+
+        Dim near As Func(Of Double, Double, Boolean) =
+            Function(a, b) Math.Abs(a - b) <= tolerance
+
+        Debug.WriteLine("===== PARTGE O MOVE TEST =====".Replace("GE O", "GEO"))
+
+        '====================================================
+        ' TEST 1 - Standalone point.
+        '====================================================
+
+        Dim pt As New GeoPoint With {
+            .X = 2.0,
+            .Y = 3.0
+        }
+
+        Dim pointID As Integer = pt.ID
+
+        Dim moved As Boolean =
+            MovePartGeometry(
+                New GeoEntity() {pt},
+                Nothing,
+                New isSelectable() {pt},
+                5.0,
+                -2.0,
+                tolerance)
+
+        check("Standalone point move", moved)
+
+        check("Standalone point coordinates",
+              near(pt.X, 7.0) AndAlso
+              near(pt.Y, 1.0))
+
+        check("Standalone point ID preserved",
+              pt.ID = pointID)
+
+
+        '====================================================
+        ' TEST 2 - Independent line.
+        '====================================================
+
+        Dim ln As New GeoLine With {
+            .StartPoint = New GeoPoint With {
+                .X = 1.0, .Y = 2.0},
+            .EndPoint = New GeoPoint With {
+                .X = 4.0, .Y = 6.0}
+        }
+
+        Dim lineID As Integer = ln.ID
+        Dim originalLength As Double = ln.Length
+        Dim originalAngle As Double = ln.Angle
+
+        moved =
+            MovePartGeometry(
+                New GeoEntity() {ln},
+                Nothing,
+                New isSelectable() {ln},
+                3.0,
+                4.0,
+                tolerance)
+
+        check("Independent line move", moved)
+
+        check("Line start point",
+              near(ln.StartPoint.X, 4.0) AndAlso
+              near(ln.StartPoint.Y, 6.0))
+
+        check("Line end point",
+              near(ln.EndPoint.X, 7.0) AndAlso
+              near(ln.EndPoint.Y, 10.0))
+
+        check("Line length preserved",
+              near(ln.Length, originalLength))
+
+        check("Line angle preserved",
+              near(ln.Angle, originalAngle))
+
+        check("Line ID preserved",
+              ln.ID = lineID)
+
+
+        '====================================================
+        ' TEST 3 - Circle.
+        '====================================================
+
+        Dim circle As New GeoCircle With {
+            .Center = New GeoPoint With {
+                .X = 5.0, .Y = 5.0},
+            .Radius = 2.0,
+            .IsClockwise = True
+        }
+
+        Dim circleID As Integer = circle.ID
+
+        moved =
+            MovePartGeometry(
+                New GeoEntity() {circle},
+                Nothing,
+                New isSelectable() {circle},
+                -2.0,
+                3.0,
+                tolerance)
+
+        check("Circle move", moved)
+
+        check("Circle center",
+              near(circle.Center.X, 3.0) AndAlso
+              near(circle.Center.Y, 8.0))
+
+        check("Circle radius preserved",
+              near(circle.Radius, 2.0))
+
+        check("Circle direction preserved",
+              circle.IsClockwise)
+
+        check("Circle ID preserved",
+              circle.ID = circleID)
+
+
+        '====================================================
+        ' TEST 4 - Arc.
+        '====================================================
+
+        Dim arc As New GeoArc With {
+            .Center = New GeoPoint With {
+                .X = 0.0, .Y = 0.0},
+            .StartPoint = New GeoPoint With {
+                .X = 2.0, .Y = 0.0},
+            .EndPoint = New GeoPoint With {
+                .X = 0.0, .Y = 2.0},
+            .Radius = 2.0,
+            .StartAngle = 0.0,
+            .EndAngle = 90.0,
+            .IsClockwise = False
+        }
+
+        Dim arcID As Integer = arc.ID
+        Dim arcLength As Double = arc.ArcLength
+
+        moved =
+            MovePartGeometry(
+                New GeoEntity() {arc},
+                Nothing,
+                New isSelectable() {arc},
+                10.0,
+                20.0,
+                tolerance)
+
+        check("Arc move", moved)
+
+        check("Arc center",
+              near(arc.Center.X, 10.0) AndAlso
+              near(arc.Center.Y, 20.0))
+
+        check("Arc start point",
+              near(arc.StartPoint.X, 12.0) AndAlso
+              near(arc.StartPoint.Y, 20.0))
+
+        check("Arc end point",
+              near(arc.EndPoint.X, 10.0) AndAlso
+              near(arc.EndPoint.Y, 22.0))
+
+        check("Arc radius preserved",
+              near(arc.Radius, 2.0))
+
+        check("Arc angles preserved",
+              near(arc.StartAngle, 0.0) AndAlso
+              near(arc.EndAngle, 90.0))
+
+        check("Arc direction preserved",
+              Not arc.IsClockwise)
+
+        check("Arc length preserved",
+              near(arc.ArcLength, arcLength))
+
+        check("Arc ID preserved",
+              arc.ID = arcID)
+
+
+        '====================================================
+        ' TEST 5 - Associated rectangular profile.
+        '====================================================
+
+        Dim p1 As New GeoPoint With {.X = 0, .Y = 0}
+        Dim p2 As New GeoPoint With {.X = 4, .Y = 0}
+        Dim p3 As New GeoPoint With {.X = 4, .Y = 2}
+        Dim p4 As New GeoPoint With {.X = 0, .Y = 2}
+
+        Dim bottomLine As New GeoLine With {
+            .StartPoint = p1,
+            .EndPoint = p2
+        }
+
+        Dim rightLine As New GeoLine With {
+            .StartPoint = p2,
+            .EndPoint = p3
+        }
+
+        Dim topLine As New GeoLine With {
+            .StartPoint = p4,
+            .EndPoint = p3
+        }
+
+        'Deliberately use a separate but coincident point.
+
+        Dim leftLine As New GeoLine With {
+            .StartPoint = New GeoPoint With {
+                .X = 0, .Y = 2},
+            .EndPoint = p1
+        }
+
+        Dim profile As New GeoProfile With {
+            .ID = 100,
+            .IsClosed = True,
+            .SignedArea = 8.0
+        }
+
+        profile.Entities.AddRange(
+            New GeoEntity() {
+                bottomLine,
+                rightLine,
+                topLine,
+                leftLine
+            })
+
+        profile.Segments.Add(
+            New GeoProfileSegment With {
+                .Entity = bottomLine})
+
+        profile.Segments.Add(
+            New GeoProfileSegment With {
+                .Entity = rightLine})
+
+        profile.Segments.Add(
+            New GeoProfileSegment With {
+                .Entity = topLine,
+                .Reversed = True})
+
+        profile.Segments.Add(
+            New GeoProfileSegment With {
+                .Entity = leftLine})
+
+        'An unrelated line shares one of the top endpoints.
+
+        Dim unrelatedLine As New GeoLine With {
+            .StartPoint = p3,
+            .EndPoint = New GeoPoint With {
+                .X = 8, .Y = 2}
+        }
+
+        Dim rectangleGeometry As New List(Of GeoEntity)(
+            profile.Entities)
+
+        rectangleGeometry.Add(unrelatedLine)
+
+        'Move only the top horizontal line upward.
+
+        moved =
+            MovePartGeometry(
+                rectangleGeometry,
+                New GeoProfile() {profile},
+                New isSelectable() {topLine},
+                0.0,
+                1.0,
+                tolerance)
+
+        check("Partial rectangular profile move", moved)
+
+        check("Top line translated",
+              near(topLine.StartPoint.Y, 3.0) AndAlso
+              near(topLine.EndPoint.Y, 3.0))
+
+        check("Right connected line extended",
+              near(rightLine.Length, 3.0))
+
+        check("Left connected line extended",
+              near(leftLine.Length, 3.0))
+
+        check("Independent coincident endpoint maintained",
+              near(leftLine.StartPoint.Y, 3.0))
+
+        check("Bottom line unchanged",
+              near(bottomLine.StartPoint.Y, 0.0) AndAlso
+              near(bottomLine.EndPoint.Y, 0.0))
+
+        check("Unrelated shared geometry unchanged",
+              near(unrelatedLine.StartPoint.X, 4.0) AndAlso
+              near(unrelatedLine.StartPoint.Y, 2.0) AndAlso
+              near(unrelatedLine.EndPoint.X, 8.0) AndAlso
+              near(unrelatedLine.EndPoint.Y, 2.0))
+
+        check("Unrelated shared point disassociated",
+              unrelatedLine.StartPoint IsNot topLine.EndPoint)
+
+        check("Rectangle remains closed",
+              profile.IsClosed)
+
+        check("Rectangle signed area recalculated",
+              near(profile.SignedArea, 12.0))
+
+        check("Profile ID preserved",
+              profile.ID = 100)
+
+        check("Profile membership preserved",
+              profile.Entities.Count = 4)
+
+        check("Profile reversal preserved",
+              profile.Segments(2).Reversed)
+
+
+        '====================================================
+        ' TEST 6 - Entire profile plus selected member.
+        '
+        ' Must not translate the member twice.
+        '====================================================
+
+        moved =
+            MovePartGeometry(
+                rectangleGeometry,
+                New GeoProfile() {profile},
+                New isSelectable() {profile, topLine},
+                10.0,
+                5.0,
+                tolerance)
+
+        check("Complete profile move", moved)
+
+        check("Selected member not translated twice",
+              near(topLine.StartPoint.X, 10.0) AndAlso
+              near(topLine.StartPoint.Y, 8.0) AndAlso
+              near(topLine.EndPoint.X, 14.0) AndAlso
+              near(topLine.EndPoint.Y, 8.0))
+
+        check("Shared vertex translated once",
+              near(rightLine.EndPoint.X, 14.0) AndAlso
+              near(rightLine.EndPoint.Y, 8.0))
+
+        check("Translated profile remains closed",
+              profile.IsClosed)
+
+        check("Translated profile area preserved",
+              near(profile.SignedArea, 12.0))
+
+
+        '====================================================
+        ' TEST 7 - Protect unselected connected arc.
+        '====================================================
+
+        Dim sharedPoint As New GeoPoint With {
+            .X = 2.0,
+            .Y = 0.0
+        }
+
+        Dim connectedLine As New GeoLine With {
+            .StartPoint = New GeoPoint With {
+                .X = 0.0, .Y = 0.0},
+            .EndPoint = sharedPoint
+        }
+
+        Dim connectedArc As New GeoArc With {
+            .StartPoint = sharedPoint,
+            .EndPoint = New GeoPoint With {
+                .X = 2.0, .Y = 2.0},
+            .Center = New GeoPoint With {
+                .X = 2.0, .Y = 1.0},
+            .Radius = 1.0,
+            .StartAngle = 270.0,
+            .EndAngle = 90.0,
+            .IsClockwise = False
+        }
+
+        Dim closingLine As New GeoLine With {
+            .StartPoint = connectedArc.EndPoint,
+            .EndPoint = connectedLine.StartPoint
+        }
+
+        Dim arcProfile As New GeoProfile With {
+            .ID = 101,
+            .IsClosed = True
+        }
+
+        arcProfile.Entities.AddRange(
+            New GeoEntity() {
+                connectedLine,
+                connectedArc,
+                closingLine
+            })
+
+        arcProfile.Segments.Add(
+            New GeoProfileSegment With {
+                .Entity = connectedLine})
+
+        arcProfile.Segments.Add(
+            New GeoProfileSegment With {
+                .Entity = connectedArc})
+
+        arcProfile.Segments.Add(
+            New GeoProfileSegment With {
+                .Entity = closingLine})
+
+        moved =
+            MovePartGeometry(
+                arcProfile.Entities,
+                New GeoProfile() {arcProfile},
+                New isSelectable() {connectedLine},
+                0.0,
+                -1.0,
+                tolerance)
+
+        check("Line connected to arc moves", moved)
+
+        check("Unselected arc start unchanged",
+              near(connectedArc.StartPoint.X, 2.0) AndAlso
+              near(connectedArc.StartPoint.Y, 0.0))
+
+        check("Unselected arc end unchanged",
+              near(connectedArc.EndPoint.X, 2.0) AndAlso
+              near(connectedArc.EndPoint.Y, 2.0))
+
+        check("Unselected arc center unchanged",
+              near(connectedArc.Center.X, 2.0) AndAlso
+              near(connectedArc.Center.Y, 1.0))
+
+        check("Unselected arc shape preserved",
+              near(connectedArc.Radius, 1.0) AndAlso
+              near(connectedArc.StartAngle, 270.0) AndAlso
+              near(connectedArc.EndAngle, 90.0) AndAlso
+              Not connectedArc.IsClockwise)
+
+        check("Arc endpoint disassociated",
+              connectedArc.StartPoint IsNot connectedLine.EndPoint)
+
+        check("Disconnected profile becomes open",
+              Not arcProfile.IsClosed)
+
+        check("Open profile signed area cleared",
+              near(arcProfile.SignedArea, 0.0))
+
+        check("Open profile membership retained",
+              arcProfile.Entities.Count = 3)
+
+
+        '====================================================
+        ' TEST 8 - Protect standalone unselected point.
+        '====================================================
+
+        Dim fixedPoint As New GeoPoint With {
+            .X = 5,
+            .Y = 5
+        }
+
+        Dim attachedLine As New GeoLine With {
+            .StartPoint = fixedPoint,
+            .EndPoint = New GeoPoint With {
+                .X = 10, .Y = 5}
+        }
+
+        Dim fixedPointID As Integer = fixedPoint.ID
+
+        moved =
+            MovePartGeometry(
+                New GeoEntity() {fixedPoint, attachedLine},
+                Nothing,
+                New isSelectable() {attachedLine},
+                2.0,
+                3.0,
+                tolerance)
+
+        check("Line sharing standalone point moves", moved)
+
+        check("Unselected standalone point unchanged",
+              near(fixedPoint.X, 5.0) AndAlso
+              near(fixedPoint.Y, 5.0))
+
+        check("Unselected standalone point ID preserved",
+              fixedPoint.ID = fixedPointID)
+
+        check("Moving line receives independent endpoint",
+              attachedLine.StartPoint IsNot fixedPoint)
+
+        check("Independent endpoint translated",
+              near(attachedLine.StartPoint.X, 7.0) AndAlso
+              near(attachedLine.StartPoint.Y, 8.0))
+
+
+        '====================================================
+        ' TEST 9 - Repeated move.
+        '====================================================
+
+        moved =
+            MovePartGeometry(
+                New GeoEntity() {fixedPoint, attachedLine},
+                Nothing,
+                New isSelectable() {attachedLine},
+                2.0,
+                3.0,
+                tolerance)
+
+        check("Repeated move succeeds", moved)
+
+        check("Repeated displacement applied",
+              near(attachedLine.StartPoint.X, 9.0) AndAlso
+              near(attachedLine.StartPoint.Y, 11.0))
+
+
+        '====================================================
+        ' TEST 10 - Invalid and empty requests.
+        '====================================================
+
+        Dim beforeX As Double = attachedLine.StartPoint.X
+        Dim beforeY As Double = attachedLine.StartPoint.Y
+
+        moved =
+            MovePartGeometry(
+                New GeoEntity() {attachedLine},
+                Nothing,
+                New isSelectable() {attachedLine},
+                0.0,
+                0.0,
+                tolerance)
+
+        check("Zero displacement rejected", Not moved)
+
+        moved =
+            MovePartGeometry(
+                New GeoEntity() {attachedLine},
+                Nothing,
+                New isSelectable() {attachedLine},
+                Double.NaN,
+                1.0,
+                tolerance)
+
+        check("NaN displacement rejected", Not moved)
+
+        moved =
+            MovePartGeometry(
+                New GeoEntity() {attachedLine},
+                Nothing,
+                New isSelectable() {attachedLine},
+                1.0,
+                Double.PositiveInfinity,
+                tolerance)
+
+        check("Infinite displacement rejected", Not moved)
+
+        moved =
+            MovePartGeometry(
+                New GeoEntity() {attachedLine},
+                Nothing,
+                New isSelectable() {},
+                1.0,
+                1.0,
+                tolerance)
+
+        check("Empty selection rejected", Not moved)
+
+        check("Rejected requests preserve geometry",
+              near(attachedLine.StartPoint.X, beforeX) AndAlso
+              near(attachedLine.StartPoint.Y, beforeY))
+
+        '====================================================
+        ' SUMMARY
+        '====================================================
+
+        Debug.WriteLine("------------------------------------")
+        Debug.WriteLine("Passed: " & passed.ToString())
+        Debug.WriteLine("Failed: " & failed.ToString())
+        Debug.WriteLine("====================================")
+
+    End Sub
+
+
+
+#Region "Manufacturing Geometry Move"
+
+    Public Function MoveManufacturingGeometry(
+        geometry As IEnumerable(Of MachiningFeature),
+        selection As IEnumerable(Of isSelectable),
+        deltaX As Double,
+        deltaY As Double) As Boolean
+
+        If geometry Is Nothing OrElse
+           selection Is Nothing Then
+
+            Return False
+
+        End If
+
+        If Not IsValidMoveNumber(deltaX) OrElse
+           Not IsValidMoveNumber(deltaY) Then
+
+            Return False
+
+        End If
+
+        If deltaX = 0.0 AndAlso deltaY = 0.0 Then
+            Return False
+        End If
+
+        Dim available As New HashSet(Of MachiningFeature)(
+            geometry)
+
+        Dim selected As New HashSet(Of MachiningFeature)(
+            selection.OfType(Of MachiningFeature)())
+
+        selected.IntersectWith(available)
+
+        If selected.Count = 0 Then
+            Return False
+        End If
+
+        '--------------------------------------------
+        ' Prepare every move before changing the model.
+        '--------------------------------------------
+
+        Dim operations As New List(Of Action)
+
+        For Each feature As MachiningFeature In selected
+
+            Dim operation As Action =
+                PrepareManufacturingMove(
+                    feature,
+                    deltaX,
+                    deltaY)
+
+            If operation Is Nothing Then
+                Return False
+            End If
+
+            operations.Add(operation)
+
+        Next
+
+        '--------------------------------------------
+        ' All selected features have been validated.
+        ' Apply the prepared changes.
+        '--------------------------------------------
+
+        For Each operation As Action In operations
+            operation()
+        Next
+
+        Return True
+
+    End Function
+
+
+    Private Function PrepareManufacturingMove(
+        feature As MachiningFeature,
+        deltaX As Double,
+        deltaY As Double) As Action
+
+        '--------------------------------------------
+        ' Hole and hole patterns.
+        '--------------------------------------------
+
+        If TypeOf feature Is HoleFeature Then
+
+            Dim hole As HoleFeature =
+                DirectCast(feature, HoleFeature)
+
+            Dim newX As Double = hole.X + deltaX
+            Dim newY As Double = hole.Y + deltaY
+
+            If Not IsValidMoveNumber(newX) OrElse
+               Not IsValidMoveNumber(newY) Then
+
+                Return Nothing
+
+            End If
+
+            Return Sub()
+                       hole.X = newX
+                       hole.Y = newY
+                   End Sub
+
+        End If
+
+        '--------------------------------------------
+        ' Manufacturing contours.
+        '--------------------------------------------
+
+        If TypeOf feature Is ContourFeature Then
+
+            Dim contour As ContourFeature =
+                DirectCast(feature, ContourFeature)
+
+            Dim movedPath As Path2D =
+                TranslateManufacturingPath(
+                    contour.Path,
+                    deltaX,
+                    deltaY)
+
+            If movedPath Is Nothing Then
+                Return Nothing
+            End If
+
+            Return Sub()
+                       contour.Path = movedPath
+                   End Sub
+
+        End If
+
+        '--------------------------------------------
+        ' Area Clear.
+        '--------------------------------------------
+
+        If TypeOf feature Is AreaClearFeature Then
+
+            Dim area As AreaClearFeature =
+                DirectCast(feature, AreaClearFeature)
+
+            Dim movedEntity As CadEntity =
+                TranslateAreaClearEntity(
+                    area.ProfileEntity,
+                    deltaX,
+                    deltaY)
+
+            If movedEntity Is Nothing Then
+                Return Nothing
+            End If
+
+            Return Sub()
+                       area.ProfileEntity = movedEntity
+                   End Sub
+
+        End If
+
+        ' Unsupported manufacturing feature.
+
+        Return Nothing
+
+    End Function
+
+
+    Private Function TranslateManufacturingPath(
+        source As IPath2D,
+        deltaX As Double,
+        deltaY As Double) As Path2D
+
+        If source Is Nothing OrElse
+           source.Segments Is Nothing Then
+
+            Return Nothing
+
+        End If
+
+        Dim result As New Path2D
+
+        Dim segmentCount As Integer = 0
+
+        For Each segment As IPathSegment In source.Segments
+
+            If segment Is Nothing Then
+                Return Nothing
+            End If
+
+            '----------------------------------------
+            ' Line segment.
+            '----------------------------------------
+
+            If TypeOf segment Is LineSegment2D Then
+
+                Dim line As LineSegment2D =
+                    DirectCast(segment, LineSegment2D)
+
+                Dim startPt As New PointD(
+                    line.StartPointD.X + deltaX,
+                    line.StartPointD.Y + deltaY)
+
+                Dim endPt As New PointD(
+                    line.EndPointD.X + deltaX,
+                    line.EndPointD.Y + deltaY)
+
+                If Not IsValidMovePoint(startPt) OrElse
+                   Not IsValidMovePoint(endPt) Then
+
+                    Return Nothing
+
+                End If
+
+                result.Add(
+                    New LineSegment2D(startPt, endPt))
+
+                '----------------------------------------
+                ' Arc segment.
+                '----------------------------------------
+
+            ElseIf TypeOf segment Is ArcSegment2D Then
+
+                Dim arc As ArcSegment2D =
+                    DirectCast(segment, ArcSegment2D)
+
+                Dim center As New PointD(
+                    arc.CenterD.X + deltaX,
+                    arc.CenterD.Y + deltaY)
+
+                If Not IsValidMovePoint(center) OrElse
+                   Not IsValidMoveNumber(arc.Radius) OrElse
+                   Not IsValidMoveNumber(arc.StartAngle) OrElse
+                   Not IsValidMoveNumber(arc.EndAngle) OrElse
+                   arc.Radius <= 0.0 Then
+
+                    Return Nothing
+
+                End If
+
+                Dim movedArc As New ArcSegment2D(
+                    center,
+                    arc.Radius,
+                    arc.StartAngle,
+                    arc.EndAngle,
+                    arc.IsClockwise)
+
+                If Not IsValidMovePoint(movedArc.StartPointD) OrElse
+                   Not IsValidMovePoint(movedArc.EndPointD) Then
+
+                    Return Nothing
+
+                End If
+
+                result.Add(movedArc)
+
+            Else
+
+                ' Unsupported path segment.
+                Return Nothing
+
+            End If
+
+            segmentCount += 1
+
+        Next
+
+        If segmentCount = 0 Then
+            Return Nothing
+        End If
+
+        ' Translation must not change physical closure.
+
+        If source.IsClosed <> result.IsClosed Then
+            Return Nothing
+        End If
+
+        Return result
+
+    End Function
+
+
+    Private Function TranslateAreaClearEntity(
+        source As CadEntity,
+        deltaX As Double,
+        deltaY As Double) As CadEntity
+
+        If source Is Nothing Then
+            Return Nothing
+        End If
+
+        Dim result As CadEntity = Nothing
+
+        '--------------------------------------------
+        ' Copy the geometry before translating.
+        ' Protect the original from unintended changes.
+        '--------------------------------------------
+
+        If TypeOf source Is CadEntity.CadLine Then
+
+            Dim line As CadEntity.CadLine =
+                DirectCast(source, CadEntity.CadLine)
+
+            result = New CadEntity.CadLine With {
+                .StartPoint = line.StartPoint,
+                .EndPoint = line.EndPoint
+            }
+
+        ElseIf TypeOf source Is CadEntity.CadCircle Then
+
+            Dim circle As CadEntity.CadCircle =
+                DirectCast(source, CadEntity.CadCircle)
+
+            If Not IsValidMoveNumber(circle.Radius) OrElse
+               circle.Radius <= 0.0 Then
+
+                Return Nothing
+
+            End If
+
+            result = New CadEntity.CadCircle With {
+                .Center = circle.Center,
+                .Radius = circle.Radius
+            }
+
+        ElseIf TypeOf source Is CadEntity.CadArc Then
+
+            Dim arc As CadEntity.CadArc =
+                DirectCast(source, CadEntity.CadArc)
+
+            If Not IsValidMoveNumber(arc.Radius) OrElse
+               Not IsValidMoveNumber(arc.StartAngle) OrElse
+               Not IsValidMoveNumber(arc.EndAngle) OrElse
+               arc.Radius <= 0.0 Then
+
+                Return Nothing
+
+            End If
+
+            result = New CadEntity.CadArc With {
+                .Center = arc.Center,
+                .Radius = arc.Radius,
+                .StartAngle = arc.StartAngle,
+                .EndAngle = arc.EndAngle,
+                .IsClockwise = arc.IsClockwise
+            }
+
+        Else
+
+            Return Nothing
+
+        End If
+
+        ' Preserve common entity attributes.
+
+        result.LayerName = source.LayerName
+        result.Color = source.Color
+        result.GeometryType = source.GeometryType
+        result.IsSelected = source.IsSelected
+        result.IsHovered = source.IsHovered
+
+        ' Reuse the existing CAD translation routine.
+
+        result.Translate(deltaX, deltaY)
+
+        '--------------------------------------------
+        ' Validate translated geometry.
+        '--------------------------------------------
+
+        If TypeOf result Is CadEntity.CadLine Then
+
+            Dim line = DirectCast(result, CadEntity.CadLine)
+
+            If Not IsValidMovePoint(line.StartPoint) OrElse
+               Not IsValidMovePoint(line.EndPoint) Then
+
+                Return Nothing
+
+            End If
+
+        ElseIf TypeOf result Is CadEntity.CadCircle Then
+
+            Dim circle = DirectCast(result, CadEntity.CadCircle)
+
+            If Not IsValidMovePoint(circle.Center) Then
+                Return Nothing
+            End If
+
+        ElseIf TypeOf result Is CadEntity.CadArc Then
+
+            Dim arc = DirectCast(result, CadEntity.CadArc)
+
+            If Not IsValidMovePoint(arc.Center) Then
+                Return Nothing
+            End If
+
+        End If
+
+        Return result
+
+    End Function
+
+
+    Private Function IsValidMovePoint(
+        point As PointD) As Boolean
+
+        Return IsValidMoveNumber(point.X) AndAlso
+               IsValidMoveNumber(point.Y)
+
+    End Function
+
+
+    Private Function IsValidMoveNumber(
+        value As Double) As Boolean
+
+        Return Not Double.IsNaN(value) AndAlso
+               Not Double.IsInfinity(value)
+
+    End Function
+
+#End Region
+
+
+    Public Sub TestManufacturingGeometryMove()
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Dim check As Action(Of String, Boolean) =
+            Sub(label As String, condition As Boolean)
+
+                If condition Then
+
+                    passed += 1
+                    Debug.WriteLine("PASS | " & label)
+
+                Else
+
+                    failed += 1
+                    Debug.WriteLine("FAIL | " & label)
+
+                End If
+
+            End Sub
+
+        Dim near As Func(Of Double, Double, Boolean) =
+            Function(a, b) Math.Abs(a - b) <= 0.000001R
+
+        Debug.WriteLine("")
+        Debug.WriteLine("===== MANUFACTURING GEOMETRY MOVE TEST =====")
+
+        '====================================================
+        ' 1. Hole translation.
+        '====================================================
+
+        Dim hole As New HoleFeature With {
+            .ID = 101,
+            .X = 10.0,
+            .Y = 20.0,
+            .Angle = 45.0,
+            .ToolSetupMemberID = 501,
+            .SourceGeometryID = 701,
+            .FeatureType = MachiningFeatureType.Hole,
+            .Description = "Test Hole",
+            .IsSelected = True
+        }
+
+        Dim parameters = hole.Parameters
+
+        parameters.XMirror = True
+        parameters.YMirror = True
+        parameters.Centered = True
+        parameters.RepeatDirection = HoleRepeatDirection.Y
+        parameters.RepeatCount = 5
+        parameters.Gap = 2.5
+        parameters.Orientation = 30.0
+        parameters.CannedCycle = True
+
+        Dim geometry As New List(Of MachiningFeature) From {
+            hole
+        }
+
+        Dim selection As New List(Of isSelectable) From {
+            hole
+        }
+
+        check("Hole move accepted",
+              MoveManufacturingGeometry(
+                  geometry, selection, 5.0, -3.0))
+
+        check("Hole X translated", near(hole.X, 15.0))
+        check("Hole Y translated", near(hole.Y, 17.0))
+        check("Hole angle preserved", near(hole.Angle, 45.0))
+        check("Hole ID preserved", hole.ID = 101)
+        check("Tool member preserved", hole.ToolSetupMemberID = 501)
+        check("Source geometry preserved", hole.SourceGeometryID = 701)
+        check("Description preserved", hole.Description = "Test Hole")
+        check("Selection preserved", hole.IsSelected)
+
+        check("Feature type preserved",
+              hole.FeatureType = MachiningFeatureType.Hole)
+
+        check("Pattern object preserved",
+              Object.ReferenceEquals(parameters, hole.Parameters))
+
+        check("X mirror preserved", hole.Parameters.XMirror)
+        check("Y mirror preserved", hole.Parameters.YMirror)
+        check("Centered preserved", hole.Parameters.Centered)
+
+        check("Repeat direction preserved",
+              hole.Parameters.RepeatDirection = HoleRepeatDirection.Y)
+
+        check("Repeat count preserved",
+              hole.Parameters.RepeatCount = 5)
+
+        check("Gap preserved",
+              near(hole.Parameters.Gap, 2.5))
+
+        check("Orientation preserved",
+              near(hole.Parameters.Orientation, 30.0))
+
+        check("Canned cycle preserved",
+              hole.Parameters.CannedCycle)
+
+        '====================================================
+        ' 2. Duplicate selection and repeated move.
+        '====================================================
+
+        selection.Add(hole)
+
+        check("Duplicate selection accepted",
+              MoveManufacturingGeometry(
+                  geometry, selection, 2.0, 4.0))
+
+        check("Duplicate selection moves X once",
+              near(hole.X, 17.0))
+
+        check("Duplicate selection moves Y once",
+              near(hole.Y, 21.0))
+
+        check("Repeated move accepted",
+              MoveManufacturingGeometry(
+                  geometry, selection, 2.0, 4.0))
+
+        check("Repeated move X", near(hole.X, 19.0))
+        check("Repeated move Y", near(hole.Y, 25.0))
+
+        '====================================================
+        ' 3. Manufacturing contour.
+        '====================================================
+
+        Dim originalPath As New Path2D
+
+        originalPath.Add(
+            New LineSegment2D(
+                New PointD(-2.0, 0.0),
+                New PointD(2.0, 0.0)))
+
+        originalPath.Add(
+            New ArcSegment2D(
+                New PointD(0.0, 0.0),
+                2.0,
+                0.0,
+                Math.PI,
+                False))
+
+        Dim contour As New ContourFeature With {
+            .ID = 102,
+            .Path = originalPath,
+            .OverLap = 0.03,
+            .DOff = 2,
+            .ToolIndexAngle = 90.0,
+            .IsLogicallyClosed = True,
+            .ToolSetupMemberID = 502
+        }
+
+        geometry.Clear()
+        selection.Clear()
+
+        geometry.Add(contour)
+        selection.Add(contour)
+
+        check("Original contour closed", originalPath.IsClosed)
+
+        check("Contour move accepted",
+              MoveManufacturingGeometry(
+                  geometry, selection, 10.0, 15.0))
+
+        Dim movedSegments = contour.Path.Segments.ToList()
+
+        check("Contour segment count", movedSegments.Count = 2)
+
+        Dim movedLine =
+            DirectCast(movedSegments(0), LineSegment2D)
+
+        Dim movedArc =
+            DirectCast(movedSegments(1), ArcSegment2D)
+
+        check("Contour line start X", near(movedLine.StartPointD.X, 8.0))
+        check("Contour line start Y", near(movedLine.StartPointD.Y, 15.0))
+        check("Contour line end X", near(movedLine.EndPointD.X, 12.0))
+        check("Contour line end Y", near(movedLine.EndPointD.Y, 15.0))
+        check("Contour line length preserved", near(movedLine.Length, 4.0))
+
+        check("Contour arc center X", near(movedArc.CenterD.X, 10.0))
+        check("Contour arc center Y", near(movedArc.CenterD.Y, 15.0))
+        check("Contour arc radius preserved", near(movedArc.Radius, 2.0))
+        check("Contour arc start angle", near(movedArc.StartAngle, 0.0))
+        check("Contour arc end angle", near(movedArc.EndAngle, Math.PI))
+        check("Contour arc direction preserved", Not movedArc.IsClockwise)
+        check("Contour arc length preserved", near(movedArc.Length, 2.0 * Math.PI))
+
+        check("Physical closure preserved", contour.Path.IsClosed)
+        check("Logical closure preserved", contour.IsLogicallyClosed)
+        check("Overlap preserved", near(contour.OverLap, 0.03))
+        check("DOff preserved", contour.DOff = 2)
+        check("Tool orientation present", contour.ToolIndexAngle.HasValue)
+        check("Tool orientation preserved",
+              near(contour.ToolIndexAngle.GetValueOrDefault(), 90.0))
+        check("Contour ID preserved", contour.ID = 102)
+        check("Contour tool member preserved", contour.ToolSetupMemberID = 502)
+
+        check("New path object created",
+              Not Object.ReferenceEquals(originalPath, contour.Path))
+
+        check("Original path unchanged",
+              near(originalPath.Segments.First().StartPointD.X, -2.0))
+
+        '====================================================
+        ' 4. Double precision.
+        '====================================================
+
+        Dim precisionPath As New Path2D
+
+        precisionPath.Add(
+            New LineSegment2D(
+                New PointD(0.0, 0.0),
+                New PointD(0.125, 0.0)))
+
+        contour.Path = precisionPath
+        contour.IsLogicallyClosed = False
+
+        check("Large coordinate move accepted",
+              MoveManufacturingGeometry(
+                  geometry, selection, 10000000.0, 10000000.0))
+
+        Dim precisionLine =
+            DirectCast(
+                contour.Path.Segments.First(),
+                LineSegment2D)
+
+        check("Double precision start preserved",
+              near(precisionLine.StartPointD.X, 10000000.0))
+
+        check("Double precision end preserved",
+              near(precisionLine.EndPointD.X, 10000000.125))
+
+        check("Small line length preserved",
+              near(precisionLine.Length, 0.125))
+
+        check("Open contour remains open",
+              Not contour.Path.IsClosed)
+
+        check("Logical open state preserved",
+              Not contour.IsLogicallyClosed)
+
+        '====================================================
+        ' 5. Multiple closed contours and clockwise arcs.
+        '====================================================
+
+        Dim multiPath As New Path2D
+
+        multiPath.Add(
+            New ArcSegment2D(
+                New PointD(0.0, 0.0),
+                2.0,
+                0.0,
+                2.0 * Math.PI,
+                False))
+
+        multiPath.Add(
+            New ArcSegment2D(
+                New PointD(10.0, 0.0),
+                3.0,
+                2.0 * Math.PI,
+                0.0,
+                True))
+
+        contour.Path = multiPath
+        contour.IsLogicallyClosed = True
+
+        check("Multiple original contours closed",
+              multiPath.IsClosed)
+
+        check("Multiple contour move accepted",
+              MoveManufacturingGeometry(
+                  geometry, selection, -3.0, 8.0))
+
+        check("Multiple contour closure preserved",
+              contour.Path.IsClosed)
+
+        Dim secondArc =
+            DirectCast(contour.Path.Segments.Last(), ArcSegment2D)
+
+        check("Second contour center X",
+              near(secondArc.CenterD.X, 7.0))
+
+        check("Second contour center Y",
+              near(secondArc.CenterD.Y, 8.0))
+
+        check("Clockwise direction preserved",
+              secondArc.IsClockwise)
+
+        check("Full circle length preserved",
+              near(secondArc.Length, 6.0 * Math.PI))
+
+        '====================================================
+        ' 6. Area Clear circle.
+        '====================================================
+
+        Dim sourceCircle As New CadEntity.CadCircle With {
+            .Center = New PointD(12.0, 18.0),
+            .Radius = 4.0,
+            .LayerName = "TEST",
+            .Color = System.Drawing.Color.Blue
+        }
+
+        Dim area As New AreaClearFeature With {
+            .ID = 103,
+            .FeatureType = MachiningFeatureType.AreaClear,
+            .ProfileEntity = sourceCircle,
+            .Type = AreaClearType.Spiral,
+            .IndexAngle = 30.0,
+            .Angle = 45.0,
+            .StepOverDistance = 0.25,
+            .StartPosition = AreaClearStartPosition.FromCenter,
+            .CutDirection = AreaClearCutDirection.CW,
+            .ToolSetupMemberID = 503
+        }
+
+        geometry.Clear()
+        selection.Clear()
+
+        geometry.Add(area)
+        selection.Add(area)
+
+        check("Area Clear circle move accepted",
+              MoveManufacturingGeometry(
+                  geometry, selection, 3.0, -8.0))
+
+        Dim movedCircle =
+            DirectCast(area.ProfileEntity, CadEntity.CadCircle)
+
+        check("Area Clear center X", near(movedCircle.Center.X, 15.0))
+        check("Area Clear center Y", near(movedCircle.Center.Y, 10.0))
+        check("Area Clear radius preserved", near(movedCircle.Radius, 4.0))
+        check("Area Clear layer preserved", movedCircle.LayerName = "TEST")
+        check("Area Clear color preserved", movedCircle.Color = System.Drawing.Color.Blue)
+        check("Area Clear ID preserved", area.ID = 103)
+        check("Area Clear angle preserved", near(area.Angle, 45.0))
+        check("Area Clear index angle preserved", near(area.IndexAngle, 30.0))
+        check("Area Clear step-over preserved", near(area.StepOverDistance, 0.25))
+        check("Area Clear tool member preserved", area.ToolSetupMemberID = 503)
+        check("Area Clear type preserved", area.Type = AreaClearType.Spiral)
+
+        check("Area Clear start position preserved",
+              area.StartPosition = AreaClearStartPosition.FromCenter)
+
+        check("Area Clear cut direction preserved",
+              area.CutDirection = AreaClearCutDirection.CW)
+
+        check("Area Clear original X unchanged",
+              near(sourceCircle.Center.X, 12.0))
+
+        check("Area Clear original Y unchanged",
+              near(sourceCircle.Center.Y, 18.0))
+
+        check("Area Clear geometry independently owned",
+              Not Object.ReferenceEquals(sourceCircle, area.ProfileEntity))
+
+        '====================================================
+        ' 7. Area Clear line and arc translation helpers.
+        '====================================================
+
+        Dim cadLine As New CadEntity.CadLine With {
+            .StartPoint = New PointD(1.0, 2.0),
+            .EndPoint = New PointD(5.0, 6.0)
+        }
+
+        Dim resultLine =
+            DirectCast(
+                TranslateAreaClearEntity(cadLine, 10.0, -10.0),
+                CadEntity.CadLine)
+
+        check("CAD line start X", near(resultLine.StartPoint.X, 11.0))
+        check("CAD line start Y", near(resultLine.StartPoint.Y, -8.0))
+        check("CAD line end X", near(resultLine.EndPoint.X, 15.0))
+        check("CAD line end Y", near(resultLine.EndPoint.Y, -4.0))
+        check("CAD original line unchanged", near(cadLine.StartPoint.X, 1.0))
+
+        Dim cadArc As New CadEntity.CadArc With {
+            .Center = New PointD(5.0, 6.0),
+            .Radius = 3.0,
+            .StartAngle = 90.0,
+            .EndAngle = 180.0,
+            .IsClockwise = True
+        }
+
+        Dim resultArc =
+            DirectCast(
+                TranslateAreaClearEntity(cadArc, -2.0, 4.0),
+                CadEntity.CadArc)
+
+        check("CAD arc center X", near(resultArc.Center.X, 3.0))
+        check("CAD arc center Y", near(resultArc.Center.Y, 10.0))
+        check("CAD arc radius preserved", near(resultArc.Radius, 3.0))
+        check("CAD arc start angle preserved", near(resultArc.StartAngle, 90.0))
+        check("CAD arc end angle preserved", near(resultArc.EndAngle, 180.0))
+        check("CAD arc direction preserved", resultArc.IsClockwise)
+        check("CAD original arc unchanged", near(cadArc.Center.X, 5.0))
+
+        '====================================================
+        ' 8. Mixed manufacturing selection.
+        '====================================================
+
+        Dim stationaryHole As New HoleFeature With {
+            .ID = 104,
+            .X = 100.0,
+            .Y = 200.0
+        }
+
+        Dim sharedContour As New ContourFeature With {
+            .ID = 105,
+            .Path = contour.Path
+        }
+
+        Dim sharedArea As New AreaClearFeature With {
+            .ID = 106,
+            .ProfileEntity = area.ProfileEntity
+        }
+
+        geometry.Clear()
+        selection.Clear()
+
+        geometry.AddRange(
+            New MachiningFeature() {
+                hole,
+                contour,
+                area,
+                stationaryHole,
+                sharedContour,
+                sharedArea
+            })
+
+        selection.Add(hole)
+        selection.Add(contour)
+        selection.Add(area)
+
+        check("Mixed manufacturing move accepted",
+              MoveManufacturingGeometry(
+                  geometry, selection, 1.0, 2.0))
+
+        check("Mixed selection hole X", near(hole.X, 20.0))
+        check("Mixed selection hole Y", near(hole.Y, 27.0))
+
+        check("Unselected hole X unchanged",
+              near(stationaryHole.X, 100.0))
+
+        check("Unselected hole Y unchanged",
+              near(stationaryHole.Y, 200.0))
+
+        check("Unselected shared contour unchanged",
+              near(
+                  DirectCast(
+                      sharedContour.Path.Segments.Last(),
+                      ArcSegment2D).CenterD.X,
+                  7.0))
+
+        check("Unselected shared area unchanged",
+              near(
+                  DirectCast(
+                      sharedArea.ProfileEntity,
+                      CadEntity.CadCircle).Center.X,
+                  15.0))
+
+        check("Mixed selection contour moved",
+              near(
+                  DirectCast(
+                      contour.Path.Segments.Last(),
+                      ArcSegment2D).CenterD.X,
+                  8.0))
+
+        check("Mixed selection area moved",
+              near(
+                  DirectCast(
+                      area.ProfileEntity,
+                      CadEntity.CadCircle).Center.X,
+                  16.0))
+
+        check("Manufacturing collection count preserved",
+              geometry.Count = 6)
+
+        '====================================================
+        ' 9. Invalid requests.
+        '====================================================
+
+        check("Zero displacement rejected",
+              Not MoveManufacturingGeometry(
+                  geometry, selection, 0.0, 0.0))
+
+        check("NaN displacement rejected",
+              Not MoveManufacturingGeometry(
+                  geometry, selection, Double.NaN, 0.0))
+
+        check("Infinite displacement rejected",
+              Not MoveManufacturingGeometry(
+                  geometry, selection, 0.0, Double.PositiveInfinity))
+
+        check("Missing geometry rejected",
+              Not MoveManufacturingGeometry(
+                  Nothing, selection, 5.0, 5.0))
+
+        check("Missing selection rejected",
+              Not MoveManufacturingGeometry(
+                  geometry, Nothing, 5.0, 5.0))
+
+        check("Invalid requests leave hole unchanged",
+              near(hole.X, 20.0) AndAlso near(hole.Y, 27.0))
+
+        selection.Clear()
+
+        check("Empty selection rejected",
+              Not MoveManufacturingGeometry(
+                  geometry, selection, 5.0, 5.0))
+
+        Dim externalHole As New HoleFeature With {
+            .X = 300.0,
+            .Y = 400.0
+        }
+
+        selection.Add(externalHole)
+
+        check("Out-of-scope feature rejected",
+              Not MoveManufacturingGeometry(
+                  geometry, selection, 5.0, 5.0))
+
+        check("Out-of-scope feature unchanged",
+              near(externalHole.X, 300.0) AndAlso
+              near(externalHole.Y, 400.0))
+
+        '====================================================
+        ' 10. Transaction validation.
+        '====================================================
+
+        Dim invalidContour As New ContourFeature With {
+            .ID = 107,
+            .Path = Nothing
+        }
+
+        geometry.Add(invalidContour)
+
+        selection.Clear()
+        selection.Add(hole)
+        selection.Add(invalidContour)
+
+        check("Mixed invalid selection rejected",
+              Not MoveManufacturingGeometry(
+                  geometry, selection, 100.0, 100.0))
+
+        check("Valid hole unchanged after rejection",
+              near(hole.X, 20.0) AndAlso near(hole.Y, 27.0))
+
+        invalidContour.Path = New Path2D
+
+        check("Empty contour rejected",
+              Not MoveManufacturingGeometry(
+                  geometry, selection, 100.0, 100.0))
+
+        check("Hole unchanged after empty contour rejection",
+              near(hole.X, 20.0) AndAlso near(hole.Y, 27.0))
+
+        Dim unsupported As New MachiningFeature With {
+            .ID = 108,
+            .FeatureType = MachiningFeatureType.Command
+        }
+
+        geometry.Add(unsupported)
+
+        selection.Clear()
+        selection.Add(hole)
+        selection.Add(unsupported)
+
+        check("Unsupported feature rejected",
+              Not MoveManufacturingGeometry(
+                  geometry, selection, 100.0, 100.0))
+
+        check("No partial move after unsupported feature",
+              near(hole.X, 20.0) AndAlso near(hole.Y, 27.0))
+
+        Dim invalidArea As New AreaClearFeature With {
+            .ProfileEntity = Nothing
+        }
+
+        geometry.Add(invalidArea)
+
+        selection.Clear()
+        selection.Add(hole)
+        selection.Add(invalidArea)
+
+        check("Missing Area Clear geometry rejected",
+              Not MoveManufacturingGeometry(
+                  geometry, selection, 100.0, 100.0))
+
+        check("No partial move after Area Clear rejection",
+              near(hole.X, 20.0) AndAlso near(hole.Y, 27.0))
+
+        '====================================================
+        ' Results.
+        '====================================================
+
+        Debug.WriteLine("")
+        Debug.WriteLine("==========================================")
+        Debug.WriteLine("MANUFACTURING GEOMETRY MOVE RESULTS")
+        Debug.WriteLine("Passed: " & passed.ToString())
+        Debug.WriteLine("Failed: " & failed.ToString())
+        Debug.WriteLine("Total:  " & (passed + failed).ToString())
+        Debug.WriteLine("==========================================")
+
+    End Sub
+
+
+    Public Sub TestUndoRedoHistory()
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Dim check As Action(Of String, Boolean) =
+            Sub(label As String, condition As Boolean)
+
+                If condition Then
+                    passed += 1
+                    Debug.WriteLine("PASS | " & label)
+                Else
+                    failed += 1
+                    Debug.WriteLine("FAIL | " & label)
+                End If
+
+            End Sub
+
+        Dim history As New UndoRedoHistory
+        Dim value As Integer = 0
+
+        Debug.WriteLine("")
+        Debug.WriteLine("===== UNDO REDO HISTORY TEST =====")
+
+        '====================================================
+        ' 1. Initial state.
+        '====================================================
+
+        check("Initial Undo unavailable", Not history.CanUndo)
+        check("Initial Redo unavailable", Not history.CanRedo)
+        check("Initial Undo count", history.UndoCount = 0)
+        check("Initial Redo count", history.RedoCount = 0)
+        check("Initial Undo description empty",
+              history.UndoDescription = String.Empty)
+        check("Initial Redo description empty",
+              history.RedoDescription = String.Empty)
+        check("Initial history not busy", Not history.IsBusy)
+        check("Empty Undo rejected", Not history.Undo())
+        check("Empty Redo rejected", Not history.Redo())
+
+        '====================================================
+        ' 2. Record first operation.
+        '====================================================
+
+        value = 10
+
+        check("First operation recorded",
+              history.RecordAppliedEdit(
+                  "Move 1",
+                  Function()
+                      value = 0
+                      Return True
+                  End Function,
+                  Function()
+                      value = 10
+                      Return True
+                  End Function))
+
+        check("Recording does not execute an action", value = 10)
+        check("Undo available", history.CanUndo)
+        check("Redo unavailable", Not history.CanRedo)
+        check("Undo count one", history.UndoCount = 1)
+        check("Undo description correct",
+              history.UndoDescription = "Move 1")
+
+        '====================================================
+        ' 3. Undo first operation.
+        '====================================================
+
+        check("First Undo accepted", history.Undo())
+        check("Previous value restored", value = 0)
+        check("Undo stack empty", history.UndoCount = 0)
+        check("Redo count one", history.RedoCount = 1)
+        check("Undo unavailable after Undo", Not history.CanUndo)
+        check("Redo available after Undo", history.CanRedo)
+        check("Redo description correct",
+              history.RedoDescription = "Move 1")
+
+        '====================================================
+        ' 4. Redo first operation.
+        '====================================================
+
+        check("First Redo accepted", history.Redo())
+        check("Resulting value restored", value = 10)
+        check("Undo count restored", history.UndoCount = 1)
+        check("Redo stack empty", history.RedoCount = 0)
+        check("Undo available after Redo", history.CanUndo)
+        check("Redo unavailable after Redo", Not history.CanRedo)
+
+        '====================================================
+        ' 5. Multiple operations.
+        '====================================================
+
+        value = 20
+
+        check("Second operation recorded",
+              history.RecordAppliedEdit(
+                  "Move 2",
+                  Function()
+                      value = 10
+                      Return True
+                  End Function,
+                  Function()
+                      value = 20
+                      Return True
+                  End Function))
+
+        value = 30
+
+        check("Third operation recorded",
+              history.RecordAppliedEdit(
+                  "Move 3",
+                  Function()
+                      value = 20
+                      Return True
+                  End Function,
+                  Function()
+                      value = 30
+                      Return True
+                  End Function))
+
+        check("Three Undo entries", history.UndoCount = 3)
+        check("Latest operation description",
+              history.UndoDescription = "Move 3")
+
+        check("Undo Move 3", history.Undo())
+        check("Move 3 previous state", value = 20)
+
+        check("Undo Move 2", history.Undo())
+        check("Move 2 previous state", value = 10)
+
+        check("Undo Move 1", history.Undo())
+        check("Move 1 previous state", value = 0)
+
+        check("All operations undone", history.UndoCount = 0)
+        check("Three Redo entries", history.RedoCount = 3)
+
+        check("Redo Move 1", history.Redo())
+        check("Move 1 resulting state", value = 10)
+
+        check("Redo Move 2", history.Redo())
+        check("Move 2 resulting state", value = 20)
+
+        check("Redo Move 3", history.Redo())
+        check("Move 3 resulting state", value = 30)
+
+        check("All operations redone", history.UndoCount = 3)
+        check("No remaining Redo entries", history.RedoCount = 0)
+
+        '====================================================
+        ' 6. New edit invalidates Redo.
+        '====================================================
+
+        check("Undo before new edit", history.Undo())
+        check("Value before new edit", value = 20)
+        check("Redo available before new edit", history.CanRedo)
+
+        value = 50
+
+        check("New edit recorded",
+              history.RecordAppliedEdit(
+                  "New Move",
+                  Function()
+                      value = 20
+                      Return True
+                  End Function,
+                  Function()
+                      value = 50
+                      Return True
+                  End Function))
+
+        check("New edit clears Redo", history.RedoCount = 0)
+        check("Redo unavailable after new edit", Not history.CanRedo)
+        check("New edit is latest",
+              history.UndoDescription = "New Move")
+
+        check("Undo new edit", history.Undo())
+        check("New edit previous state restored", value = 20)
+
+        check("Redo new edit", history.Redo())
+        check("New edit resulting state restored", value = 50)
+
+        '====================================================
+        ' 7. Invalid history records.
+        '====================================================
+
+        check("Undo before invalid record tests", history.Undo())
+
+        Dim undoCountBefore As Integer = history.UndoCount
+        Dim redoCountBefore As Integer = history.RedoCount
+
+        check("Empty description rejected",
+              Not history.RecordAppliedEdit(
+                  "",
+                  Function() True,
+                  Function() True))
+
+        check("Whitespace description rejected",
+              Not history.RecordAppliedEdit(
+                  "   ",
+                  Function() True,
+                  Function() True))
+
+        check("Missing Undo action rejected",
+              Not history.RecordAppliedEdit(
+                  "Invalid",
+                  Nothing,
+                  Function() True))
+
+        check("Missing Redo action rejected",
+              Not history.RecordAppliedEdit(
+                  "Invalid",
+                  Function() True,
+                  Nothing))
+
+        check("Invalid records preserve Undo history",
+              history.UndoCount = undoCountBefore)
+
+        check("Invalid records preserve Redo history",
+              history.RedoCount = redoCountBefore)
+
+        '====================================================
+        ' 8. Failed Undo restoration.
+        '====================================================
+
+        history.Clear()
+
+        value = 100
+
+        Dim allowUndo As Boolean = False
+
+        check("Fallible Undo operation recorded",
+              history.RecordAppliedEdit(
+                  "Fallible Undo",
+                  Function()
+
+                      If Not allowUndo Then Return False
+
+                      value = 0
+                      Return True
+
+                  End Function,
+                  Function()
+
+                      value = 100
+                      Return True
+
+                  End Function))
+
+        check("Failed Undo rejected", Not history.Undo())
+        check("Failed Undo leaves value unchanged", value = 100)
+        check("Failed Undo preserves Undo entry", history.UndoCount = 1)
+        check("Failed Undo creates no Redo entry", history.RedoCount = 0)
+        check("History not busy after failed Undo", Not history.IsBusy)
+
+        allowUndo = True
+
+        check("Retry Undo accepted", history.Undo())
+        check("Retry Undo restores value", value = 0)
+
+        '====================================================
+        ' 9. Failed Redo restoration.
+        '====================================================
+
+        history.Clear()
+
+        value = 200
+
+        Dim allowRedo As Boolean = False
+
+        check("Fallible Redo operation recorded",
+              history.RecordAppliedEdit(
+                  "Fallible Redo",
+                  Function()
+
+                      value = 0
+                      Return True
+
+                  End Function,
+                  Function()
+
+                      If Not allowRedo Then Return False
+
+                      value = 200
+                      Return True
+
+                  End Function))
+
+        check("Undo fallible Redo operation", history.Undo())
+        check("Failed Redo rejected", Not history.Redo())
+        check("Failed Redo leaves value unchanged", value = 0)
+        check("Failed Redo preserves Redo entry", history.RedoCount = 1)
+        check("Failed Redo creates no Undo entry", history.UndoCount = 0)
+        check("History not busy after failed Redo", Not history.IsBusy)
+
+        allowRedo = True
+
+        check("Retry Redo accepted", history.Redo())
+        check("Retry Redo restores value", value = 200)
+
+        '====================================================
+        ' 10. Reentrant operation protection.
+        '====================================================
+
+        history.Clear()
+
+        value = 300
+
+        Dim busyDuringUndo As Boolean
+        Dim nestedUndoRejected As Boolean
+        Dim nestedRedoRejected As Boolean
+        Dim nestedClearRejected As Boolean
+        Dim nestedRecordRejected As Boolean
+
+        check("Reentrancy test recorded",
+              history.RecordAppliedEdit(
+                  "Reentrancy Test",
+                  Function()
+
+                      busyDuringUndo = history.IsBusy
+                      nestedUndoRejected = Not history.Undo()
+                      nestedRedoRejected = Not history.Redo()
+                      nestedClearRejected = Not history.Clear()
+
+                      nestedRecordRejected =
+                          Not history.RecordAppliedEdit(
+                              "Nested Operation",
+                              Function() True,
+                              Function() True)
+
+                      value = 0
+
+                      Return True
+
+                  End Function,
+                  Function()
+
+                      value = 300
+                      Return True
+
+                  End Function))
+
+        check("Reentrancy test Undo accepted", history.Undo())
+        check("History busy during Undo", busyDuringUndo)
+        check("Nested Undo rejected", nestedUndoRejected)
+        check("Nested Redo rejected", nestedRedoRejected)
+        check("Nested Clear rejected", nestedClearRejected)
+        check("Nested Record rejected", nestedRecordRejected)
+        check("History no longer busy", Not history.IsBusy)
+        check("Reentrancy preserves correct Undo count",
+              history.UndoCount = 0)
+        check("Reentrancy preserves correct Redo count",
+              history.RedoCount = 1)
+
+        '====================================================
+        ' 11. Exception recovery.
+        '====================================================
+
+        history.Clear()
+
+        check("Exception test recorded",
+              history.RecordAppliedEdit(
+                  "Exception Test",
+                  Function()
+
+                      Throw New InvalidOperationException(
+                          "Intentional test exception")
+
+                  End Function,
+                  Function() True))
+
+        Dim exceptionCaught As Boolean = False
+
+        Try
+
+            history.Undo()
+
+        Catch ex As InvalidOperationException
+
+            exceptionCaught = True
+
+        End Try
+
+        check("Undo exception propagated", exceptionCaught)
+        check("Undo exception preserves history",
+              history.UndoCount = 1)
+        check("Undo exception creates no Redo entry",
+              history.RedoCount = 0)
+        check("Busy state reset after Undo exception",
+              Not history.IsBusy)
+
+        history.Clear()
+
+        check("Redo exception test recorded",
+              history.RecordAppliedEdit(
+                  "Redo Exception Test",
+                  Function() True,
+                  Function()
+
+                      Throw New InvalidOperationException(
+                          "Intentional Redo exception")
+
+                  End Function))
+
+        check("Undo before Redo exception", history.Undo())
+
+        exceptionCaught = False
+
+        Try
+
+            history.Redo()
+
+        Catch ex As InvalidOperationException
+
+            exceptionCaught = True
+
+        End Try
+
+        check("Redo exception propagated", exceptionCaught)
+        check("Redo exception preserves history",
+              history.RedoCount = 1)
+        check("Redo exception creates no Undo entry",
+              history.UndoCount = 0)
+        check("Busy state reset after Redo exception",
+              Not history.IsBusy)
+
+        '====================================================
+        ' 12. Independent history instances.
+        '====================================================
+
+        Dim secondHistory As New UndoRedoHistory
+
+        check("Independent history initially empty",
+              secondHistory.UndoCount = 0 AndAlso
+              secondHistory.RedoCount = 0)
+
+        check("Independent history record accepted",
+              secondHistory.RecordAppliedEdit(
+                  "Independent",
+                  Function() True,
+                  Function() True))
+
+        check("Independent history has one entry",
+              secondHistory.UndoCount = 1)
+
+        check("Original history unaffected",
+              history.UndoCount = 0 AndAlso
+              history.RedoCount = 1)
+
+        '====================================================
+        ' 13. Clear history.
+        '====================================================
+
+        check("History clear accepted", history.Clear())
+        check("Clear removes Undo entries", history.UndoCount = 0)
+        check("Clear removes Redo entries", history.RedoCount = 0)
+        check("Undo unavailable after Clear", Not history.CanUndo)
+        check("Redo unavailable after Clear", Not history.CanRedo)
+        check("Undo description cleared",
+              history.UndoDescription = String.Empty)
+        check("Redo description cleared",
+              history.RedoDescription = String.Empty)
+        check("Other history unaffected by Clear",
+              secondHistory.UndoCount = 1)
+
+        check("Repeated Clear accepted", history.Clear())
+
+        '====================================================
+        ' Results.
+        '====================================================
+
+        Debug.WriteLine("")
+        Debug.WriteLine("==========================================")
+        Debug.WriteLine("UNDO REDO HISTORY RESULTS")
+        Debug.WriteLine("Passed: " & passed.ToString())
+        Debug.WriteLine("Failed: " & failed.ToString())
+        Debug.WriteLine("Total:  " & (passed + failed).ToString())
+        Debug.WriteLine("==========================================")
+
+    End Sub
+
+
+
+
+    #Region "Move Transaction and Undo/Redo"
+
+    ' One Move transaction for one model scope (one Part / JobSheet).
+    ' The caller owns history lifetime and invalidates history when the
+    ' model is replaced or edited by a command not yet tracking history.
+    Public Function MoveGeometryWithUndo(
+        history As UndoRedoHistory,
+        geometry As IEnumerable(Of GeoEntity),
+        profiles As IEnumerable(Of GeoProfile),
+        manufacturingGeometry As IEnumerable(Of MachiningFeature),
+        selection As IEnumerable(Of isSelectable),
+        deltaX As Double,
+        deltaY As Double,
+        connectionTolerance As Double) As Boolean
+
+        If history Is Nothing OrElse history.IsBusy OrElse
+           selection Is Nothing Then Return False
+
+        If Not IsFinite(deltaX) OrElse Not IsFinite(deltaY) OrElse
+           Not IsFinite(connectionTolerance) OrElse
+           connectionTolerance < 0.0 Then Return False
+
+        If deltaX = 0.0 AndAlso deltaY = 0.0 Then Return False
+
+        ' Materialize the scope and selection once. No live enumerators
+        ' or mutable selection objects are retained by the history.
+        Dim entities As New HashSet(Of GeoEntity)
+        Dim modelProfiles As New HashSet(Of GeoProfile)
+        Dim features As New HashSet(Of MachiningFeature)
+
+        If geometry IsNot Nothing Then
+            entities.UnionWith(geometry.Where(Function(e) e IsNot Nothing))
+        End If
+
+        If profiles IsNot Nothing Then
+            modelProfiles.UnionWith(profiles.Where(Function(p) p IsNot Nothing))
+        End If
+
+        For Each profile As GeoProfile In modelProfiles
+            If profile.Entities IsNot Nothing Then
+                entities.UnionWith(profile.Entities.Where(Function(e) e IsNot Nothing))
+            End If
+        Next
+
+        If manufacturingGeometry IsNot Nothing Then
+            features.UnionWith(manufacturingGeometry.Where(Function(f) f IsNot Nothing))
+        End If
+
+        Dim partSelection As New HashSet(Of isSelectable)
+        Dim featureSelection As New HashSet(Of MachiningFeature)
+
+        ' Do not silently skip a selected object outside this model
+        ' or an unsupported selection type.
+        For Each item As isSelectable In selection
+
+            If TypeOf item Is GeoEntity Then
+
+                If Not entities.Contains(DirectCast(item, GeoEntity)) Then
+                    Return False
+                End If
+
+                partSelection.Add(item)
+
+            ElseIf TypeOf item Is GeoProfile Then
+
+                Dim profile = DirectCast(item, GeoProfile)
+
+                If Not modelProfiles.Contains(profile) OrElse
+                   profile.Entities Is Nothing OrElse
+                   profile.Entities.Count = 0 OrElse
+                   profile.Entities.Any(Function(e) e Is Nothing) Then
+                    Return False
+                End If
+
+                partSelection.Add(item)
+
+            ElseIf TypeOf item Is MachiningFeature Then
+
+                Dim feature = DirectCast(item, MachiningFeature)
+
+                If Not features.Contains(feature) Then Return False
+
+                featureSelection.Add(feature)
+
+            Else
+
+                Return False
+
+            End If
+
+        Next
+
+        If partSelection.Count = 0 AndAlso featureSelection.Count = 0 Then
+            Return False
+        End If
+
+        ' PartGeo may change references on UNSELECTED neighbors.
+        ' Therefore capture the entire PartGeo scope when it participates.
+        ' Only selected manufacturing features can be changed by Move.
+        Dim capturedEntities As IEnumerable(Of GeoEntity) =
+            If(partSelection.Count > 0,
+               DirectCast(entities, IEnumerable(Of GeoEntity)),
+               Enumerable.Empty(Of GeoEntity)())
+
+        Dim capturedProfiles As IEnumerable(Of GeoProfile) =
+            If(partSelection.Count > 0,
+               DirectCast(modelProfiles, IEnumerable(Of GeoProfile)),
+               Enumerable.Empty(Of GeoProfile)())
+
+        Dim before As Action =
+            CaptureMoveState(capturedEntities, capturedProfiles, featureSelection)
+
+        Dim committed As Boolean = False
+
+        Try
+
+            If partSelection.Count > 0 Then
+                If Not MovePartGeometry(entities, modelProfiles, partSelection,
+                                        deltaX, deltaY, connectionTolerance) Then
+                    Return False
+                End If
+            End If
+
+            If featureSelection.Count > 0 Then
+                If Not MoveManufacturingGeometry(features, featureSelection,
+                                                 deltaX, deltaY) Then
+                    Return False
+                End If
+            End If
+
+            ' Capture the actual result, including newly disassociated points.
+            Dim after As Action =
+                CaptureMoveState(capturedEntities, capturedProfiles, featureSelection)
+
+            committed = history.RecordAppliedEdit(
+                "Move",
+                Function()
+                    before.Invoke()
+                    Return True
+                End Function,
+                Function()
+                    after.Invoke()
+                    Return True
+                End Function)
+
+            Return committed
+
+        Finally
+
+            ' Rejected or exceptional operations leave no partial Move.
+            ' The old Redo stack is retained unless recording succeeds.
+            If Not committed Then before.Invoke()
+
+        End Try
+
+    End Function
+
+
+    Private Function CaptureMoveState(
+        entities As IEnumerable(Of GeoEntity),
+        profiles As IEnumerable(Of GeoProfile),
+        features As IEnumerable(Of MachiningFeature)) As Action
+
+        Dim restores As New List(Of Action)
+        Dim points As New HashSet(Of GeoPoint)
+
+        For Each entity As GeoEntity In entities
+
+            points.UnionWith(GetGeometryPoints(entity))
+
+            Dim restore = CaptureMoveEntityReferences(entity)
+            If restore IsNot Nothing Then restores.Add(restore)
+
+        Next
+
+        For Each point As GeoPoint In points
+            restores.Add(CaptureMovePoint(point))
+        Next
+
+        For Each profile As GeoProfile In profiles
+            restores.Add(CaptureMoveProfile(profile))
+        Next
+
+        For Each feature As MachiningFeature In features
+
+            Dim restore = CaptureMoveFeature(feature)
+            If restore IsNot Nothing Then restores.Add(restore)
+
+        Next
+
+        Return Sub()
+                   For Each restore As Action In restores
+                       restore.Invoke()
+                   Next
+               End Sub
+
+    End Function
+
+
+    Private Function CaptureMovePoint(point As GeoPoint) As Action
+
+        Dim x As Double = point.X
+        Dim y As Double = point.Y
+
+        Return Sub()
+                   point.X = x
+                   point.Y = y
+               End Sub
+
+    End Function
+
+
+    Private Function CaptureMoveEntityReferences(entity As GeoEntity) As Action
+
+        If TypeOf entity Is GeoLine Then
+
+            Dim line = DirectCast(entity, GeoLine)
+            Dim startPt = line.StartPoint
+            Dim endPt = line.EndPoint
+
+            Return Sub()
+                       line.StartPoint = startPt
+                       line.EndPoint = endPt
+                   End Sub
+
+        ElseIf TypeOf entity Is GeoArc Then
+
+            Dim arc = DirectCast(entity, GeoArc)
+            Dim startPt = arc.StartPoint
+            Dim endPt = arc.EndPoint
+            Dim center = arc.Center
+
+            Return Sub()
+                       arc.StartPoint = startPt
+                       arc.EndPoint = endPt
+                       arc.Center = center
+                   End Sub
+
+        ElseIf TypeOf entity Is GeoCircle Then
+
+            Dim circle = DirectCast(entity, GeoCircle)
+            Dim center = circle.Center
+
+            Return Sub()
+                       circle.Center = center
+                   End Sub
+
+        End If
+
+        ' GeoPoint coordinates are captured separately.
+        Return Nothing
+
+    End Function
+
+
+    Private Function CaptureMoveProfile(profile As GeoProfile) As Action
+
+        Dim closed As Boolean = profile.IsClosed
+        Dim area As Double = profile.SignedArea
+
+        Return Sub()
+                   profile.IsClosed = closed
+                   profile.SignedArea = area
+               End Sub
+
+    End Function
+
+
+    Private Function CaptureMoveFeature(feature As MachiningFeature) As Action
+
+        If TypeOf feature Is HoleFeature Then
+
+            Dim hole = DirectCast(feature, HoleFeature)
+            Dim x As Double = hole.X
+            Dim y As Double = hole.Y
+
+            Return Sub()
+                       hole.X = x
+                       hole.Y = y
+                   End Sub
+
+        ElseIf TypeOf feature Is ContourFeature Then
+
+            Dim contour = DirectCast(feature, ContourFeature)
+            Dim path As IPath2D = contour.Path
+
+            ' Move replaces the path, never mutating its original segments.
+            Return Sub()
+                       contour.Path = path
+                   End Sub
+
+        ElseIf TypeOf feature Is AreaClearFeature Then
+
+            Dim area = DirectCast(feature, AreaClearFeature)
+            Dim entity As CadEntity = area.ProfileEntity
+
+            ' Move replaces the CAD geometry, never mutating the original.
+            Return Sub()
+                       area.ProfileEntity = entity
+                   End Sub
+
+        End If
+
+        ' Unsupported features are rejected by MoveManufacturingGeometry.
+        Return Nothing
+
+    End Function
+
+    #End Region
+
+
+    Public Sub TestMoveUndoRedo()
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Dim check As Action(Of String, Boolean) =
+            Sub(label As String, condition As Boolean)
+                If condition Then
+                    passed += 1
+                    Debug.WriteLine("PASS | " & label)
+                Else
+                    failed += 1
+                    Debug.WriteLine("FAIL | " & label)
+                End If
+            End Sub
+
+        Const tolerance As Double = 0.000001R
+        Dim near As Func(Of Double, Double, Boolean) =
+            Function(a, b) Math.Abs(a - b) <= tolerance
+
+        Debug.WriteLine("===== MOVE UNDO REDO TEST =====")
+
+        Dim history As New UndoRedoHistory
+
+        Dim p1 As New GeoPoint With {.X = 0, .Y = 0}
+        Dim p2 As New GeoPoint With {.X = 4, .Y = 0}
+        Dim p3 As New GeoPoint With {.X = 4, .Y = 2}
+        Dim p4 As New GeoPoint With {.X = 0, .Y = 2}
+
+        Dim bottomLine As New GeoLine With {
+            .StartPoint = p1,
+            .EndPoint = p2
+        }
+
+        Dim rightLine As New GeoLine With {
+            .StartPoint = p2,
+            .EndPoint = p3
+        }
+
+        Dim topLine As New GeoLine With {
+            .StartPoint = p4,
+            .EndPoint = p3
+        }
+
+        'Deliberately use a separate but coincident point.
+
+        Dim leftLine As New GeoLine With {
+            .StartPoint = New GeoPoint With {
+                .X = 0, .Y = 2},
+            .EndPoint = p1
+        }
+
+        Dim profile As New GeoProfile With {
+            .ID = 100,
+            .IsClosed = True,
+            .SignedArea = 8.0
+        }
+
+        profile.Entities.AddRange(
+            New GeoEntity() {
+                bottomLine,
+                rightLine,
+                topLine,
+                leftLine
+            })
+
+        profile.Segments.Add(
+            New GeoProfileSegment With {
+                .Entity = bottomLine})
+
+        profile.Segments.Add(
+            New GeoProfileSegment With {
+                .Entity = rightLine})
+
+        profile.Segments.Add(
+            New GeoProfileSegment With {
+                .Entity = topLine,
+                .Reversed = True})
+
+        profile.Segments.Add(
+            New GeoProfileSegment With {
+                .Entity = leftLine})
+
+        'An unrelated line shares one of the top endpoints.
+
+        Dim unrelatedLine As New GeoLine With {
+            .StartPoint = p3,
+            .EndPoint = New GeoPoint With {
+                .X = 8, .Y = 2}
+        }
+
+        Dim rectangleGeometry As New List(Of GeoEntity)(
+            profile.Entities)
+
+        rectangleGeometry.Add(unrelatedLine)
+
+        Dim profiles As GeoProfile() = {profile}
+        Dim originalTopEnd = topLine.EndPoint
+        Dim originalLeftStart = leftLine.StartPoint
+        Dim originalSegmentEntity = profile.Segments(2).Entity
+
+        Dim hole As New HoleFeature With {.ID = 501, .X = 10.0, .Y = 20.0,
+            .Angle = 45.0, .ToolSetupMemberID = 101}
+
+        Dim originalPath As New Path2D
+        originalPath.Add(New LineSegment2D(New PointD(0, 0), New PointD(2, 0)))
+
+        Dim contour As New ContourFeature With {.ID = 502, .Path = originalPath}
+
+        Dim originalCircle As New CadEntity.CadCircle With {
+            .Center = New PointD(5, 6), .Radius = 2}
+
+        Dim area As New AreaClearFeature With {
+            .ID = 503, .ProfileEntity = originalCircle}
+
+        Dim features As New List(Of MachiningFeature) From {hole, contour, area}
+        Dim selected As isSelectable() = {topLine, hole, contour, area, topLine}
+
+        check("Mixed Move accepted",
+              MoveGeometryWithUndo(history, rectangleGeometry, profiles,
+                                   features, selected, 0, 1, tolerance))
+
+        Dim movedUnrelatedPoint = unrelatedLine.StartPoint
+        Dim movedPath = contour.Path
+        Dim movedCircle = area.ProfileEntity
+
+        check("One history entry for mixed selection", history.UndoCount = 1)
+        check("Move description", history.UndoDescription = "Move")
+        check("Top moved once", near(p3.Y, 3))
+        check("Connected right line stretched", near(rightLine.Length, 3))
+        check("Independent connected left point stretched", near(originalLeftStart.Y, 3))
+        check("Stationary point disassociated", movedUnrelatedPoint IsNot originalTopEnd)
+        check("Stationary position preserved", near(movedUnrelatedPoint.Y, 2))
+        check("Profile closed and area updated", profile.IsClosed AndAlso near(profile.SignedArea, 12))
+        check("Hole moved", near(hole.Y, 21))
+        check("Contour path replaced", movedPath IsNot originalPath)
+        check("Area Clear geometry replaced", movedCircle IsNot originalCircle)
+
+        check("Mixed Undo accepted", history.Undo())
+        check("Both histories correct", history.UndoCount = 0 AndAlso history.RedoCount = 1)
+        check("Shared point identity restored", unrelatedLine.StartPoint Is originalTopEnd)
+        check("Top endpoint identity restored", topLine.EndPoint Is originalTopEnd)
+        check("Original coordinates restored", p3.Y = 2 AndAlso p4.Y = 2)
+        check("Independent point identity restored", leftLine.StartPoint Is originalLeftStart)
+        check("Independent coordinate restored", originalLeftStart.Y = 2)
+        check("Profile metadata exactly restored", profile.IsClosed AndAlso profile.SignedArea = 8)
+        check("Profile segment membership preserved", profile.Segments(2).Entity Is originalSegmentEntity)
+        check("Profile reversal preserved", profile.Segments(2).Reversed)
+        check("Hole restored", hole.X = 10 AndAlso hole.Y = 20)
+        check("Contour original path restored", contour.Path Is originalPath)
+        check("Area Clear original geometry restored", area.ProfileEntity Is originalCircle)
+        check("Hole attributes preserved", hole.ID = 501 AndAlso hole.Angle = 45 AndAlso hole.ToolSetupMemberID = 101)
+
+        check("Mixed Redo accepted", history.Redo())
+        check("Redo restores exact clone", unrelatedLine.StartPoint Is movedUnrelatedPoint)
+        check("Redo restores exact path", contour.Path Is movedPath)
+        check("Redo restores exact Area Clear geometry", area.ProfileEntity Is movedCircle)
+        check("Redo restores coordinates", p3.Y = 3 AndAlso originalLeftStart.Y = 3 AndAlso hole.Y = 21)
+        check("Redo restores profile area", near(profile.SignedArea, 12))
+
+        check("Second mixed Move accepted",
+              MoveGeometryWithUndo(history, rectangleGeometry, profiles,
+                                   features, selected, 0, 1, tolerance))
+        Dim secondPath = contour.Path
+        check("Second Move recorded separately", history.UndoCount = 2)
+        check("Second Move coordinates", p3.Y = 4 AndAlso hole.Y = 22)
+        check("Undo second Move", history.Undo())
+        check("First result restored", p3.Y = 3 AndAlso hole.Y = 21 AndAlso contour.Path Is movedPath)
+        check("Undo first Move", history.Undo())
+        check("Original result restored", p3.Y = 2 AndAlso hole.Y = 20 AndAlso unrelatedLine.StartPoint Is originalTopEnd)
+        check("Redo first Move", history.Redo())
+        check("Redo second Move", history.Redo())
+        check("Second result restored", p3.Y = 4 AndAlso hole.Y = 22 AndAlso contour.Path Is secondPath)
+
+        ' A mixed failure must roll back PartGeo, including metadata and
+        ' original sharing, and must not destroy existing Redo history.
+        check("Undo twice before rejection", history.Undo() AndAlso history.Undo())
+
+        Dim invalidFeature As New ContourFeature With {.Path = Nothing}
+        features.Add(invalidFeature)
+
+        check("Invalid mixed Move rejected",
+              Not MoveGeometryWithUndo(history, rectangleGeometry, profiles,
+                                       features, New isSelectable() {topLine, hole, invalidFeature},
+                                       0, 5, tolerance))
+
+        check("Rejected Move restores original coordinates", p3.Y = 2 AndAlso originalLeftStart.Y = 2)
+        check("Rejected Move restores original sharing", unrelatedLine.StartPoint Is originalTopEnd)
+        check("Rejected Move restores profile metadata", profile.IsClosed AndAlso profile.SignedArea = 8)
+        check("Rejected Move leaves hole unchanged", hole.Y = 20)
+        check("Rejected Move preserves both Redo entries", history.UndoCount = 0 AndAlso history.RedoCount = 2)
+
+        Dim outside As New HoleFeature With {.X = 100, .Y = 100}
+        check("Out-of-scope mixed selection rejected",
+              Not MoveGeometryWithUndo(history, rectangleGeometry, profiles,
+                                       features, New isSelectable() {hole, outside},
+                                       1, 1, tolerance))
+
+        check("Invalid scope preserves model and Redo", hole.X = 10 AndAlso history.RedoCount = 2)
+        check("Zero Move rejected",
+              Not MoveGeometryWithUndo(history, rectangleGeometry, profiles,
+                                       features, selected, 0, 0, tolerance))
+        check("Empty selection rejected",
+              Not MoveGeometryWithUndo(history, rectangleGeometry, profiles,
+                                       features, New isSelectable() {},
+                                       1, 1, tolerance))
+        check("Invalid tolerance rejected",
+              Not MoveGeometryWithUndo(history, rectangleGeometry, profiles,
+                                       features, selected, 1, 1, Double.NaN))
+
+        check("New feature-only Move accepted",
+              MoveGeometryWithUndo(history, rectangleGeometry, profiles,
+                                   features, New isSelectable() {hole}, 2, 3, tolerance))
+        check("New Move clears Redo", history.RedoCount = 0 AndAlso history.UndoCount = 1)
+        check("Feature-only Move leaves PartGeo unchanged", p3.Y = 2 AndAlso unrelatedLine.StartPoint Is originalTopEnd)
+        check("Feature-only Undo", history.Undo())
+        check("Feature-only original coordinates restored", hole.X = 10 AndAlso hole.Y = 20)
+
+        check("Part-only Move accepted",
+              MoveGeometryWithUndo(history, rectangleGeometry, profiles,
+                                   features, New isSelectable() {topLine}, 0, 2, tolerance))
+        check("Part-only Move leaves manufacturing unchanged", hole.Y = 20 AndAlso contour.Path Is originalPath)
+        check("Part-only Undo", history.Undo())
+        check("Part-only original topology restored", p3.Y = 2 AndAlso unrelatedLine.StartPoint Is originalTopEnd)
+
+
+        ' A line connected to a stationary arc must disassociate the
+        ' common endpoint. Undo must reconnect the very same objects.
+        Dim arcHistory As New UndoRedoHistory
+
+        Dim sharedPoint As New GeoPoint With {
+            .X = 2.0,
+            .Y = 0.0
+        }
+
+        Dim connectedLine As New GeoLine With {
+            .StartPoint = New GeoPoint With {
+                .X = 0.0, .Y = 0.0},
+            .EndPoint = sharedPoint
+        }
+
+        Dim connectedArc As New GeoArc With {
+            .StartPoint = sharedPoint,
+            .EndPoint = New GeoPoint With {
+                .X = 2.0, .Y = 2.0},
+            .Center = New GeoPoint With {
+                .X = 2.0, .Y = 1.0},
+            .Radius = 1.0,
+            .StartAngle = 270.0,
+            .EndAngle = 90.0,
+            .IsClockwise = False
+        }
+
+        Dim closingLine As New GeoLine With {
+            .StartPoint = connectedArc.EndPoint,
+            .EndPoint = connectedLine.StartPoint
+        }
+
+        Dim arcProfile As New GeoProfile With {
+            .ID = 101,
+            .IsClosed = True
+        }
+
+        arcProfile.Entities.AddRange(
+            New GeoEntity() {
+                connectedLine,
+                connectedArc,
+                closingLine
+            })
+
+        arcProfile.Segments.Add(
+            New GeoProfileSegment With {
+                .Entity = connectedLine})
+
+        arcProfile.Segments.Add(
+            New GeoProfileSegment With {
+                .Entity = connectedArc})
+
+        arcProfile.Segments.Add(
+            New GeoProfileSegment With {
+                .Entity = closingLine})
+
+        Dim arcOriginalArea As Double =
+            PartGeometryBuilder.CalculateGeoProfileSignedArea(arcProfile)
+        arcProfile.SignedArea = arcOriginalArea
+
+        Dim originalArcStart = connectedArc.StartPoint
+        Dim originalArcEnd = connectedArc.EndPoint
+        Dim originalArcCenter = connectedArc.Center
+
+        check("Line-to-arc Move accepted",
+              MoveGeometryWithUndo(arcHistory, arcProfile.Entities,
+                                   New GeoProfile() {arcProfile}, Nothing,
+                                   New isSelectable() {connectedLine}, 0, -1, tolerance))
+
+        Dim detachedArcStart = connectedArc.StartPoint
+        check("Moved profile becomes open", Not arcProfile.IsClosed)
+        check("Open profile area reset", arcProfile.SignedArea = 0.0)
+        check("Arc disassociated", detachedArcStart IsNot originalArcStart)
+        check("Unselected arc coordinates preserved", detachedArcStart.Y = 0)
+        check("Line-to-arc Undo", arcHistory.Undo())
+        check("Original arc start identity restored", connectedArc.StartPoint Is originalArcStart)
+        check("Arc and line sharing restored", connectedLine.EndPoint Is connectedArc.StartPoint)
+        check("Original arc end and center preserved", connectedArc.EndPoint Is originalArcEnd AndAlso connectedArc.Center Is originalArcCenter)
+        check("Original closed state restored", arcProfile.IsClosed)
+        check("Original signed area exactly restored", arcProfile.SignedArea = arcOriginalArea)
+        check("Line-to-arc Redo", arcHistory.Redo())
+        check("Redo restores disassociated arc point", connectedArc.StartPoint Is detachedArcStart)
+        check("Redo restores open profile", Not arcProfile.IsClosed AndAlso arcProfile.SignedArea = 0.0)
+
+        Debug.WriteLine("==========================================")
+        Debug.WriteLine("MOVE UNDO REDO RESULTS")
+        Debug.WriteLine("Passed: " & passed.ToString())
+        Debug.WriteLine("Failed: " & failed.ToString())
+        Debug.WriteLine("Total:  " & (passed + failed).ToString())
+        Debug.WriteLine("==========================================")
+
+    End Sub
+
+End Module

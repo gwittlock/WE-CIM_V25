@@ -56,50 +56,51 @@ Namespace ToolShapes
 
         End Function
         Public Overrides ReadOnly Property DisplayName As String
-            Get
-                Return "Custom"
-            End Get
-        End Property
+        Get
+            Return "Custom"
+        End Get
+    End Property
 
-        Public Overrides ReadOnly Property EffectiveDiameter As Double
-            Get
-                Return Math.Max(
-                    CuttingProfile.BoundingBoxD.Width,
-                    CuttingProfile.BoundingBoxD.Height)
-            End Get
-        End Property
+    Public Overrides ReadOnly Property EffectiveDiameter As Double
+        Get
+            Return Math.Max(
+                CuttingProfile.BoundingBoxD.Width,
+                CuttingProfile.BoundingBoxD.Height)
+        End Get
+    End Property
 
-        Public Overrides ReadOnly Property EffectiveRadius As Double
-            Get
-                Return EffectiveDiameter / 2.0
-            End Get
-        End Property
+    Public Overrides ReadOnly Property EffectiveRadius As Double
+        Get
+            Return EffectiveDiameter / 2.0
+        End Get
+    End Property
 
-        Public Overrides Function CanCutInternalCorner(
-            radius As Double) As Boolean
+    Public Overrides Function CanCutInternalCorner(
+        radius As Double) As Boolean
 
-            Return radius >= MinInternalCornerRadius
-        End Function
+        Return radius >= MinInternalCornerRadius
+    End Function
 
-        Public Overrides Function CanSlot(
-            width As Double) As Boolean
+    Public Overrides Function CanSlot(
+        width As Double) As Boolean
 
-            Return width >= 0.0
-        End Function
+        Return width >= 0.0
+    End Function
 
-        Public Overrides Function GetProfileOffset() As Double
-            Return 0.0
-        End Function
+    Public Overrides Function GetProfileOffset() As Double
+        Return 0.0
+    End Function
 
-        Public Overrides Function DecomposePath(
-            inputPath As IPath2D) As IEnumerable(Of IToolMotion)
+    Public Overrides Function DecomposePath(
+        inputPath As IPath2D) As IEnumerable(Of IToolMotion)
 
-            Throw New NotImplementedException(
-                "CustomToolShape path decomposition has not been implemented.")
-        End Function
+        Throw New NotImplementedException(
+            "CustomToolShape path decomposition has not been implemented.")
+    End Function
 
-        ' Connect original file endpoints using the existing tolerance.
-        Private Const EndpointTolerance As Double = 0.000001
+        ' Legacy CTG endpoint connectivity allowance only (not AutoTool matching).
+        ' Preserve original coordinates and reject ambiguous or disconnected contours.
+        Private Const EndpointTolerance As Double = 0.0001
 
         ' Legacy CTG coordinates can be rounded to five decimals.
         ' The difference between two radii calculated from independently
@@ -455,13 +456,13 @@ Namespace ToolShapes
         p1 As PointD,
         p2 As PointD) As Double
 
-            Dim dx As Double = p1.X - p2.X
-            Dim dy As Double = p1.Y - p2.Y
+        Dim dx As Double = p1.X - p2.X
+        Dim dy As Double = p1.Y - p2.Y
 
-            Return Math.Sqrt(
-                (dx * dx) +
-                (dy * dy))
-        End Function
+        Return Math.Sqrt(
+            (dx * dx) +
+            (dy * dy))
+    End Function
 
         Private Class CtgRecord
 
