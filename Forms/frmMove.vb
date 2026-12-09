@@ -11,6 +11,20 @@ Public Class frmMove
         e As EventArgs
     ) Handles MyBase.Load
 
+        Dim coordinateEditor As New DevExpress.XtraEditors.Repository.RepositoryItemTextEdit()
+
+        With coordinateEditor.DisplayFormat
+            .FormatType = DevExpress.Utils.FormatType.Numeric
+            .FormatString = "F4"
+        End With
+
+        VGridControl1.RepositoryItems.Add(coordinateEditor)
+
+        rowFromX.Properties.RowEdit = coordinateEditor
+        rowFromY.Properties.RowEdit = coordinateEditor
+        rowToX.Properties.RowEdit = coordinateEditor
+        rowToY.Properties.RowEdit = coordinateEditor
+
         rowFromX.Properties.Value = 0.0R
         rowFromY.Properties.Value = 0.0R
         rowToX.Properties.Value = 0.0R

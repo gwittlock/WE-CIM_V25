@@ -29,6 +29,8 @@ Public Class frmMain
 
 
     Private _moveForm As frmMove
+    Private _copyForm As frmCopy
+    Private _rotateForm As frmRotate
     Private ReadOnly _modelEditHistory As New UndoRedoHistory
     Private _refreshingModelEdit As Boolean = False
     Private _expectedEditState As List(Of Object)
@@ -2005,7 +2007,7 @@ Public Class frmMain
         ' 1) Handle panning
         ' --------------------------
         If isPanning Then
-            SaveCurrentView()
+
 
             Dim dxScreen As Integer = e.X - panStartMouse.X
             Dim dyScreen As Integer = e.Y - panStartMouse.Y
@@ -2400,53 +2402,100 @@ Public Class frmMain
 
 
     Private Sub ViewFull()
-        SaveViewIfChanged()
 
-        Dim margin As Integer = 20
-        matWidth = GetMaterialWidth(MaterialSheets, _SelectedMaterialID)
-        matLength = GetMaterialLength(MaterialSheets, _SelectedMaterialID)
+        Dim sheet As JobSheet = GetCurrentJobSheet()
 
-        Dim scaleX As Double = (panelWidth - 2 * margin) / matLength
-        Dim scaleY As Double = (panelHeight - 2 * margin) / matWidth
+        If sheet Is Nothing Then Return
+
+        Dim sheetLength As Double = CDbl(sheet.Length)
+        Dim sheetWidth As Double = CDbl(sheet.Width)
+
+        'Validate the actual sheet dimensions.
+        If Double.IsNaN(sheetLength) OrElse
+       Double.IsNaN(sheetWidth) OrElse
+       Double.IsInfinity(sheetLength) OrElse
+       Double.IsInfinity(sheetWidth) OrElse
+       sheetLength <= 0.0 OrElse
+       sheetWidth <= 0.0 Then
+
+            Debug.WriteLine("VIEW FULL: Invalid sheet dimensions.")
+            Return
+
+        End If
+
+        Const margin As Integer = 20
+
+        Dim viewWidth As Integer = pnlPicmodeler.ClientSize.Width
+        Dim viewHeight As Integer = pnlPicmodeler.ClientSize.Height
+
+        If viewWidth <= 2 * margin OrElse
+       viewHeight <= 2 * margin Then
+
+            Return
+
+        End If
+
+        Dim scaleX As Double =
+        (viewWidth - 2 * margin) / sheetLength
+
+        Dim scaleY As Double =
+        (viewHeight - 2 * margin) / sheetWidth
+
         Dim scale As Double = Math.Min(scaleX, scaleY)
 
+        'Never allow an invalid view scale.
+        If Double.IsNaN(scale) OrElse
+       Double.IsInfinity(scale) OrElse
+       scale <= 0.0 Then
 
-        Dim offsetX As Double = (panelWidth - matLength * scale) / 2
-        Dim offsetY As Double = panelHeight - (matWidth * scale) - margin
+            Debug.WriteLine("VIEW FULL: Invalid scale.")
+            Return
 
+        End If
+
+        Dim offsetX As Double =
+        (viewWidth - sheetLength * scale) / 2.0
+
+        Dim offsetY As Double =
+        viewHeight - (sheetWidth * scale) - margin
+
+        'Save the previous view only after validating
+        'the proposed transformation.
+        SaveViewIfChanged()
+
+        matLength = sheetLength
+        matWidth = sheetWidth
 
         myTransform.Scale = scale
         myTransform.OffsetX = offsetX
         myTransform.OffsetY = offsetY
 
         RedrawAll()
+
     End Sub
 
     Private Sub ViewPrevious()
+
         If _viewHistory.Count = 0 Then Return
 
-        ' Save the current view to redo stack
-        _redoHistory.Push(myTransform)
+        _redoHistory.Push(CloneViewTransform(myTransform))
 
-        ' Pop the last view from history
         myTransform = _viewHistory.Pop()
 
-        ' Redraw everything
         RedrawAll()
+
     End Sub
 
-
     Private Sub ViewNext()
+
         If _redoHistory.Count = 0 Then Return
 
-        ' Save current view to history
-        _viewHistory.Push(myTransform)
+        _viewHistory.Push(CloneViewTransform(myTransform))
 
-        ' Pop from redo stack
         myTransform = _redoHistory.Pop()
 
-        ' Redraw everything
         RedrawAll()
+
     End Sub
     Private Function IsSelectionAllowedForCurrentTool() As Boolean
 
@@ -2507,7 +2556,13 @@ Public Class frmMain
    Not _selectionEnabled AndAlso
    _currentTool = "None" Then
 
-            Debug.Print("ACTIVE CREATE OPERATION = [" & _activeCreateOperation & "]")
+            If TryReturnGraphicPointToRotateControl(e.Location) Then
+                Return
+            End If
+
+            If TryReturnGraphicPointToCopyControl(e.Location) Then
+                Return
+            End If
 
             If TryReturnGraphicPointToMoveControl(e.Location) Then
                 Return
@@ -3618,41 +3673,78 @@ Public Class frmMain
 
     End Sub
 
-
     Private Sub ApplyViewWindow(p1 As Point, p2 As Point)
 
-        ' Convert screen points → world points
-        Dim w1 = ScreenToWorld(p1, myTransform, panelHeight)
-        Dim w2 = ScreenToWorld(p2, myTransform, panelHeight)
+        Const margin As Integer = 20
 
-        ' Normalize world rectangle
-        Dim minX = Math.Min(w1.X, w2.X)
-        Dim maxX = Math.Max(w1.X, w2.X)
-        Dim minY = Math.Min(w1.Y, w2.Y)
-        Dim maxY = Math.Max(w1.Y, w2.Y)
+        Dim viewWidth As Integer = pnlPicmodeler.ClientSize.Width
+        Dim viewHeight As Integer = pnlPicmodeler.ClientSize.Height
 
-        Dim worldWidth = maxX - minX
-        Dim worldHeight = maxY - minY
+        If viewWidth <= 2 * margin OrElse
+       viewHeight <= 2 * margin Then Return
 
-        If worldWidth <= 0 OrElse worldHeight <= 0 Then Exit Sub
+        Dim oldScale As Double = myTransform.Scale
 
-        ' Compute new scale
-        Dim margin As Integer = 20
-        Dim scaleX = (panelWidth - 2 * margin) / worldWidth
-        Dim scaleY = (panelHeight - 2 * margin) / worldHeight
-        Dim newScale = Math.Min(scaleX, scaleY)
+        If Double.IsNaN(oldScale) OrElse
+       Double.IsInfinity(oldScale) OrElse
+       oldScale <= 0.0 Then Return
 
-        ' Compute new offsets
-        Dim newOffsetX = margin - minX * newScale
-        Dim newOffsetY = margin - minY * newScale
+        Dim pixelWidth As Double =
+        Math.Abs(CDbl(p2.X) - p1.X)
+
+        Dim pixelHeight As Double =
+        Math.Abs(CDbl(p2.Y) - p1.Y)
+
+        'Reject accidental clicks and degenerate windows.
+        If pixelWidth < 2.0 OrElse
+       pixelHeight < 2.0 Then Return
+
+        'Calculate world coordinates in Double precision.
+        Dim minX As Double =
+        (Math.Min(p1.X, p2.X) - myTransform.OffsetX) /
+        oldScale
+
+        Dim minY As Double =
+        (viewHeight - Math.Max(p1.Y, p2.Y) -
+         myTransform.OffsetY) / oldScale
+
+        Dim worldWidth As Double = pixelWidth / oldScale
+        Dim worldHeight As Double = pixelHeight / oldScale
+
+        Dim scaleX As Double =
+        (viewWidth - 2 * margin) / worldWidth
+
+        Dim scaleY As Double =
+        (viewHeight - 2 * margin) / worldHeight
+
+        Dim newScale As Double = Math.Min(scaleX, scaleY)
+
+        If Double.IsNaN(newScale) OrElse
+       Double.IsInfinity(newScale) OrElse
+       newScale <= 0.0 Then Return
+
+        Dim newOffsetX As Double =
+        margin - minX * newScale
+
+        Dim newOffsetY As Double =
+        margin - minY * newScale
+
+        If Double.IsNaN(newOffsetX) OrElse
+       Double.IsNaN(newOffsetY) OrElse
+       Double.IsInfinity(newOffsetX) OrElse
+       Double.IsInfinity(newOffsetY) Then Return
+
+        'Save the previous view BEFORE changing it.
+        SaveCurrentView()
 
         myTransform = New ViewTransform With {
-            .Scale = newScale,
-            .OffsetX = newOffsetX,
-            .OffsetY = newOffsetY
-        }
+        .Scale = newScale,
+        .OffsetX = newOffsetX,
+        .OffsetY = newOffsetY
+    }
 
         pnlPicmodeler.Invalidate()
+
     End Sub
 
     Private Sub bbViewWindow_ItemClick(sender As Object, e As ItemClickEventArgs) Handles bbViewWindow.ItemClick
@@ -3660,12 +3752,13 @@ Public Class frmMain
     End Sub
 
     Private Sub SaveCurrentView()
-        ' Push a copy of the current transform onto the history stack
-        _viewHistory.Push(myTransform)
 
-        ' Clear redo stack when a new view is saved
+        _viewHistory.Push(CloneViewTransform(myTransform))
+
         _redoHistory.Clear()
+
     End Sub
+
 
 
     Private Function AreTransformsEqual(a As ViewTransform, b As ViewTransform) As Boolean
@@ -6478,6 +6571,8 @@ Public Class frmMain
         modEdit.TestManufacturingGeometryMove()
         modEdit.TestUndoRedoHistory()
         modEdit.TestMoveUndoRedo()
+        modEdit.TestCopyUndoRedo()
+        modEdit.TestRotateUndoRedo()
 
     End Sub
 
@@ -12590,10 +12685,11 @@ Public Class frmMain
 
     End Sub
 
+    ' REPLACEMENT: existing RefreshAfterModelEdit.
     Private Sub RefreshAfterModelEdit()
 
-        ' Move and Undo/Redo preserve the selected model objects.
-        ' Only transient hit testing / hover and spatial caches are rebuilt.
+        ' Keep valid selected model objects. Clear only transient
+        ' hover/snap state and any objects removed by Undo Copy.
         _activeSnap = Nothing
         _snapScreenPoint = Nothing
         _currentHotDot = Nothing
@@ -12604,6 +12700,8 @@ Public Class frmMain
         Try
 
             BuildDrawables()
+
+            PruneRemovedModelSelection()
 
             Dim previousUpdating As Boolean = _updatingEntityListSelection
             _updatingEntityListSelection = True
@@ -13015,24 +13113,6 @@ Public Class frmMain
 
     End Sub
 
-    Private Sub bbTransformMove_ItemClick(
-    sender As Object,
-    e As ItemClickEventArgs
-) Handles bbTransformMove.ItemClick
-
-        InitializeMovePanel()
-
-        tbSelect_Enable.Checked = False
-        _selectionEnabled = False
-        _selectionMode = Nothing
-
-        UpdateSelectionIcons()
-
-        dpModify.Show()
-
-        pnlPicmodeler.Invalidate()
-
-    End Sub
 
     Private Function TryReturnGraphicPointToMoveControl(
         mouseScreen As Point
@@ -13061,6 +13141,618 @@ Public Class frmMain
                    pnlPicmodeler.ClientSize.Height))
 
         If Not _moveForm.ReceiveGraphicPoint(
+            CDbl(worldPoint.X),
+            CDbl(worldPoint.Y)) Then
+
+            Return False
+
+        End If
+
+        pnlPicmodeler.Invalidate()
+
+        Return True
+
+    End Function
+
+    Public Sub InitializeCopyPanel()
+
+        If _copyForm IsNot Nothing AndAlso
+       Not _copyForm.IsDisposed Then Return
+
+        _copyForm = New frmCopy()
+
+        AddHandler _copyForm.CopyRequested,
+        AddressOf HandleCopyRequested
+
+        With _copyForm
+            .TopLevel = False
+            .FormBorderStyle = FormBorderStyle.None
+            .Dock = DockStyle.Fill
+            .Parent = ControlContainer3
+        End With
+
+    End Sub
+
+
+    ' REPLACEMENT: existing Move ribbon handler.
+    ' Show Move again even when it was previously hidden by Copy.
+    Private Sub bbTransformMove_ItemClick(
+        sender As Object,
+        e As ItemClickEventArgs
+    ) Handles bbTransformMove.ItemClick
+
+        If _copyForm IsNot Nothing AndAlso
+           Not _copyForm.IsDisposed Then
+
+            _copyForm.Hide()
+
+        End If
+
+        InitializeMovePanel()
+
+        tbSelect_Enable.Checked = False
+        _selectionEnabled = False
+        _selectionMode = Nothing
+
+        _currentTool = "None"
+        _windowSelecting = False
+        _selectWindowActive = False
+        _activeCreateOperation = ""
+
+        UpdateSelectionIcons()
+
+        dpModify.Text = "Move Selected Entities"
+        dpModify.Show()
+
+        _moveForm.Show()
+        _moveForm.BringToFront()
+
+        pnlPicmodeler.Invalidate()
+
+    End Sub
+
+
+    Private Function TryReturnGraphicPointToCopyControl(
+    mouseScreen As Point
+) As Boolean
+
+        If _copyForm Is Nothing OrElse
+           _copyForm.IsDisposed Then Return False
+
+        If Not dpModify.Visible OrElse
+           Not _copyForm.Visible Then Return False
+
+        Dim worldPoint As PointF =
+            If(_activeSnap.HasValue,
+               _activeSnap.Value.WorldPoint,
+               ScreenToWorld(
+                   mouseScreen,
+                   myTransform,
+                   pnlPicmodeler.ClientSize.Height))
+
+        If Not _copyForm.ReceiveGraphicPoint(
+            CDbl(worldPoint.X),
+            CDbl(worldPoint.Y)) Then Return False
+
+        pnlPicmodeler.Invalidate()
+
+        Return True
+
+    End Function
+
+
+
+    Private Sub HandleCopyRequested(
+        deltaX As Double,
+        deltaY As Double,
+        copyCount As Integer)
+
+        If _modelEditHistory.IsBusy Then Return
+
+        Dim copyRecorded As Boolean = False
+
+        Try
+
+            Dim sheet As JobSheet = GetCurrentJobSheet()
+
+            If sheet Is Nothing OrElse sheet.Parts Is Nothing OrElse
+               sheet.Parts.Count <> 1 OrElse sheet.Parts(0) Is Nothing OrElse
+               sheet.ManufacturingModel Is Nothing Then
+
+                MessageBox.Show(Me,
+                    "Copy requires a production job with one sheet and one Part.",
+                    "Copy", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+
+                Return
+
+            End If
+
+            Dim part As Part = sheet.Parts(0)
+            Dim mm As MM3 = sheet.ManufacturingModel
+
+            If part.Geometry Is Nothing OrElse part.GeoProfiles Is Nothing OrElse
+               part.Features Is Nothing OrElse mm.ManufacturingGeometry Is Nothing OrElse
+               mm.WorkZoneAssignments Is Nothing Then
+
+                MessageBox.Show(Me,
+                    "The production geometry collections are not available.",
+                    "Copy", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+
+                Return
+
+            End If
+
+            Dim selected As List(Of isSelectable) =
+                _selectionManager.Selected.ToList()
+
+            If selected.Count = 0 Then
+
+                MessageBox.Show(Me, "Select geometry before applying Copy.",
+                    "Copy", MessageBoxButtons.OK, MessageBoxIcon.Information)
+
+                Return
+
+            End If
+
+            ' Do not perform a partial Copy of mixed supported and
+            ' unsupported selections. Match the current Move scope.
+            For Each item As isSelectable In selected
+
+                If TypeOf item Is GeoEntity OrElse
+                   TypeOf item Is GeoProfile Then Continue For
+
+                Dim feature As MachiningFeature = TryCast(item, MachiningFeature)
+
+                If feature IsNot Nothing AndAlso
+                   (feature.GetType() Is GetType(HoleFeature) OrElse
+                    feature.GetType() Is GetType(ContourFeature) OrElse
+                    feature.GetType() Is GetType(AreaClearFeature)) Then
+
+                    Continue For
+
+                End If
+
+                MessageBox.Show(Me,
+                    "The selection contains a geometry type not yet supported by Copy. No entities were copied.",
+                    "Copy", MessageBoxButtons.OK, MessageBoxIcon.Information)
+
+                Return
+
+            Next
+
+            ' Keep Copy and Move in the same model history.
+            CheckModelHistoryState()
+
+            If Not modEdit.CopyGeometryWithUndo(
+                _modelEditHistory,
+                part.Geometry,
+                part.GeoProfiles,
+                mm.ManufacturingGeometry,
+                part.Features,
+                mm.WorkZoneAssignments,
+                Function() mm.GetNextFeatureID(),
+                selected,
+                deltaX,
+                deltaY,
+                copyCount) Then
+
+                MessageBox.Show(Me,
+                    "Copy could not be completed. No geometry was changed.",
+                    "Copy", MessageBoxButtons.OK, MessageBoxIcon.Information)
+
+                Return
+
+            End If
+
+            RememberModelHistoryState()
+            copyRecorded = _expectedEditState IsNot Nothing
+
+            RefreshAfterModelEdit()
+
+        Catch ex As Exception
+
+            If Not copyRecorded Then InvalidateModelEditHistory()
+
+            MessageBox.Show(Me, ex.Message, "Copy",
+                            MessageBoxButtons.OK, MessageBoxIcon.Error)
+
+        Finally
+
+            UpdateModelHistoryButtons()
+
+        End Try
+
+    End Sub
+
+
+    ' After undoing a Copy, a user may have selected one or more of the
+    ' objects just removed. Drop those stale references, without clearing
+    ' any selection that is still part of the current model.
+    Private Sub PruneRemovedModelSelection()
+
+        Dim sheet As JobSheet = GetCurrentJobSheet()
+
+        If sheet Is Nothing OrElse sheet.Parts Is Nothing OrElse
+           sheet.Parts.Count <> 1 OrElse sheet.Parts(0) Is Nothing OrElse
+           sheet.ManufacturingModel Is Nothing Then Return
+
+        Dim part As Part = sheet.Parts(0)
+        Dim mm As MM3 = sheet.ManufacturingModel
+
+        If part.Geometry Is Nothing OrElse part.GeoProfiles Is Nothing OrElse
+           mm.ManufacturingGeometry Is Nothing Then Return
+
+        Dim available As New HashSet(Of isSelectable)
+
+        For Each entity As GeoEntity In part.Geometry
+            If entity IsNot Nothing Then available.Add(entity)
+        Next
+
+        For Each profile As GeoProfile In part.GeoProfiles
+            If profile Is Nothing Then Continue For
+            available.Add(profile)
+            If profile.Entities IsNot Nothing Then
+                For Each entity As GeoEntity In profile.Entities
+                    If entity IsNot Nothing Then available.Add(entity)
+                Next
+            End If
+        Next
+
+        For Each feature As MachiningFeature In mm.ManufacturingGeometry
+            If feature IsNot Nothing Then available.Add(feature)
+        Next
+
+        For Each item As isSelectable In _selectionManager.Selected.ToList()
+
+            If TypeOf item Is GeoEntity OrElse
+               TypeOf item Is GeoProfile OrElse
+               TypeOf item Is MachiningFeature Then
+
+                If Not available.Contains(item) Then
+                    _selectionManager.SetObjectSelected(item, False)
+                End If
+
+            End If
+
+        Next
+
+    End Sub
+
+
+    Private Sub bbTransFormCopy_ItemClick(
+        sender As Object,
+        e As ItemClickEventArgs
+    ) Handles bbTransFormCopy.ItemClick
+
+        ' The user supplies a selection before invoking Copy.
+        If _selectionManager.Selected.Count() = 0 Then
+            MessageBox.Show(Me, "Select geometry before applying Copy.",
+                            "Copy", MessageBoxButtons.OK,
+                            MessageBoxIcon.Information)
+            Return
+        End If
+
+        If _moveForm IsNot Nothing AndAlso
+           Not _moveForm.IsDisposed Then
+
+            _moveForm.Hide()
+
+        End If
+
+        InitializeCopyPanel()
+
+        ' Coordinate picks must not modify the selection.
+        tbSelect_Enable.Checked = False
+        _selectionEnabled = False
+        _selectionMode = Nothing
+
+        _currentTool = "None"
+        _windowSelecting = False
+        _selectWindowActive = False
+        _activeCreateOperation = ""
+
+        UpdateSelectionIcons()
+
+        dpModify.Text = "Copy Selected Entities"
+        dpModify.Show()
+
+        _copyForm.Show()
+        _copyForm.BringToFront()
+
+        pnlPicmodeler.Invalidate()
+
+    End Sub
+
+    Private Sub bbTransformRotate_ItemClick(
+    sender As Object,
+    e As ItemClickEventArgs
+) Handles bbTransformRotate.ItemClick
+
+        If _selectionManager.Selected.Count() = 0 Then
+
+            MessageBox.Show(Me,
+            "Select geometry before applying Rotate.",
+            "Rotate", MessageBoxButtons.OK,
+            MessageBoxIcon.Information)
+
+            Return
+
+        End If
+
+        If _moveForm IsNot Nothing AndAlso
+       Not _moveForm.IsDisposed Then
+            _moveForm.Hide()
+        End If
+
+        If _copyForm IsNot Nothing AndAlso
+       Not _copyForm.IsDisposed Then
+            _copyForm.Hide()
+        End If
+
+        InitializeRotatePanel()
+
+        ' Preserve the existing selection while picking the pivot.
+        tbSelect_Enable.Checked = False
+        _selectionEnabled = False
+        _selectionMode = Nothing
+        _currentTool = "None"
+        _windowSelecting = False
+        _selectWindowActive = False
+        _activeCreateOperation = ""
+
+        UpdateSelectionIcons()
+
+        dpModify.Text = "Rotate Selected Entities"
+        dpModify.Show()
+        _rotateForm.Show()
+        _rotateForm.BringToFront()
+
+        pnlPicmodeler.Invalidate()
+
+    End Sub
+
+
+
+    Public Sub InitializeRotatePanel()
+
+        If _rotateForm IsNot Nothing AndAlso
+           Not _rotateForm.IsDisposed Then Return
+
+        _rotateForm = New frmRotate()
+
+        AddHandler _rotateForm.RotateRequested,
+            AddressOf HandleRotateRequested
+
+        With _rotateForm
+            .TopLevel = False
+            .FormBorderStyle = FormBorderStyle.None
+            .Dock = DockStyle.Fill
+            .Parent = ControlContainer3
+        End With
+
+    End Sub
+
+    Private Sub HideRotatePanel()
+
+        If _rotateForm IsNot Nothing AndAlso
+           Not _rotateForm.IsDisposed Then
+            _rotateForm.Hide()
+        End If
+
+    End Sub
+
+
+    ' Nothing = no valid installed tool or station. A valid station
+    ' without AutoIndex is fixed, following the existing hole-creation rule.
+    Private Function ResolveRotateAutoIndex(
+        toolSetupMemberID As Integer
+    ) As Boolean?
+
+        If CurrentJob Is Nothing OrElse
+           AppData.ToolSetupMembers Is Nothing OrElse
+           AppData.StationList Is Nothing Then Return Nothing
+
+        Dim member As ToolSetupMember =
+            AppData.ToolSetupMembers.FirstOrDefault(
+                Function(m) m IsNot Nothing AndAlso
+                            m.ID = toolSetupMemberID AndAlso
+                            m.ToolSetupID = CurrentJob.ToolSetupID)
+
+        If member Is Nothing Then Return Nothing
+
+        If GetInstalledToolForHole(toolSetupMemberID) Is Nothing Then Return Nothing
+
+        Dim station As Station =
+            AppData.StationList.FirstOrDefault(
+                Function(s) s IsNot Nothing AndAlso
+                            s.ID = member.StationID)
+
+        If station Is Nothing Then Return Nothing
+
+        Return station.AutoIndex.GetValueOrDefault(False)
+
+    End Function
+
+    Private Sub HandleRotateRequested(
+    referenceX As Double,
+    referenceY As Double,
+    angle As Double,
+    copyCount As Integer)
+
+        If _modelEditHistory.IsBusy Then Return
+
+        Dim rotationRecorded As Boolean = False
+
+        Try
+
+            Dim sheet As JobSheet = GetCurrentJobSheet()
+
+            If sheet Is Nothing OrElse sheet.Parts Is Nothing OrElse
+           sheet.Parts.Count <> 1 OrElse sheet.Parts(0) Is Nothing OrElse
+           sheet.ManufacturingModel Is Nothing Then
+
+                MessageBox.Show(Me,
+                "Rotate requires a production job with one sheet and one Part.",
+                "Rotate", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                Return
+
+            End If
+
+            Dim part As Part = sheet.Parts(0)
+            Dim mm As MM3 = sheet.ManufacturingModel
+
+            If part.Geometry Is Nothing OrElse part.GeoProfiles Is Nothing OrElse
+           part.Features Is Nothing OrElse mm.ManufacturingGeometry Is Nothing OrElse
+           mm.WorkZoneAssignments Is Nothing Then
+
+                MessageBox.Show(Me,
+                "The production geometry collections are not available.",
+                "Rotate", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                Return
+
+            End If
+
+            Dim selected As List(Of isSelectable) =
+            _selectionManager.Selected.ToList()
+
+            If selected.Count = 0 Then
+
+                MessageBox.Show(Me,
+                "Select geometry before applying Rotate.",
+                "Rotate", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                Return
+
+            End If
+
+            For Each item As isSelectable In selected
+
+                If TypeOf item Is GeoEntity OrElse
+               TypeOf item Is GeoProfile Then Continue For
+
+                Dim hole As HoleFeature = TryCast(item, HoleFeature)
+
+                If hole Is Nothing OrElse
+               hole.GetType() IsNot GetType(HoleFeature) Then
+
+                    MessageBox.Show(Me,
+                    "Rotate currently supports PartGeo and Single Hole. The selection contains an unsupported object. No entities were rotated.",
+                    "Rotate", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                    Return
+
+                End If
+
+                If Not ResolveRotateAutoIndex(hole.ToolSetupMemberID).HasValue Then
+
+                    MessageBox.Show(Me,
+                    "A selected hole does not have a valid tool and station in the current tool setup. No entities were rotated.",
+                    "Rotate", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                    Return
+
+                End If
+
+            Next
+
+            ' In-place rotations use the same connected-line tolerance as Move.
+            ' Rotational copies simply preserve the selected geometry topology.
+            Dim connectionTolerance As Double = 0.0R
+
+            If copyCount = 0 AndAlso
+           selected.Any(Function(item) TypeOf item Is GeoEntity OrElse
+                                        TypeOf item Is GeoProfile) Then
+
+                Dim layerSetup As AppData.layersetup = Nothing
+
+                If AppData.LayerSetups IsNot Nothing Then
+                    layerSetup = AppData.LayerSetups.FirstOrDefault(
+                    Function(ls) ls IsNot Nothing AndAlso
+                                 ls.ID = CurrentProductionJob.LayerSetupID)
+                End If
+
+                If layerSetup Is Nothing Then
+
+                    MessageBox.Show(Me,
+                    "The current layer setup is not available. No geometry was rotated.",
+                    "Rotate", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                    Return
+
+                End If
+
+                connectionTolerance = layerSetup.GapTolerance
+
+            End If
+
+            CheckModelHistoryState()
+
+            If Not modEdit.RotateGeometryWithUndo(
+            _modelEditHistory,
+            part.Geometry,
+            part.GeoProfiles,
+            mm.ManufacturingGeometry,
+            part.Features,
+            mm.WorkZoneAssignments,
+            Function() mm.GetNextFeatureID(),
+            selected,
+            referenceX,
+            referenceY,
+            angle,
+            copyCount,
+            connectionTolerance,
+            AddressOf ResolveRotateAutoIndex) Then
+
+                MessageBox.Show(Me,
+                "Rotate could not be completed. No geometry was changed.",
+                "Rotate", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                Return
+
+            End If
+
+            RememberModelHistoryState()
+            rotationRecorded = _expectedEditState IsNot Nothing
+
+            RefreshAfterModelEdit()
+
+        Catch ex As Exception
+
+            If Not rotationRecorded Then InvalidateModelEditHistory()
+
+            MessageBox.Show(Me, ex.Message, "Rotate",
+                        MessageBoxButtons.OK, MessageBoxIcon.Error)
+
+        Finally
+
+            UpdateModelHistoryButtons()
+
+        End Try
+
+    End Sub
+
+    Private Function TryReturnGraphicPointToRotateControl(
+        mouseScreen As Point
+    ) As Boolean
+
+        If _rotateForm Is Nothing OrElse
+           _rotateForm.IsDisposed Then
+
+            Return False
+
+        End If
+
+        If Not dpModify.Visible OrElse
+           Not _rotateForm.Visible Then
+
+            Return False
+
+        End If
+
+        Dim worldPoint As PointF =
+            If(_activeSnap.HasValue,
+               _activeSnap.Value.WorldPoint,
+               ScreenToWorld(
+                   mouseScreen,
+                   myTransform,
+                   pnlPicmodeler.ClientSize.Height))
+
+        If Not _rotateForm.ReceiveGraphicPoint(
             CDbl(worldPoint.X),
             CDbl(worldPoint.Y)) Then
 

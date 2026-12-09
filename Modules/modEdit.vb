@@ -3203,7 +3203,7 @@ Public Module modEdit
 
 
 
-    #Region "Move Transaction and Undo/Redo"
+#Region "Move Transaction and Undo/Redo"
 
     ' One Move transaction for one model scope (one Part / JobSheet).
     ' The caller owns history lifetime and invalidates history when the
@@ -3511,7 +3511,7 @@ Public Module modEdit
 
     End Function
 
-    #End Region
+#End Region
 
 
     Public Sub TestMoveUndoRedo()
@@ -3832,5 +3832,1192 @@ Public Module modEdit
         Debug.WriteLine("==========================================")
 
     End Sub
+
+
+#Region "Copy Transaction and Undo/Redo"
+
+    ' Copy is an insertion-only edit. Prepare every new object before
+    ' modifying any model collection. The original selection is untouched.
+    Public Function CopyGeometryWithUndo(
+        history As UndoRedoHistory,
+        geometry As List(Of GeoEntity),
+        profiles As List(Of GeoProfile),
+        manufacturingGeometry As List(Of MachiningFeature),
+        partFeatures As List(Of MachiningFeature),
+        assignments As List(Of MM3WorkZoneAssignment),
+        nextFeatureID As Func(Of Integer),
+        selection As IEnumerable(Of isSelectable),
+        deltaX As Double,
+        deltaY As Double,
+        copyCount As Integer) As Boolean
+
+        If Not IsFinite(deltaX) OrElse Not IsFinite(deltaY) OrElse
+           (deltaX = 0.0 AndAlso deltaY = 0.0) Then Return False
+
+        Return CopyTransformedGeometryWithUndo(history, geometry, profiles,
+            manufacturingGeometry, partFeatures, assignments, nextFeatureID,
+            selection, deltaX, deltaY, copyCount, Nothing, Nothing)
+
+    End Function
+
+    ' The original Copy transaction also supports rigid rotational copies.
+    ' A rotation never changes the source geometry or its assignments.
+    Private Function CopyTransformedGeometryWithUndo(
+        history As UndoRedoHistory,
+        geometry As List(Of GeoEntity),
+        profiles As List(Of GeoProfile),
+        manufacturingGeometry As List(Of MachiningFeature),
+        partFeatures As List(Of MachiningFeature),
+        assignments As List(Of MM3WorkZoneAssignment),
+        nextFeatureID As Func(Of Integer),
+        selection As IEnumerable(Of isSelectable),
+        deltaX As Double,
+        deltaY As Double,
+        copyCount As Integer,
+        rotationForCopy As Func(Of Long, RotationTransform),
+        autoIndexResolver As Func(Of Integer, Boolean?)) As Boolean
+
+        If history Is Nothing OrElse history.IsBusy OrElse
+           geometry Is Nothing OrElse profiles Is Nothing OrElse
+           manufacturingGeometry Is Nothing OrElse partFeatures Is Nothing OrElse
+           assignments Is Nothing OrElse nextFeatureID Is Nothing OrElse
+           selection Is Nothing OrElse copyCount < 1 Then Return False
+
+        Dim selectedEntities As New HashSet(Of GeoEntity)
+        Dim selectedProfiles As New HashSet(Of GeoProfile)
+        Dim selectedFeatures As New HashSet(Of MachiningFeature)
+        Dim availableEntities As New HashSet(Of GeoEntity)(geometry)
+        Dim availableProfiles As New HashSet(Of GeoProfile)(profiles)
+        Dim availableFeatures As New HashSet(Of MachiningFeature)(manufacturingGeometry)
+
+        ' Reject any unsupported item rather than partially copying a selection.
+        For Each item As isSelectable In selection
+            If TypeOf item Is GeoEntity Then
+                Dim entity = DirectCast(item, GeoEntity)
+                If Not availableEntities.Contains(entity) Then Return False
+                selectedEntities.Add(entity)
+            ElseIf TypeOf item Is GeoProfile Then
+                Dim profile = DirectCast(item, GeoProfile)
+                If Not availableProfiles.Contains(profile) OrElse
+                   profile.Entities Is Nothing OrElse
+                   profile.Entities.Count = 0 Then Return False
+                For Each entity In profile.Entities
+                    If entity Is Nothing OrElse Not availableEntities.Contains(entity) Then Return False
+                    selectedEntities.Add(entity)
+                Next
+                selectedProfiles.Add(profile)
+            ElseIf TypeOf item Is MachiningFeature Then
+                Dim feature = DirectCast(item, MachiningFeature)
+                If Not availableFeatures.Contains(feature) Then Return False
+                If feature.GetType() IsNot GetType(HoleFeature) AndAlso
+                   feature.GetType() IsNot GetType(ContourFeature) AndAlso
+                   feature.GetType() IsNot GetType(AreaClearFeature) Then Return False
+                If rotationForCopy IsNot Nothing AndAlso
+                   feature.GetType() IsNot GetType(HoleFeature) Then Return False
+                selectedFeatures.Add(feature)
+            Else
+                Return False
+            End If
+        Next
+
+        If selectedEntities.Count = 0 AndAlso selectedFeatures.Count = 0 Then Return False
+
+        ' When every member of an existing profile is selected, retain the
+        ' existing profile structure, even if selected through its members.
+        ' Never manufacture a new partial profile.
+        For Each profile In profiles
+            If profile Is Nothing OrElse profile.Entities Is Nothing OrElse
+               profile.Entities.Count = 0 Then Continue For
+            If profile.Entities.All(Function(e) e IsNot Nothing AndAlso selectedEntities.Contains(e)) Then
+                selectedProfiles.Add(profile)
+            End If
+        Next
+
+        For Each profile In selectedProfiles
+            If profile.Segments Is Nothing OrElse
+               profile.Entities.Count <> profile.Segments.Count OrElse
+               Not IsFinite(profile.SignedArea) Then Return False
+            Dim remaining As New HashSet(Of GeoEntity)(profile.Entities)
+            If remaining.Count <> profile.Entities.Count Then Return False
+            For Each segment In profile.Segments
+                If segment Is Nothing OrElse segment.Entity Is Nothing OrElse
+                   Not remaining.Remove(segment.Entity) Then Return False
+            Next
+            If remaining.Count <> 0 Then Return False
+        Next
+
+        ' Validate all direct or inherited assignments before creating objects.
+        ' In V25 a member of a profile normally inherits the profile's zone.
+        Dim directAssignments As New Dictionary(Of isSelectable, Integer?)
+        For Each entry In assignments
+            If entry Is Nothing OrElse entry.Entity Is Nothing Then Continue For
+            Dim assignedObject As isSelectable = TryCast(entry.Entity, isSelectable)
+            If assignedObject Is Nothing Then Continue For
+            Dim previous As Integer? = Nothing
+            If directAssignments.TryGetValue(assignedObject, previous) Then
+                If Not Object.Equals(previous, entry.WorkZoneIndex) Then Return False
+            Else
+                directAssignments.Add(assignedObject, entry.WorkZoneIndex)
+            End If
+        Next
+
+        Dim inheritedAssignments As New Dictionary(Of GeoEntity, Integer?)
+        For Each source In selectedEntities
+            If directAssignments.ContainsKey(source) Then Continue For
+            For Each owner In profiles
+                If owner Is Nothing OrElse owner.Entities Is Nothing OrElse
+                   selectedProfiles.Contains(owner) OrElse
+                   Not owner.Entities.Contains(source) Then Continue For
+                Dim zone As Integer? = Nothing
+                If Not directAssignments.TryGetValue(owner, zone) Then Continue For
+                Dim prior As Integer? = Nothing
+                If inheritedAssignments.TryGetValue(source, prior) Then
+                    If Not Object.Equals(prior, zone) Then Return False
+                Else
+                    inheritedAssignments.Add(source, zone)
+                End If
+            Next
+        Next
+
+        Dim originalGeometry = geometry.ToList()
+        Dim originalProfiles = profiles.ToList()
+        Dim originalManufacturing = manufacturingGeometry.ToList()
+        Dim originalPartFeatures = partFeatures.ToList()
+        Dim originalAssignments = assignments.ToList()
+
+        Dim addedGeometry As New List(Of GeoEntity)
+        Dim addedProfiles As New List(Of GeoProfile)
+        Dim addedFeatures As New List(Of MachiningFeature)
+        Dim addedPartFeatures As New List(Of MachiningFeature)
+        Dim addedAssignments As New List(Of MM3WorkZoneAssignment)
+
+        Dim profileID As Long = profiles.Where(Function(p) p IsNot Nothing).
+            Select(Function(p) CLng(p.ID)).DefaultIfEmpty(0L).Max()
+
+        If profileID + CLng(copyCount) * selectedProfiles.Count > Integer.MaxValue Then Return False
+
+        ' Use the existing GeoEntity allocator. Observe all existing point IDs
+        ' as well as entity IDs before creating new geometry.
+        Dim largestGeoID As Integer = 0
+        For Each entity In geometry
+            If entity Is Nothing Then Continue For
+            largestGeoID = Math.Max(largestGeoID, entity.ID)
+            For Each point In GetGeometryPoints(entity)
+                largestGeoID = Math.Max(largestGeoID, point.ID)
+            Next
+        Next
+        Dim pointIDsPerCopy As New HashSet(Of GeoPoint)
+        For Each entity In selectedEntities
+            If Not HasValidGeometryPoints(entity) Then Return False
+            pointIDsPerCopy.UnionWith(GetGeometryPoints(entity))
+        Next
+        Dim idsPerCopy As Long = CLng(pointIDsPerCopy.Count) +
+            selectedEntities.Where(Function(e) Not TypeOf e Is GeoPoint).Count()
+        If Math.Max(CLng(largestGeoID), CLng(GeoEntity.CurrentIDCounter)) +
+            idsPerCopy * CLng(copyCount) > Integer.MaxValue Then Return False
+        GeoEntity.EnsureNextIDAbove(largestGeoID)
+
+        ' A copy of a complete profile uses the same translated entity
+        ' instances as its new Part.Geometry entries, never duplicates.
+        For copyIndex As Long = 1 To CLng(copyCount)
+            Dim dx As Double = deltaX * CDbl(copyIndex)
+            Dim dy As Double = deltaY * CDbl(copyIndex)
+            If Not IsFinite(dx) OrElse Not IsFinite(dy) Then Return False
+            Dim rotation As RotationTransform = Nothing
+            If rotationForCopy IsNot Nothing Then
+                rotation = rotationForCopy(copyIndex)
+                If rotation Is Nothing Then Return False
+            End If
+            Dim pointMap As New Dictionary(Of GeoPoint, GeoPoint)
+            Dim entityMap As New Dictionary(Of GeoEntity, GeoEntity)
+            Dim idMap As New Dictionary(Of Integer, Integer)
+
+            For Each source In originalGeometry
+                If source Is Nothing OrElse Not selectedEntities.Contains(source) OrElse
+                   entityMap.ContainsKey(source) Then Continue For
+                Dim copied As GeoEntity = CloneTranslatedCopyEntity(source, dx, dy, pointMap)
+                If copied Is Nothing OrElse idMap.ContainsKey(source.ID) Then Return False
+                entityMap.Add(source, copied)
+                idMap.Add(source.ID, copied.ID)
+                addedGeometry.Add(copied)
+
+                Dim zone As Integer? = Nothing
+                If directAssignments.TryGetValue(source, zone) OrElse
+                   inheritedAssignments.TryGetValue(source, zone) Then
+                    addedAssignments.Add(New MM3WorkZoneAssignment With {
+                        .Entity = copied, .WorkZoneIndex = zone})
+                End If
+            Next
+
+            If rotation IsNot Nothing Then
+                ' Every copied point is transformed once, including points
+                ' shared by lines, arcs and independently selected points.
+                For Each point As GeoPoint In pointMap.Values
+                    Dim destination As PointD = rotation.Apply(point.X, point.Y)
+                    If Not IsValidMovePoint(destination) Then Return False
+                    point.X = destination.X
+                    point.Y = destination.Y
+                Next
+                For Each entity In entityMap.Values
+                    Dim arc = TryCast(entity, GeoArc)
+                    If arc IsNot Nothing Then
+                        Dim startAngle As Double
+                        Dim endAngle As Double
+                        If Not TryGetRotatedArcAngles(arc, rotation, startAngle, endAngle) Then Return False
+                        arc.StartAngle = startAngle
+                        arc.EndAngle = endAngle
+                    End If
+                Next
+            End If
+
+            Dim copiedProfileSources As New HashSet(Of GeoProfile)
+            For Each source In originalProfiles
+                If source Is Nothing OrElse Not selectedProfiles.Contains(source) OrElse
+                   Not copiedProfileSources.Add(source) Then Continue For
+                profileID += 1
+                Dim copied As New GeoProfile With {
+                    .ID = CInt(profileID),
+                    .IsClosed = source.IsClosed,
+                    .SignedArea = source.SignedArea}
+                For Each entity In source.Entities
+                    copied.Entities.Add(entityMap(entity))
+                Next
+                For Each segment In source.Segments
+                    copied.Segments.Add(New GeoProfileSegment With {
+                        .Entity = entityMap(segment.Entity),
+                        .Reversed = segment.Reversed})
+                Next
+                addedProfiles.Add(copied)
+
+                Dim zone As Integer? = Nothing
+                If directAssignments.TryGetValue(source, zone) Then
+                    addedAssignments.Add(New MM3WorkZoneAssignment With {
+                        .Entity = copied, .WorkZoneIndex = zone})
+                End If
+            Next
+
+            Dim copiedFeatureSources As New HashSet(Of MachiningFeature)
+            For Each source In originalManufacturing
+                If source Is Nothing OrElse Not selectedFeatures.Contains(source) OrElse
+                   Not copiedFeatureSources.Add(source) Then Continue For
+                Dim copied As MachiningFeature = CloneTranslatedCopyFeature(source, dx, dy, idMap)
+                If copied Is Nothing Then Return False
+                If rotation IsNot Nothing Then
+                    Dim operation = PrepareHoleRotation(DirectCast(copied, HoleFeature), rotation, autoIndexResolver)
+                    If operation Is Nothing Then Return False
+                    operation.Invoke()
+                End If
+                addedFeatures.Add(copied)
+                If originalPartFeatures.Contains(source) Then addedPartFeatures.Add(copied)
+
+                Dim zone As Integer? = Nothing
+                If directAssignments.TryGetValue(source, zone) Then
+                    addedAssignments.Add(New MM3WorkZoneAssignment With {
+                        .Entity = copied, .WorkZoneIndex = zone})
+                End If
+            Next
+        Next
+
+        ' Prepare before/after list snapshots. No original object is edited.
+        Dim before As Action =
+            Sub()
+                RestoreCopyList(geometry, originalGeometry)
+                RestoreCopyList(profiles, originalProfiles)
+                RestoreCopyList(manufacturingGeometry, originalManufacturing)
+                RestoreCopyList(partFeatures, originalPartFeatures)
+                RestoreCopyList(assignments, originalAssignments)
+            End Sub
+
+        Dim committed As Boolean = False
+        Try
+            geometry.AddRange(addedGeometry)
+            profiles.AddRange(addedProfiles)
+
+            ' Allocate manufacturing IDs at insertion time: the native
+            ' allocator may determine the next ID from the current list.
+            Dim usedIDs As New HashSet(Of Integer)(
+                originalManufacturing.Where(Function(f) f IsNot Nothing).Select(Function(f) f.ID))
+            usedIDs.UnionWith(originalPartFeatures.Where(Function(f) f IsNot Nothing).Select(Function(f) f.ID))
+            For Each feature In addedFeatures
+                Dim id As Integer = nextFeatureID()
+                If id <= 0 OrElse Not usedIDs.Add(id) Then Return False
+                feature.ID = id
+                manufacturingGeometry.Add(feature)
+            Next
+            ' A Part may expose the very same list as the MM3. Avoid adding
+            ' the same object twice if both collections are aliased.
+            If Not Object.ReferenceEquals(partFeatures, manufacturingGeometry) Then
+                partFeatures.AddRange(addedPartFeatures)
+            End If
+            assignments.AddRange(addedAssignments)
+
+            Dim afterGeometry = geometry.ToList()
+            Dim afterProfiles = profiles.ToList()
+            Dim afterManufacturing = manufacturingGeometry.ToList()
+            Dim afterPartFeatures = partFeatures.ToList()
+            Dim afterAssignments = assignments.ToList()
+
+            Dim after As Action =
+                Sub()
+                    RestoreCopyList(geometry, afterGeometry)
+                    RestoreCopyList(profiles, afterProfiles)
+                    RestoreCopyList(manufacturingGeometry, afterManufacturing)
+                    RestoreCopyList(partFeatures, afterPartFeatures)
+                    RestoreCopyList(assignments, afterAssignments)
+                End Sub
+
+            committed = history.RecordAppliedEdit(
+                If(rotationForCopy Is Nothing, "Copy", "Rotate"),
+                Function()
+                    before.Invoke()
+                    Return True
+                End Function,
+                Function()
+                    after.Invoke()
+                    Return True
+                End Function)
+            Return committed
+        Finally
+            If Not committed Then before.Invoke()
+        End Try
+
+    End Function
+
+    Private Sub RestoreCopyList(Of T)(target As List(Of T), source As List(Of T))
+        target.Clear()
+        target.AddRange(source)
+    End Sub
+
+    Private Function CloneTranslatedCopyPoint(
+        source As GeoPoint, dx As Double, dy As Double,
+        pointMap As Dictionary(Of GeoPoint, GeoPoint)) As GeoPoint
+
+        If Not IsValidGeometryPoint(source) Then Return Nothing
+        Dim result As GeoPoint = Nothing
+        If pointMap.TryGetValue(source, result) Then Return result
+        Dim x As Double = source.X + dx
+        Dim y As Double = source.Y + dy
+        If Not IsFinite(x) OrElse Not IsFinite(y) Then Return Nothing
+        result = New GeoPoint With {.X = x, .Y = y, .Association = source.Association}
+        pointMap.Add(source, result)
+        Return result
+
+    End Function
+
+    Private Function CloneTranslatedCopyEntity(
+        source As GeoEntity, dx As Double, dy As Double,
+        pointMap As Dictionary(Of GeoPoint, GeoPoint)) As GeoEntity
+
+        If Not HasValidGeometryPoints(source) Then Return Nothing
+        Dim result As GeoEntity = Nothing
+        If TypeOf source Is GeoPoint Then
+            result = CloneTranslatedCopyPoint(DirectCast(source, GeoPoint), dx, dy, pointMap)
+        ElseIf TypeOf source Is GeoLine Then
+            Dim line = DirectCast(source, GeoLine)
+            Dim start = CloneTranslatedCopyPoint(line.StartPoint, dx, dy, pointMap)
+            Dim finish = CloneTranslatedCopyPoint(line.EndPoint, dx, dy, pointMap)
+            If start Is Nothing OrElse finish Is Nothing Then Return Nothing
+            result = New GeoLine With {.StartPoint = start, .EndPoint = finish}
+        ElseIf TypeOf source Is GeoArc Then
+            Dim arc = DirectCast(source, GeoArc)
+            If Not IsFinite(arc.Radius) OrElse arc.Radius <= 0.0 OrElse
+               Not IsFinite(arc.StartAngle) OrElse Not IsFinite(arc.EndAngle) Then Return Nothing
+            Dim start = CloneTranslatedCopyPoint(arc.StartPoint, dx, dy, pointMap)
+            Dim finish = CloneTranslatedCopyPoint(arc.EndPoint, dx, dy, pointMap)
+            Dim center = CloneTranslatedCopyPoint(arc.Center, dx, dy, pointMap)
+            If start Is Nothing OrElse finish Is Nothing OrElse center Is Nothing Then Return Nothing
+            result = New GeoArc With {.StartPoint = start, .EndPoint = finish,
+                .Center = center, .Radius = arc.Radius, .StartAngle = arc.StartAngle,
+                .EndAngle = arc.EndAngle, .IsClockwise = arc.IsClockwise}
+        ElseIf TypeOf source Is GeoCircle Then
+            Dim circle = DirectCast(source, GeoCircle)
+            If Not IsFinite(circle.Radius) OrElse circle.Radius <= 0.0 Then Return Nothing
+            Dim center = CloneTranslatedCopyPoint(circle.Center, dx, dy, pointMap)
+            If center Is Nothing Then Return Nothing
+            result = New GeoCircle With {.Center = center, .Radius = circle.Radius,
+                .IsClockwise = circle.IsClockwise}
+        End If
+        If result IsNot Nothing Then result.Association = source.Association
+        Return result
+
+    End Function
+
+    Private Function CloneTranslatedCopyFeature(
+        source As MachiningFeature, dx As Double, dy As Double,
+        idMap As Dictionary(Of Integer, Integer)) As MachiningFeature
+
+        Dim result As MachiningFeature = Nothing
+        If source.GetType() Is GetType(HoleFeature) Then
+            Dim hole = DirectCast(source, HoleFeature)
+            Dim x As Double = hole.X + dx
+            Dim y As Double = hole.Y + dy
+            If Not IsFinite(x) OrElse Not IsFinite(y) Then Return Nothing
+            Dim sourceID As Integer = 0
+            If hole.SourceGeometryID > 0 Then idMap.TryGetValue(hole.SourceGeometryID, sourceID)
+            ' Never associate a translated hole with the unmoved original.
+            result = New HoleFeature With {.X = x, .Y = y, .Angle = hole.Angle,
+                .Tool = hole.Tool, .Parameters = CloneCopyHoleParameters(hole.Parameters),
+                .SourceGeometryID = sourceID}
+        ElseIf source.GetType() Is GetType(ContourFeature) Then
+            Dim contour = DirectCast(source, ContourFeature)
+            Dim path = TranslateManufacturingPath(contour.Path, dx, dy)
+            If path Is Nothing Then Return Nothing
+            result = New ContourFeature With {.Path = path,
+                .OverLap = contour.OverLap, .DOff = contour.DOff,
+                .ToolIndexAngle = contour.ToolIndexAngle,
+                .IsLogicallyClosed = contour.IsLogicallyClosed}
+        ElseIf source.GetType() Is GetType(AreaClearFeature) Then
+            Dim area = DirectCast(source, AreaClearFeature)
+            Dim cad = TranslateAreaClearEntity(area.ProfileEntity, dx, dy)
+            If cad Is Nothing Then Return Nothing
+            cad.IsSelected = False
+            cad.IsHovered = False
+            result = New AreaClearFeature With {.ProfileEntity = cad, .Type = area.Type,
+                .Tool = area.Tool, .IndexAngle = area.IndexAngle, .Angle = area.Angle,
+                .StepOverDistance = area.StepOverDistance, .StartPosition = area.StartPosition,
+                .CutDirection = area.CutDirection}
+        End If
+        If result Is Nothing Then Return Nothing
+        result.FeatureType = source.FeatureType
+        result.ToolSetupMemberID = source.ToolSetupMemberID
+        result.Description = source.Description
+        Return result
+
+    End Function
+
+    Private Function CloneCopyHoleParameters(source As HolePatternParameters) As HolePatternParameters
+        If source Is Nothing Then Return Nothing
+        Return New HolePatternParameters With {
+            .XMirror = source.XMirror, .YMirror = source.YMirror,
+            .Centered = source.Centered, .RepeatDirection = source.RepeatDirection,
+            .RepeatCount = source.RepeatCount, .Gap = source.Gap,
+            .Orientation = source.Orientation, .CannedCycle = source.CannedCycle}
+    End Function
+
+
+    Public Sub TestCopyUndoRedo()
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+        Dim check As Action(Of String, Boolean) =
+            Sub(label As String, condition As Boolean)
+                If condition Then
+                    passed += 1
+                    Debug.WriteLine("PASS | " & label)
+                Else
+                    failed += 1
+                    Debug.WriteLine("FAIL | " & label)
+                End If
+            End Sub
+
+        Debug.WriteLine("===== COPY UNDO REDO TEST =====")
+
+        Dim history As New UndoRedoHistory
+        Dim p1 As New GeoPoint With {.X = 0, .Y = 0}
+        Dim p2 As New GeoPoint With {.X = 4, .Y = 0}
+        Dim p3 As New GeoPoint With {.X = 4, .Y = 2}
+        Dim p4 As New GeoPoint With {.X = 0, .Y = 2}
+        Dim l1 As New GeoLine With {.StartPoint = p1, .EndPoint = p2, .Selected = True}
+        Dim l2 As New GeoLine With {.StartPoint = p2, .EndPoint = p3}
+        Dim l3 As New GeoLine With {.StartPoint = p3, .EndPoint = p4}
+        Dim l4 As New GeoLine With {.StartPoint = p4, .EndPoint = p1}
+        Dim circle As New GeoCircle With {
+            .Center = New GeoPoint With {.X = 1, .Y = 1}, .Radius = 0.5, .IsClockwise = False}
+        Dim arc As New GeoArc With {
+            .Center = New GeoPoint With {.X = 6, .Y = 2},
+            .StartPoint = New GeoPoint With {.X = 7, .Y = 2},
+            .EndPoint = New GeoPoint With {.X = 6, .Y = 3},
+            .Radius = 1, .StartAngle = 0, .EndAngle = 90, .IsClockwise = False}
+        Dim profile As New GeoProfile With {.ID = 10, .IsClosed = True, .SignedArea = 8}
+        profile.Entities.AddRange(New GeoEntity() {l1, l2, l3, l4})
+        For Each line As GeoEntity In profile.Entities
+            profile.Segments.Add(New GeoProfileSegment With {.Entity = line})
+        Next
+
+        Dim geometry As New List(Of GeoEntity) From {l1, l2, l3, l4, circle, arc}
+        Dim profiles As New List(Of GeoProfile) From {profile}
+        Dim hole As New HoleFeature With {
+            .ID = 101, .X = 1, .Y = 1, .Angle = 45,
+            .SourceGeometryID = circle.ID, .ToolSetupMemberID = 25, .IsSelected = True}
+        hole.Parameters.Orientation = 12.5
+        hole.Parameters.CannedCycle = True
+        Dim path As New Path2D
+        path.Add(New LineSegment2D(New PointD(2, 3), New PointD(5, 3)))
+        Dim contour As New ContourFeature With {
+            .ID = 102, .Path = path, .ToolIndexAngle = 45, .OverLap = 0.03, .DOff = 2}
+        Dim area As New AreaClearFeature With {
+            .ID = 103, .ProfileEntity = New CadEntity.CadCircle With {
+                .Center = New PointD(4, 5), .Radius = 1.25},
+            .Angle = 30, .StepOverDistance = 0.25}
+        Dim features As New List(Of MachiningFeature) From {hole, contour, area}
+        ' Preserve exact ownership: contour lives only in MM3 in this fixture.
+        Dim partFeatures As New List(Of MachiningFeature) From {hole, area}
+        Dim assignments As New List(Of MM3WorkZoneAssignment) From {
+            New MM3WorkZoneAssignment With {.Entity = profile, .WorkZoneIndex = 1},
+            New MM3WorkZoneAssignment With {.Entity = hole, .WorkZoneIndex = 2}}
+        Dim allocation As Func(Of Integer) =
+            Function() features.Max(Function(f) f.ID) + 1
+
+        Dim partialSelection As isSelectable() = {l1, l2, l1}
+        Dim ok As Boolean = CopyGeometryWithUndo(history, geometry, profiles,
+            features, partFeatures, assignments, allocation, partialSelection, 10, 0, 2)
+        check("Partial profile / two copies accepted", ok)
+        If ok Then
+            check("Only selected members duplicated", geometry.Count = 10 AndAlso profiles.Count = 1)
+            Dim c1 = DirectCast(geometry(6), GeoLine)
+            Dim c2 = DirectCast(geometry(7), GeoLine)
+            Dim c3 = DirectCast(geometry(8), GeoLine)
+            check("Original points unchanged", p1.X = 0 AndAlso p2.X = 4)
+            check("Original profile unchanged", profile.IsClosed AndAlso profile.Entities.Count = 4)
+            check("Shared endpoints inside copy retained", c1.EndPoint Is c2.StartPoint)
+            check("No shared points with original", c1.StartPoint IsNot p1 AndAlso c1.EndPoint IsNot p2)
+            check("Copies independent of each other", c3.StartPoint IsNot c1.StartPoint)
+            check("Incremental displacement", c1.StartPoint.X = 10 AndAlso c3.StartPoint.X = 20)
+            check("Unique geometry IDs", geometry.Select(Function(e) e.ID).Distinct().Count() = geometry.Count)
+            check("Original selected and copies unselected", l1.Selected AndAlso Not c1.Selected)
+            check("Partial members inherit profile WorkZone",
+                assignments.Count = 6 AndAlso assignments.Skip(2).All(
+                    Function(a) a.WorkZoneIndex.HasValue AndAlso a.WorkZoneIndex.Value = 1))
+            check("One history transaction", history.UndoCount = 1)
+            check("Undo partial copy", history.Undo())
+            check("Undo removes copied geometry and assignments", geometry.Count = 6 AndAlso assignments.Count = 2)
+            check("Redo partial copy", history.Redo())
+            check("Redo restores exact entities", geometry.Count = 10 AndAlso geometry(6) Is c1)
+            check("Undo again", history.Undo())
+        End If
+
+        Dim mixed As isSelectable() = {profile, l1, circle, arc, hole, contour, area}
+        ok = CopyGeometryWithUndo(history, geometry, profiles, features,
+            partFeatures, assignments, allocation, mixed, -3, 7, 2)
+        check("Full mixed copy accepted", ok)
+        If ok Then
+            check("Geometry/profile counts", geometry.Count = 18 AndAlso profiles.Count = 3)
+            check("Manufacturing count", features.Count = 9)
+            check("Part.Features ownership retained", partFeatures.Count = 6)
+            Dim cp = profiles(1)
+            check("New profile ID", cp.ID <> profile.ID AndAlso cp.ID <> profiles(2).ID)
+            check("Profile closure and area retained", cp.IsClosed AndAlso cp.SignedArea = 8)
+            check("Segments use actual copied geometry", cp.Segments(0).Entity Is geometry(6))
+            check("Profile membership retained", cp.Entities(0) Is geometry(6))
+            Dim copiedCircle = DirectCast(geometry(10), GeoCircle)
+            Dim copiedArc = DirectCast(geometry(11), GeoArc)
+            check("Circle radius and direction retained", copiedCircle.Radius = circle.Radius AndAlso Not copiedCircle.IsClockwise)
+            check("Arc radius and angles retained", copiedArc.Radius = arc.Radius AndAlso
+                copiedArc.StartAngle = arc.StartAngle AndAlso copiedArc.EndAngle = arc.EndAngle AndAlso Not copiedArc.IsClockwise)
+            Dim ch = DirectCast(features(3), HoleFeature)
+            check("Hole location", ch.X = -2 AndAlso ch.Y = 8)
+            check("Hole source points to copied circle", ch.SourceGeometryID = copiedCircle.ID)
+            check("Hole tool and angle retained", ch.ToolSetupMemberID = 25 AndAlso ch.Angle = 45)
+            check("Hole parameters independently cloned", ch.Parameters IsNot hole.Parameters AndAlso
+                ch.Parameters.Orientation = 12.5 AndAlso ch.Parameters.CannedCycle)
+            Dim cc = DirectCast(features(4), ContourFeature)
+            check("Contour translated and independent", cc.Path IsNot path AndAlso
+                cc.Path.Segments.First().StartPointD.X = -1 AndAlso cc.Path.Segments.First().StartPointD.Y = 10)
+            check("Contour parameters retained", cc.OverLap = 0.03 AndAlso cc.DOff = 2 AndAlso cc.ToolIndexAngle.GetValueOrDefault() = 45)
+            Dim ca = DirectCast(features(5), AreaClearFeature)
+            Dim cad = DirectCast(ca.ProfileEntity, CadEntity.CadCircle)
+            check("Area geometry translated", cad.Center.X = 1 AndAlso cad.Center.Y = 12 AndAlso cad.Radius = 1.25)
+            check("Area parameters retained", ca.Angle = 30 AndAlso ca.StepOverDistance = 0.25)
+            check("New manufacturing IDs unique", features.Select(Function(f) f.ID).Distinct().Count() = features.Count)
+            check("Profile and hole assignments copied", assignments.Count = 6 AndAlso
+                assignments.Any(Function(a) a.Entity Is cp AndAlso a.WorkZoneIndex.GetValueOrDefault() = 1) AndAlso
+                assignments.Any(Function(a) a.Entity Is ch AndAlso a.WorkZoneIndex.GetValueOrDefault() = 2))
+            check("Original hole still selected", hole.IsSelected AndAlso Not ch.IsSelected)
+            check("New Copy discarded old Redo", Not history.CanRedo)
+            check("Undo mixed Copy", history.Undo())
+            check("Every collection restored", geometry.Count = 6 AndAlso profiles.Count = 1 AndAlso
+                features.Count = 3 AndAlso partFeatures.Count = 2 AndAlso assignments.Count = 2)
+            check("Redo mixed Copy", history.Redo())
+            check("Same feature and profile identities restored", features(3) Is ch AndAlso profiles(1) Is cp)
+            check("Undo mixed Copy again", history.Undo())
+        End If
+
+        Dim countBefore = history.RedoCount
+        check("Zero delta rejected", Not CopyGeometryWithUndo(history, geometry, profiles,
+            features, partFeatures, assignments, allocation, partialSelection, 0, 0, 1))
+        check("Zero count rejected", Not CopyGeometryWithUndo(history, geometry, profiles,
+            features, partFeatures, assignments, allocation, partialSelection, 1, 1, 0))
+        check("Unsupported item rejected", Not CopyGeometryWithUndo(history, geometry, profiles,
+            features, partFeatures, assignments, allocation, New isSelectable() {l1, New GeoLine()}, 1, 1, 1))
+        check("Duplicate ID allocation rolls back", Not CopyGeometryWithUndo(history, geometry, profiles,
+            features, partFeatures, assignments, Function() 101, mixed, 1, 1, 1))
+        check("Rejected edits preserve every collection and Redo", geometry.Count = 6 AndAlso profiles.Count = 1 AndAlso
+            features.Count = 3 AndAlso partFeatures.Count = 2 AndAlso assignments.Count = 2 AndAlso history.RedoCount = countBefore)
+
+        ok = CopyGeometryWithUndo(history, geometry, profiles, features, partFeatures, assignments,
+            allocation, New isSelectable() {hole}, 2, 3, 1)
+        check("Independent hole copy accepted", ok)
+        If ok Then
+            Dim ch = DirectCast(features.Last(), HoleFeature)
+            check("Uncopied source not linked to displaced hole", ch.SourceGeometryID = 0)
+            check("Original source association retained", hole.SourceGeometryID = circle.ID)
+            check("Undo independent hole", history.Undo())
+        End If
+
+        Debug.WriteLine("Passed: " & passed.ToString())
+        Debug.WriteLine("Failed: " & failed.ToString())
+        Debug.WriteLine("====================================")
+
+    End Sub
+
+#End Region
+
+
+#Region "Rotate Transaction and Undo/Redo"
+
+    ' The sign convention is the model's world-coordinate convention:
+    ' positive angles rotate counterclockwise around the specified pivot.
+    Private NotInheritable Class RotationTransform
+        Public ReadOnly Degrees As Double
+        Private ReadOnly _x As Double
+        Private ReadOnly _y As Double
+        Private ReadOnly _cosine As Double
+        Private ReadOnly _sine As Double
+
+        Public Sub New(x As Double, y As Double, angle As Double)
+            _x = x
+            _y = y
+            Degrees = angle Mod 360.0R
+
+            ' Exact right-angle rotations avoid artificial drift at 90°.
+            Select Case Degrees
+                Case 0.0R
+                    _cosine = 1.0R
+                    _sine = 0.0R
+                Case 90.0R, -270.0R
+                    _cosine = 0.0R
+                    _sine = 1.0R
+                Case 180.0R, -180.0R
+                    _cosine = -1.0R
+                    _sine = 0.0R
+                Case 270.0R, -90.0R
+                    _cosine = 0.0R
+                    _sine = -1.0R
+                Case Else
+                    Dim radians As Double = Degrees * Math.PI / 180.0R
+                    _cosine = Math.Cos(radians)
+                    _sine = Math.Sin(radians)
+            End Select
+        End Sub
+
+        Public Function Apply(x As Double, y As Double) As PointD
+            If Degrees = 0.0R Then Return New PointD(x, y)
+            Dim dx As Double = x - _x
+            Dim dy As Double = y - _y
+            Return New PointD(_x + dx * _cosine - dy * _sine,
+                              _y + dx * _sine + dy * _cosine)
+        End Function
+    End Class
+
+    ' Shift both stored angles together, preserving the directed sweep
+    ' (including a full circle represented by equal or 360°-apart angles).
+    Private Function TryGetRotatedArcAngles(
+        arc As GeoArc,
+        rotation As RotationTransform,
+        ByRef startAngle As Double,
+        ByRef endAngle As Double) As Boolean
+
+        If Not IsFinite(arc.Radius) OrElse arc.Radius <= 0.0R OrElse
+           Not IsFinite(arc.StartAngle) OrElse Not IsFinite(arc.EndAngle) Then Return False
+
+        Dim originalSweep As Double = arc.SweepAngle
+        If Not IsFinite(originalSweep) Then Return False
+        startAngle = arc.StartAngle + rotation.Degrees
+        endAngle = arc.EndAngle + rotation.Degrees
+        If Not IsFinite(startAngle) OrElse Not IsFinite(endAngle) Then Return False
+
+        ' Check the same sweep convention used by GeoArc.
+        Dim radians As Double = Math.PI / 180.0R
+        Dim newSweep As Double = ToolShapes.Geometry2D.GetDirectedArcSweep(
+            startAngle * Math.PI / 180.0R, endAngle * Math.PI / 180.0R, arc.IsClockwise) / radians
+
+        Return IsFinite(newSweep) AndAlso Math.Abs(newSweep - originalSweep) <= 0.0000001R
+    End Function
+
+    Private Function NormalizeRotationAngle(angle As Double) As Double
+        Dim value As Double = angle Mod 360.0R
+        If value < 0.0R Then value += 360.0R
+        Return value
+    End Function
+
+    ' The resolver is supplied by the caller from the current tool setup.
+    ' Nothing = missing/invalid station, False = fixed, True = auto-index.
+    ' Never guess when the station cannot be resolved.
+    Private Function PrepareHoleRotation(
+        hole As HoleFeature,
+        rotation As RotationTransform,
+        autoIndexResolver As Func(Of Integer, Boolean?)) As Action
+
+        If hole Is Nothing OrElse autoIndexResolver Is Nothing OrElse
+           Not IsFinite(hole.X) OrElse Not IsFinite(hole.Y) OrElse
+           Not IsFinite(hole.Angle) Then Return Nothing
+
+        Dim canAutoIndex As Boolean? = autoIndexResolver(hole.ToolSetupMemberID)
+        If Not canAutoIndex.HasValue Then Return Nothing
+
+        Dim destination As PointD = rotation.Apply(hole.X, hole.Y)
+        If Not IsValidMovePoint(destination) Then Return Nothing
+
+        Dim newAngle As Double = hole.Angle
+        If canAutoIndex.Value AndAlso rotation.Degrees <> 0.0R Then
+            newAngle = NormalizeRotationAngle(
+                NormalizeRotationAngle(hole.Angle) + rotation.Degrees)
+        End If
+
+        ' Angle is the orientation of a Single Hole. Pattern-specific
+        ' parameters are not rewritten and the tool association stays intact.
+        Return Sub()
+                   hole.X = destination.X
+                   hole.Y = destination.Y
+                   hole.Angle = newAngle
+               End Sub
+    End Function
+
+    Public Function RotateGeometryWithUndo(
+        history As UndoRedoHistory,
+        geometry As List(Of GeoEntity),
+        profiles As List(Of GeoProfile),
+        manufacturingGeometry As List(Of MachiningFeature),
+        partFeatures As List(Of MachiningFeature),
+        assignments As List(Of MM3WorkZoneAssignment),
+        nextFeatureID As Func(Of Integer),
+        selection As IEnumerable(Of isSelectable),
+        referenceX As Double,
+        referenceY As Double,
+        angle As Double,
+        copyCount As Integer,
+        connectionTolerance As Double,
+        autoIndexResolver As Func(Of Integer, Boolean?)) As Boolean
+
+        If history Is Nothing OrElse history.IsBusy OrElse
+           geometry Is Nothing OrElse profiles Is Nothing OrElse
+           manufacturingGeometry Is Nothing OrElse selection Is Nothing Then Return False
+
+        If Not IsFinite(referenceX) OrElse Not IsFinite(referenceY) OrElse
+           Not IsFinite(angle) OrElse angle = 0.0R OrElse copyCount < 0 OrElse
+           Not IsFinite(connectionTolerance) OrElse connectionTolerance < 0.0R Then Return False
+
+        Dim selected As List(Of isSelectable) = selection.ToList()
+        If selected.Count = 0 Then Return False
+
+        ' The validated scope is PartGeo and Single Hole. Do not silently
+        ' skip a contour, area-clear feature, arrangement or pattern instance.
+        For Each item In selected
+            If TypeOf item Is GeoEntity OrElse TypeOf item Is GeoProfile Then Continue For
+            If item Is Nothing OrElse item.GetType() IsNot GetType(HoleFeature) Then Return False
+        Next
+
+        If copyCount > 0 Then
+            Dim reducedAngle As Double = angle Mod 360.0R
+            Return CopyTransformedGeometryWithUndo(history, geometry, profiles,
+                manufacturingGeometry, partFeatures, assignments, nextFeatureID, selected,
+                0.0R, 0.0R, copyCount,
+                Function(index As Long) New RotationTransform(
+                    referenceX, referenceY, reducedAngle * CDbl(index)), autoIndexResolver)
+        End If
+
+        ' Count zero is an in-place rotation, retaining existing identities.
+        Dim rotation As New RotationTransform(referenceX, referenceY, angle)
+        Dim entities As New HashSet(Of GeoEntity)(geometry.Where(Function(e) e IsNot Nothing))
+        Dim modelProfiles As New HashSet(Of GeoProfile)(profiles.Where(Function(p) p IsNot Nothing))
+        Dim features As New HashSet(Of MachiningFeature)(manufacturingGeometry)
+        For Each profile In modelProfiles
+            If profile.Entities IsNot Nothing Then
+                entities.UnionWith(profile.Entities.Where(Function(e) e IsNot Nothing))
+            End If
+        Next
+
+        Dim selectedEntities As New HashSet(Of GeoEntity)
+        Dim selectedHoles As New HashSet(Of HoleFeature)
+
+        For Each item In selected
+            If TypeOf item Is GeoEntity Then
+                Dim entity = DirectCast(item, GeoEntity)
+                If Not entities.Contains(entity) Then Return False
+                selectedEntities.Add(entity)
+            ElseIf TypeOf item Is GeoProfile Then
+                Dim profile = DirectCast(item, GeoProfile)
+                If Not modelProfiles.Contains(profile) OrElse
+                   profile.Entities Is Nothing OrElse profile.Entities.Count = 0 OrElse
+                   profile.Entities.Any(Function(e) e Is Nothing) Then Return False
+                selectedEntities.UnionWith(profile.Entities)
+            Else
+                Dim hole = DirectCast(item, HoleFeature)
+                If Not features.Contains(hole) Then Return False
+                selectedHoles.Add(hole)
+            End If
+        Next
+        If selectedEntities.Count = 0 AndAlso selectedHoles.Count = 0 Then Return False
+
+        Dim movePlan As New Dictionary(Of GeoEntity, HashSet(Of GeoPoint))
+        Dim arcAngles As New Dictionary(Of GeoArc, (StartAngle As Double, EndAngle As Double))
+        For Each entity In selectedEntities
+            If Not HasValidGeometryPoints(entity) Then Return False
+            Dim arc = TryCast(entity, GeoArc)
+            If arc IsNot Nothing Then
+                Dim startAngle As Double
+                Dim endAngle As Double
+                If Not TryGetRotatedArcAngles(arc, rotation, startAngle, endAngle) Then Return False
+                arcAngles.Add(arc, (startAngle, endAngle))
+            End If
+            Dim circle = TryCast(entity, GeoCircle)
+            If circle IsNot Nothing AndAlso
+               (Not IsFinite(circle.Radius) OrElse circle.Radius <= 0.0R) Then Return False
+            For Each point In GetGeometryPoints(entity)
+                AddPointToMovePlan(movePlan, entity, point)
+            Next
+        Next
+
+        ' As with Move, existing chain junctions to unselected lines may
+        ' stretch. Unselected arcs, circles and unrelated points stay put.
+        For Each profile In modelProfiles
+            For Each entry In CollectConnectedLineEndPoints(profile, selectedEntities, connectionTolerance)
+                For Each point In entry.Value
+                    AddPointToMovePlan(movePlan, entry.Key, point)
+                Next
+            Next
+        Next
+
+        Dim pointsToRotate As New HashSet(Of GeoPoint)
+        For Each entry In movePlan
+            If Not HasValidGeometryPoints(entry.Key) Then Return False
+            For Each point In entry.Value
+                Dim destination As PointD = rotation.Apply(point.X, point.Y)
+                If Not IsValidMovePoint(destination) Then Return False
+                ' An unchanged pivot needs no disassociation.
+                If destination.X <> point.X OrElse destination.Y <> point.Y Then
+                    pointsToRotate.Add(point)
+                End If
+            Next
+        Next
+
+        Dim affectedProfiles As New List(Of GeoProfile)
+        For Each profile In modelProfiles
+            If profile.Entities IsNot Nothing AndAlso
+               profile.Entities.Any(Function(e) e IsNot Nothing AndAlso movePlan.ContainsKey(e)) Then
+                affectedProfiles.Add(profile)
+            End If
+        Next
+
+        Dim holeOperations As New List(Of Action)
+        For Each hole In selectedHoles
+            Dim operation = PrepareHoleRotation(hole, rotation, autoIndexResolver)
+            If operation Is Nothing Then Return False
+            holeOperations.Add(operation)
+        Next
+
+        Dim capturedEntities As IEnumerable(Of GeoEntity) =
+            If(selectedEntities.Count > 0,
+               DirectCast(entities, IEnumerable(Of GeoEntity)), Enumerable.Empty(Of GeoEntity)())
+        Dim capturedProfiles As IEnumerable(Of GeoProfile) =
+            If(selectedEntities.Count > 0,
+               DirectCast(modelProfiles, IEnumerable(Of GeoProfile)), Enumerable.Empty(Of GeoProfile)())
+
+        Dim before As Action = CaptureRotateState(capturedEntities, capturedProfiles, selectedHoles)
+        Dim committed As Boolean = False
+        Try
+            For Each point In PrepareSharedPoints(entities, movePlan, pointsToRotate)
+                Dim destination As PointD = rotation.Apply(point.X, point.Y)
+                point.X = destination.X
+                point.Y = destination.Y
+            Next
+
+            For Each entry In arcAngles
+                entry.Key.StartAngle = entry.Value.StartAngle
+                entry.Key.EndAngle = entry.Value.EndAngle
+            Next
+
+            For Each profile In affectedProfiles
+                ' A rigid rotation leaves the original closure and signed
+                ' area exactly unchanged for fully selected profiles.
+                If profile.Entities.All(Function(e) selectedEntities.Contains(e)) Then
+                    If profile.IsClosed AndAlso
+                       Not IsProfileGeometricallyClosed(profile, connectionTolerance) Then Return False
+                Else
+                    UpdateProfileGeometry(profile, connectionTolerance)
+                    If Not IsFinite(profile.SignedArea) Then Return False
+                End If
+            Next
+
+            For Each operation In holeOperations
+                operation.Invoke()
+            Next
+
+            Dim after As Action = CaptureRotateState(capturedEntities, capturedProfiles, selectedHoles)
+            committed = history.RecordAppliedEdit("Rotate",
+                Function()
+                    before.Invoke()
+                    Return True
+                End Function,
+                Function()
+                    after.Invoke()
+                    Return True
+                End Function)
+
+            Return committed
+        Finally
+            If Not committed Then before.Invoke()
+        End Try
+    End Function
+
+    ' Move captures positions, shared references and profile metadata.
+    ' Rotation additionally changes stored arc and manufacturing angles.
+    Private Function CaptureRotateState(
+        entities As IEnumerable(Of GeoEntity),
+        profiles As IEnumerable(Of GeoProfile),
+        holes As IEnumerable(Of HoleFeature)) As Action
+
+        Dim restoreMove As Action = CaptureMoveState(
+            entities, profiles, holes.Cast(Of MachiningFeature)())
+        Dim extras As New List(Of Action)
+        For Each arc In entities.OfType(Of GeoArc)()
+            Dim current = arc
+            Dim startAngle As Double = current.StartAngle
+            Dim endAngle As Double = current.EndAngle
+            extras.Add(Sub()
+                           current.StartAngle = startAngle
+                           current.EndAngle = endAngle
+                       End Sub)
+        Next
+        For Each hole In holes
+            Dim current = hole
+            Dim angle As Double = current.Angle
+            extras.Add(Sub() current.Angle = angle)
+        Next
+
+        Return Sub()
+                   restoreMove.Invoke()
+                   For Each restore In extras
+                       restore.Invoke()
+                   Next
+               End Sub
+    End Function
+
+    Public Sub TestRotateUndoRedo()
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+        Dim check As Action(Of String, Boolean) =
+            Sub(label As String, condition As Boolean)
+                If condition Then
+                    passed += 1
+                    Debug.WriteLine("PASS | " & label)
+                Else
+                    failed += 1
+                    Debug.WriteLine("FAIL | " & label)
+                End If
+            End Sub
+        Dim near As Func(Of Double, Double, Boolean) =
+            Function(actual, expected) Math.Abs(actual - expected) <= 0.00000001R
+
+        Debug.WriteLine("===== ROTATE UNDO REDO TEST =====")
+        Dim history As New UndoRedoHistory
+        Dim p1 As New GeoPoint With {.X = 2, .Y = 3}
+        Dim p2 As New GeoPoint With {.X = 6, .Y = 3}
+        Dim p3 As New GeoPoint With {.X = 6, .Y = 5}
+        Dim p4 As New GeoPoint With {.X = 2, .Y = 5}
+        Dim l1 As New GeoLine With {.StartPoint = p1, .EndPoint = p2, .Selected = True}
+        Dim l2 As New GeoLine With {.StartPoint = p2, .EndPoint = p3}
+        Dim l3 As New GeoLine With {.StartPoint = p3, .EndPoint = p4}
+        Dim l4 As New GeoLine With {.StartPoint = p4, .EndPoint = p1}
+        Dim profile As New GeoProfile With {.ID = 10, .IsClosed = True, .SignedArea = 8}
+        profile.Entities.AddRange(New GeoEntity() {l1, l2, l3, l4})
+        For Each entity In profile.Entities
+            profile.Segments.Add(New GeoProfileSegment With {.Entity = entity})
+        Next
+        Dim circle As New GeoCircle With {
+            .Center = New GeoPoint With {.X = 4, .Y = 3}, .Radius = 0.25R, .IsClockwise = True}
+        Dim arc As New GeoArc With {
+            .Center = New GeoPoint With {.X = 8, .Y = 3},
+            .StartPoint = New GeoPoint With {.X = 9, .Y = 3},
+            .EndPoint = New GeoPoint With {.X = 8, .Y = 2},
+            .StartAngle = 0, .EndAngle = 270, .Radius = 1, .IsClockwise = True}
+        Dim fixedHole As New HoleFeature With {
+            .ID = 100, .X = 4, .Y = 3, .Angle = 90,
+            .ToolSetupMemberID = 1, .IsSelected = True, .SourceGeometryID = circle.ID}
+        Dim autoHole As New HoleFeature With {
+            .ID = 101, .X = 6, .Y = 3, .Angle = 350, .ToolSetupMemberID = 2}
+        autoHole.Parameters.CannedCycle = True
+        Dim geometry As New List(Of GeoEntity) From {l1, l2, l3, l4, circle, arc}
+        Dim profiles As New List(Of GeoProfile) From {profile}
+        Dim features As New List(Of MachiningFeature) From {fixedHole, autoHole}
+        Dim partFeatures As New List(Of MachiningFeature) From {fixedHole}
+        Dim assignments As New List(Of MM3WorkZoneAssignment) From {
+            New MM3WorkZoneAssignment With {.Entity = profile, .WorkZoneIndex = 1},
+            New MM3WorkZoneAssignment With {.Entity = fixedHole, .WorkZoneIndex = 2}}
+        Dim allocate As Func(Of Integer) = Function() features.Max(Function(f) f.ID) + 1
+        Dim resolve As Func(Of Integer, Boolean?) =
+            Function(id As Integer) As Boolean?
+                Select Case id
+                    Case 1
+                        Return False
+                    Case 2
+                        Return True
+                    Case Else
+                        Return Nothing
+                End Select
+            End Function
+        Dim all As isSelectable() = {profile, l1, circle, arc, fixedHole, autoHole}
+        Dim originalSweep As Double = arc.SweepAngle
+
+        Dim ok = RotateGeometryWithUndo(history, geometry, profiles, features, partFeatures,
+            assignments, allocate, all, 2, 3, 90, 0, 0.000001R, resolve)
+        check("In-place mixed selection accepted", ok)
+        If ok Then
+            check("Nonzero pivot stays fixed", p1.X = 2 AndAlso p1.Y = 3)
+            check("Positive angle rotates CCW", p2.X = 2 AndAlso p2.Y = 7)
+            check("Other profile points rotated", p3.X = 0 AndAlso p3.Y = 7 AndAlso p4.X = 0 AndAlso p4.Y = 3)
+            check("Shared endpoints retain identity", l1.EndPoint Is p2 AndAlso l2.StartPoint Is p2)
+            check("Rigid profile metadata retained exactly", profile.IsClosed AndAlso profile.SignedArea = 8)
+            check("Circle center and radius", circle.Center.X = 2 AndAlso circle.Center.Y = 5 AndAlso circle.Radius = 0.25R AndAlso circle.IsClockwise)
+            check("Arc center and endpoints rotated", arc.Center.X = 2 AndAlso arc.Center.Y = 9 AndAlso
+                arc.StartPoint.X = 2 AndAlso arc.StartPoint.Y = 10 AndAlso arc.EndPoint.X = 3 AndAlso arc.EndPoint.Y = 9)
+            check("Arc angle shift and sweep", arc.StartAngle = 90 AndAlso arc.EndAngle = 360 AndAlso
+                near(arc.SweepAngle, originalSweep) AndAlso arc.IsClockwise AndAlso arc.Radius = 1)
+            check("Fixed hole rotates position only", fixedHole.X = 2 AndAlso fixedHole.Y = 5 AndAlso fixedHole.Angle = 90)
+            check("Auto-index wraps orientation", autoHole.X = 2 AndAlso autoHole.Y = 7 AndAlso autoHole.Angle = 80)
+            check("Tool IDs and source associations retained", fixedHole.ToolSetupMemberID = 1 AndAlso
+                autoHole.ToolSetupMemberID = 2 AndAlso fixedHole.SourceGeometryID = circle.ID)
+            check("No new objects for count zero", geometry.Count = 6 AndAlso profiles.Count = 1 AndAlso features.Count = 2 AndAlso assignments.Count = 2)
+            check("Selection retained", l1.Selected AndAlso fixedHole.IsSelected)
+            check("One Rotate transaction", history.UndoCount = 1 AndAlso history.UndoDescription = "Rotate")
+            check("Undo in-place rotation", history.Undo())
+            check("Undo coordinates and sharing", p2.X = 6 AndAlso p2.Y = 3 AndAlso l2.StartPoint Is p2)
+            check("Undo arc angles and center", arc.StartAngle = 0 AndAlso arc.EndAngle = 270 AndAlso arc.Center.X = 8)
+            check("Undo tool orientation", autoHole.Angle = 350 AndAlso autoHole.X = 6 AndAlso autoHole.Y = 3)
+            check("Redo in-place rotation", history.Redo())
+            check("Redo orientations and points", autoHole.Angle = 80 AndAlso arc.StartAngle = 90 AndAlso p2.Y = 7)
+            check("Undo before rotational copies", history.Undo())
+        End If
+
+        ok = RotateGeometryWithUndo(history, geometry, profiles, features, partFeatures,
+            assignments, allocate, all, 2, 3, 90, 3, 0.000001R, resolve)
+        check("Three rotational copies accepted", ok)
+        If ok Then
+            check("Exact collection counts", geometry.Count = 24 AndAlso profiles.Count = 4 AndAlso
+                features.Count = 8 AndAlso partFeatures.Count = 4 AndAlso assignments.Count = 8)
+            Dim copiedLine = DirectCast(geometry(6), GeoLine)
+            Dim copiedLine2 = DirectCast(geometry(12), GeoLine)
+            Dim copiedLine3 = DirectCast(geometry(18), GeoLine)
+            check("Incremental 90/180/270 degree copies", copiedLine.EndPoint.X = 2 AndAlso copiedLine.EndPoint.Y = 7 AndAlso
+                copiedLine2.EndPoint.X = -2 AndAlso copiedLine2.EndPoint.Y = 3 AndAlso
+                copiedLine3.EndPoint.X = 2 AndAlso copiedLine3.EndPoint.Y = -1)
+            check("Independent copied points", copiedLine.StartPoint IsNot p1 AndAlso copiedLine.StartPoint IsNot copiedLine2.StartPoint)
+            check("Original unchanged and selected", p2.X = 6 AndAlso p2.Y = 3 AndAlso l1.Selected AndAlso Not copiedLine.Selected)
+            check("Copy profile membership and shared endpoints", profiles(1).Entities(0) Is copiedLine AndAlso
+                copiedLine.EndPoint Is DirectCast(geometry(7), GeoLine).StartPoint)
+            check("Copy profile area and closure", profiles.Skip(1).All(Function(p) p.IsClosed AndAlso p.SignedArea = 8))
+            Dim copiedArc = DirectCast(geometry(11), GeoArc)
+            check("Copy CW arc sweep and angle", copiedArc.StartAngle = 90 AndAlso copiedArc.EndAngle = 360 AndAlso near(copiedArc.SweepAngle, originalSweep))
+            Dim fixedCopy = DirectCast(features(2), HoleFeature)
+            Dim autoCopy = DirectCast(features(3), HoleFeature)
+            check("Fixed copies retain orientation", fixedCopy.Angle = 90 AndAlso DirectCast(features(4), HoleFeature).Angle = 90 AndAlso
+                DirectCast(features(6), HoleFeature).Angle = 90)
+            check("Auto-index orientations incremental", autoCopy.Angle = 80 AndAlso DirectCast(features(5), HoleFeature).Angle = 170 AndAlso
+                DirectCast(features(7), HoleFeature).Angle = 260)
+            check("Copied source association remapped", fixedCopy.SourceGeometryID = geometry(10).ID)
+            check("Source and parameters independent", autoHole.Angle = 350 AndAlso autoCopy.Parameters IsNot autoHole.Parameters AndAlso autoCopy.Parameters.CannedCycle)
+            check("Copy WorkZone inheritance", assignments.Any(Function(a) a.Entity Is fixedCopy AndAlso a.WorkZoneIndex.GetValueOrDefault() = 2))
+            check("New unique IDs", geometry.Select(Function(e) e.ID).Distinct().Count() = geometry.Count AndAlso
+                features.Select(Function(f) f.ID).Distinct().Count() = features.Count)
+            check("Copy history labeled Rotate", history.UndoCount = 1 AndAlso history.UndoDescription = "Rotate" AndAlso Not history.CanRedo)
+            check("One Undo removes all rotational copies", history.Undo() AndAlso geometry.Count = 6 AndAlso features.Count = 2 AndAlso assignments.Count = 2)
+            check("Redo restores exact copy identity", history.Redo() AndAlso geometry(6) Is copiedLine AndAlso features(2) Is fixedCopy)
+            check("Undo rotational copies", history.Undo())
+        End If
+
+        Dim redoCount As Integer = history.RedoCount
+        Dim unknown As New HoleFeature With {.ID = 102, .X = 2, .Y = 5, .Angle = 0, .ToolSetupMemberID = 99}
+        features.Add(unknown)
+        check("Unknown station rejects mixed in-place rotation", Not RotateGeometryWithUndo(history, geometry, profiles,
+            features, partFeatures, assignments, allocate, New isSelectable() {l1, unknown}, 2, 3, 90, 0, 0.000001R, resolve))
+        check("Unknown station rejects rotational copies", Not RotateGeometryWithUndo(history, geometry, profiles,
+            features, partFeatures, assignments, allocate, New isSelectable() {l1, unknown}, 2, 3, 90, 2, 0.000001R, resolve))
+        features.Remove(unknown)
+        Dim unsupported As New ContourFeature With {.ID = 103}
+        features.Add(unsupported)
+        check("Unverified manufacturing feature rejected atomically", Not RotateGeometryWithUndo(history, geometry, profiles,
+            features, partFeatures, assignments, allocate, New isSelectable() {l1, unsupported}, 2, 3, 90, 0, 0.000001R, resolve))
+        features.Remove(unsupported)
+        check("Rejected operations preserve state and Redo", p2.X = 6 AndAlso p2.Y = 3 AndAlso geometry.Count = 6 AndAlso
+            features.Count = 2 AndAlso assignments.Count = 2 AndAlso history.RedoCount = redoCount)
+        check("Zero angle rejected", Not RotateGeometryWithUndo(history, geometry, profiles, features, partFeatures,
+            assignments, allocate, all, 2, 3, 0, 0, 0.000001R, resolve))
+        check("Negative count rejected", Not RotateGeometryWithUndo(history, geometry, profiles, features, partFeatures,
+            assignments, allocate, all, 2, 3, 90, -1, 0.000001R, resolve))
+        check("Nonfinite angle rejected", Not RotateGeometryWithUndo(history, geometry, profiles, features, partFeatures,
+            assignments, allocate, all, 2, 3, Double.NaN, 1, 0.000001R, resolve))
+
+        ok = RotateGeometryWithUndo(history, geometry, profiles, features, partFeatures, assignments,
+            allocate, New isSelectable() {l1}, 2, 3, -90, 0, 0.000001R, resolve)
+        check("Partial profile clockwise rotation accepted", ok)
+        If ok Then
+            check("Selected line and connected endpoint rotate", p2.X = 2 AndAlso p2.Y = -1 AndAlso l2.StartPoint Is p2)
+            check("Unselected far endpoint stays put", p3.X = 6 AndAlso p3.Y = 5)
+            check("Unselected circle and hole remain unchanged", circle.Center.X = 4 AndAlso fixedHole.X = 4)
+            check("Undo partial profile", history.Undo() AndAlso p2.X = 6 AndAlso p2.Y = 3 AndAlso profile.SignedArea = 8)
+        End If
+
+        ok = RotateGeometryWithUndo(history, geometry, profiles, features, partFeatures, assignments,
+            allocate, New isSelectable() {autoHole}, 2, 3, -30, 1, 0.000001R, resolve)
+        check("Negative non-quadrant angle copy accepted", ok)
+        If ok Then
+            Dim copiedHole = DirectCast(features.Last(), HoleFeature)
+            check("Clockwise position and orientation", near(copiedHole.X, 2 + 2 * Math.Sqrt(3)) AndAlso
+                near(copiedHole.Y, 1) AndAlso copiedHole.Angle = 320)
+            check("Undo independent negative copy", history.Undo())
+        End If
+
+        ' A selected line shares a point with an unselected arc.
+        Dim sharedPoint = arc.StartPoint
+        Dim attached As New GeoLine With {.StartPoint = sharedPoint,
+            .EndPoint = New GeoPoint With {.X = 10, .Y = 3}}
+        geometry.Add(attached)
+        ok = RotateGeometryWithUndo(history, geometry, profiles, features, partFeatures, assignments,
+            allocate, New isSelectable() {attached}, 8, 3, 90, 0, 0.000001R, resolve)
+        check("Line attached to unselected arc accepted", ok)
+        If ok Then
+            check("Unselected arc disassociated and unchanged", arc.StartPoint IsNot attached.StartPoint AndAlso
+                arc.StartPoint.X = 9 AndAlso arc.StartPoint.Y = 3 AndAlso arc.StartAngle = 0)
+            check("Undo restores original shared reference", history.Undo() AndAlso arc.StartPoint Is sharedPoint AndAlso attached.StartPoint Is sharedPoint)
+            check("Redo restores separate point", history.Redo() AndAlso arc.StartPoint IsNot attached.StartPoint)
+            check("Undo disassociation", history.Undo())
+        End If
+        geometry.Remove(attached)
+
+        ' Arc parameterization across zero and a full circle.
+        Dim crossing As New GeoArc With {
+            .Center = New GeoPoint With {.X = 0, .Y = 0},
+            .StartPoint = New GeoPoint With {.X = Math.Cos(350 * Math.PI / 180), .Y = Math.Sin(350 * Math.PI / 180)},
+            .EndPoint = New GeoPoint With {.X = Math.Cos(10 * Math.PI / 180), .Y = Math.Sin(10 * Math.PI / 180)},
+            .Radius = 1, .StartAngle = 350, .EndAngle = 10, .IsClockwise = False}
+        Dim fullArc As New GeoArc With {
+            .Center = New GeoPoint With {.X = 0, .Y = 0},
+            .StartPoint = New GeoPoint With {.X = 2, .Y = 0},
+            .EndPoint = New GeoPoint With {.X = 2, .Y = 0},
+            .Radius = 2, .StartAngle = 0, .EndAngle = 360, .IsClockwise = False}
+        geometry.Add(crossing)
+        geometry.Add(fullArc)
+        Dim crossingSweep As Double = crossing.SweepAngle
+        Dim fullSweep As Double = fullArc.SweepAngle
+        ok = RotateGeometryWithUndo(history, geometry, profiles, features, partFeatures, assignments,
+            allocate, New isSelectable() {crossing, fullArc}, 0, 0, 20, 0, 0.000001R, resolve)
+        check("CCW zero-crossing and full-circle rotation accepted", ok)
+        If ok Then
+            check("CCW sweep preserved", near(crossing.SweepAngle, crossingSweep) AndAlso Not crossing.IsClockwise)
+            check("Full-circle sweep preserved", near(fullArc.SweepAngle, fullSweep) AndAlso Not fullArc.IsClockwise)
+            check("Rotated arc endpoint agrees with stored angle", near(crossing.StartPoint.X, Math.Cos(crossing.StartAngle * Math.PI / 180)) AndAlso
+                near(crossing.StartPoint.Y, Math.Sin(crossing.StartAngle * Math.PI / 180)))
+            check("Undo restores full-circle and crossing angles", history.Undo() AndAlso crossing.StartAngle = 350 AndAlso
+                crossing.EndAngle = 10 AndAlso fullArc.StartAngle = 0 AndAlso fullArc.EndAngle = 360)
+        End If
+        geometry.Remove(crossing)
+        geometry.Remove(fullArc)
+
+        Debug.WriteLine("Passed: " & passed.ToString())
+        Debug.WriteLine("Failed: " & failed.ToString())
+        Debug.WriteLine("====================================")
+    End Sub
+
+#End Region
 
 End Module
