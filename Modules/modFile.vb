@@ -3243,7 +3243,7 @@ ByRef initialLayer As Layer) As Boolean
                         '--------------------------------------------------------
                         ' Initialize Entity List
                         '--------------------------------------------------------
-                        frmMain.InitializeEntityList()
+                        'frmMain.InitializeEntityList()
 
                         '--------------------------------------------------------
                         ' Reset Previous Production Selection

@@ -1,4 +1,4 @@
-﻿Imports System.Drawing
+Imports System.Drawing
 Imports System.Drawing.Drawing2D
 Imports IxMilia.Dxf
 Imports IxMilia.Dxf.Entities
@@ -259,7 +259,81 @@ Public Class DXFFileSelectionDialog
 
     End Sub
 
+    ' File list sorting is independent of the file selection and preview.
+    Private _fileSortColumn As Integer = -1
+    Private _fileSortAscending As Boolean = True
+
+    Private Sub lvFiles_ColumnClick(
+        sender As Object,
+        e As ColumnClickEventArgs) Handles lvFiles.ColumnClick
+
+        If e.Column < 0 OrElse e.Column > 3 Then Return
+
+        If _fileSortColumn = e.Column Then
+            _fileSortAscending = Not _fileSortAscending
+        Else
+            _fileSortColumn = e.Column
+
+            ' Show the newest files first when Date Modified is selected.
+            _fileSortAscending = (e.Column <> 3)
+        End If
+
+        ApplyFileListSort()
+
+    End Sub
+
+    Private Sub ApplyFileListSort()
+
+        If _fileSortColumn < 0 Then Return
+
+        lvFiles.ListViewItemSorter =
+            System.Collections.Generic.Comparer(Of ListViewItem).
+                Create(AddressOf CompareFileItems)
+
+    End Sub
+
+    Private Function CompareFileItems(
+        a As ListViewItem,
+        b As ListViewItem) As Integer
+
+        Dim result As Integer
+
+        Select Case _fileSortColumn
+
+            Case 1 ' Size in actual bytes.
+                result = CLng(a.SubItems(1).Tag).
+                    CompareTo(CLng(b.SubItems(1).Tag))
+
+            Case 2 ' File type.
+                result = StringComparer.CurrentCultureIgnoreCase.Compare(
+                    a.SubItems(2).Text, b.SubItems(2).Text)
+
+            Case 3 ' Actual modification timestamp.
+                result = CDate(a.SubItems(3).Tag).
+                    CompareTo(CDate(b.SubItems(3).Tag))
+
+            Case Else ' Filename.
+                result = StringComparer.CurrentCultureIgnoreCase.Compare(
+                    a.Text, b.Text)
+
+        End Select
+
+        If result <> 0 Then
+            Return If(_fileSortAscending,
+                      Math.Sign(result),
+                      -Math.Sign(result))
+        End If
+
+        ' Deterministic order when sizes or timestamps match.
+        Return StringComparer.CurrentCultureIgnoreCase.Compare(
+            a.Text, b.Text)
+
+    End Function
+
     Private Sub LoadFiles(folderPath As String)
+
+        'Suspend sorting until all new items have been added.
+        lvFiles.ListViewItemSorter = Nothing
 
         'Clear the previous file selection.
         lvFiles.Items.Clear()
@@ -312,21 +386,27 @@ Public Class DXFFileSelectionDialog
                 Dim sizeKB As Long =
             CLng(Math.Ceiling(info.Length / 1024.0))
 
-                item.SubItems.Add(sizeKB.ToString("N0") & " KB")
+                Dim sizeItem As ListViewItem.ListViewSubItem =
+                    item.SubItems.Add(sizeKB.ToString("N0") & " KB")
+                sizeItem.Tag = info.Length
 
                 'File type.
                 item.SubItems.Add(
             info.Extension.TrimStart("."c).ToUpperInvariant() & " File")
 
                 'Date modified.
-                item.SubItems.Add(
-            info.LastWriteTime.ToString("M/d/yyyy h:mm tt"))
+                Dim dateItem As ListViewItem.ListViewSubItem =
+                    item.SubItems.Add(
+                        info.LastWriteTime.ToString("M/d/yyyy h:mm tt"))
+                dateItem.Tag = info.LastWriteTimeUtc
 
                 lvFiles.Items.Add(item)
 
                 auto.Add(info.Name)
 
             Next
+
+            ApplyFileListSort()
 
         Finally
 

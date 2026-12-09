@@ -479,6 +479,12 @@
     <Compile Include="Forms\frmConvertCMDB.vb">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="Forms\frmCopy.Designer.vb">
+      <DependentUpon>frmCopy.vb</DependentUpon>
+    </Compile>
+    <Compile Include="Forms\frmCopy.vb">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="Forms\frmCreatePattern.Designer.vb">
       <DependentUpon>frmCreatePattern.vb</DependentUpon>
     </Compile>
@@ -503,6 +509,12 @@
     <Compile Include="Forms\frmMain.vb">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="Forms\frmMirror.Designer.vb">
+      <DependentUpon>frmMirror.vb</DependentUpon>
+    </Compile>
+    <Compile Include="Forms\frmMirror.vb">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="Forms\frmMove.Designer.vb">
       <DependentUpon>frmMove.vb</DependentUpon>
     </Compile>
@@ -519,6 +531,18 @@
       <DependentUpon>frmOpenProject.vb</DependentUpon>
     </Compile>
     <Compile Include="Forms\frmOpenProject.vb">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\frmRotate.Designer.vb">
+      <DependentUpon>frmRotate.vb</DependentUpon>
+    </Compile>
+    <Compile Include="Forms\frmRotate.vb">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\frmScale.Designer.vb">
+      <DependentUpon>frmScale.vb</DependentUpon>
+    </Compile>
+    <Compile Include="Forms\frmScale.vb">
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="Forms\frmSelectLayer.designer.vb">
@@ -707,6 +731,9 @@
     <EmbeddedResource Include="Forms\frmConvertCMDB.resx">
       <DependentUpon>frmConvertCMDB.vb</DependentUpon>
     </EmbeddedResource>
+    <EmbeddedResource Include="Forms\frmCopy.resx">
+      <DependentUpon>frmCopy.vb</DependentUpon>
+    </EmbeddedResource>
     <EmbeddedResource Include="Forms\frmCreatePattern.resx">
       <DependentUpon>frmCreatePattern.vb</DependentUpon>
     </EmbeddedResource>
@@ -720,6 +747,9 @@
       <DependentUpon>frmMain.vb</DependentUpon>
       <SubType>Designer</SubType>
     </EmbeddedResource>
+    <EmbeddedResource Include="Forms\frmMirror.resx">
+      <DependentUpon>frmMirror.vb</DependentUpon>
+    </EmbeddedResource>
     <EmbeddedResource Include="Forms\frmMove.resx">
       <DependentUpon>frmMove.vb</DependentUpon>
     </EmbeddedResource>
@@ -728,6 +758,12 @@
     </EmbeddedResource>
     <EmbeddedResource Include="Forms\frmOpenProject.resx">
       <DependentUpon>frmOpenProject.vb</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Forms\frmRotate.resx">
+      <DependentUpon>frmRotate.vb</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Forms\frmScale.resx">
+      <DependentUpon>frmScale.vb</DependentUpon>
     </EmbeddedResource>
     <EmbeddedResource Include="Forms\frmSelectLayer.resx">
       <DependentUpon>frmSelectLayer.vb</DependentUpon>

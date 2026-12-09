@@ -275,6 +275,7 @@ Public Class frmMain
             dockPanelEntityList.Visible = False
             dockPanelCreateHole.Visible = False
             dockPanelWorkZones.Visible = False
+            dpModify.Visible = False
             '==================================================
             ' GROUP 1 - FINAL GEOMETRY REGRESSION
             '==================================================
@@ -5315,7 +5316,7 @@ Public Class frmMain
     End Sub
 
     Private Sub BarButtonItem17_ItemClick(sender As Object, e As ItemClickEventArgs) Handles BarButtonItem17.ItemClick
-        frmMove.ShowDialog(Me)
+        frmScale.ShowDialog(Me)
 
 
     End Sub
@@ -8072,7 +8073,7 @@ Public Class frmMain
     End Function
 
     Private Sub ProfileBlend_ItemClick(sender As Object, e As ItemClickEventArgs) Handles ProfileBlend.ItemClick
-        'dockPanelEntityList.Show()
+
         PartGeometryBuilder.TestGeoCleanTolerance()
         PartGeometryBuilder.TestGeoCleanTolerance02()
         PartGeometryBuilder.TestGeoCleanTolerance03()
@@ -10754,8 +10755,20 @@ Public Class frmMain
 
     End Sub
 
+    ' Replace the existing SelectMM3SavePath function in frmMain.vb.
     Private Function SelectMM3SavePath(
-        Optional suggestedPath As String = Nothing) As String
+    Optional suggestedPath As String = Nothing) As String
+
+        ' A new MM3 model imported from DXF uses the source filename
+        ' as a suggestion only. Existing MM3 paths take precedence.
+        If String.IsNullOrWhiteSpace(suggestedPath) AndAlso
+       Not String.IsNullOrWhiteSpace(_selectedDxfPath) Then
+
+            suggestedPath =
+            System.IO.Path.GetFileNameWithoutExtension(
+                _selectedDxfPath) & ".mm3"
+
+        End If
 
         With dlgFileSaveDialog
             .Title = "Save WE-CIM Model"
