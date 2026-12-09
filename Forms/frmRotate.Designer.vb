@@ -21,8 +21,6 @@ Partial Class frmRotate
     Private Sub InitializeComponent()
         Dim resources As System.ComponentModel.ComponentResourceManager = New System.ComponentModel.ComponentResourceManager(GetType(frmRotate))
         Me.pcRotate1 = New DevExpress.XtraEditors.PanelControl()
-        Me.pcRotate2 = New DevExpress.XtraEditors.PanelControl()
-        Me.sbApply = New DevExpress.XtraEditors.SimpleButton()
         Me.vgRotate = New DevExpress.XtraVerticalGrid.VGridControl()
         Me.catRotateRefPoint = New DevExpress.XtraVerticalGrid.Rows.CategoryRow()
         Me.rowRefPointX = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
@@ -31,11 +29,13 @@ Partial Class frmRotate
         Me.rowRotateAngle = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
         Me.catRotateCopies = New DevExpress.XtraVerticalGrid.Rows.CategoryRow()
         Me.rowRotateCount = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
+        Me.pcRotate2 = New DevExpress.XtraEditors.PanelControl()
+        Me.sbApply = New DevExpress.XtraEditors.SimpleButton()
         CType(Me.pcRotate1, System.ComponentModel.ISupportInitialize).BeginInit()
         Me.pcRotate1.SuspendLayout()
+        CType(Me.vgRotate, System.ComponentModel.ISupportInitialize).BeginInit()
         CType(Me.pcRotate2, System.ComponentModel.ISupportInitialize).BeginInit()
         Me.pcRotate2.SuspendLayout()
-        CType(Me.vgRotate, System.ComponentModel.ISupportInitialize).BeginInit()
         Me.SuspendLayout()
         '
         'pcRotate1
@@ -47,27 +47,9 @@ Partial Class frmRotate
         Me.pcRotate1.Size = New System.Drawing.Size(264, 316)
         Me.pcRotate1.TabIndex = 0
         '
-        'pcRotate2
-        '
-        Me.pcRotate2.Controls.Add(Me.sbApply)
-        Me.pcRotate2.Dock = System.Windows.Forms.DockStyle.Bottom
-        Me.pcRotate2.Location = New System.Drawing.Point(0, 281)
-        Me.pcRotate2.Name = "pcRotate2"
-        Me.pcRotate2.Size = New System.Drawing.Size(264, 35)
-        Me.pcRotate2.TabIndex = 0
-        '
-        'sbApply
-        '
-        Me.sbApply.Dock = System.Windows.Forms.DockStyle.Fill
-        Me.sbApply.Location = New System.Drawing.Point(2, 2)
-        Me.sbApply.Name = "sbApply"
-        Me.sbApply.Size = New System.Drawing.Size(260, 31)
-        Me.sbApply.TabIndex = 0
-        Me.sbApply.Text = "Apply"
-        '
         'vgRotate
         '
-        Me.vgRotate.Cursor = System.Windows.Forms.Cursors.Default
+        Me.vgRotate.Cursor = System.Windows.Forms.Cursors.SizeNS
         Me.vgRotate.Dock = System.Windows.Forms.DockStyle.Fill
         Me.vgRotate.LayoutStyle = DevExpress.XtraVerticalGrid.LayoutViewStyle.SingleRecordView
         Me.vgRotate.Location = New System.Drawing.Point(2, 2)
@@ -113,6 +95,24 @@ Partial Class frmRotate
         Me.rowRotateCount.Name = "rowRotateCount"
         Me.rowRotateCount.Properties.Caption = "Count:"
         '
+        'pcRotate2
+        '
+        Me.pcRotate2.Controls.Add(Me.sbApply)
+        Me.pcRotate2.Dock = System.Windows.Forms.DockStyle.Bottom
+        Me.pcRotate2.Location = New System.Drawing.Point(0, 281)
+        Me.pcRotate2.Name = "pcRotate2"
+        Me.pcRotate2.Size = New System.Drawing.Size(264, 35)
+        Me.pcRotate2.TabIndex = 0
+        '
+        'sbApply
+        '
+        Me.sbApply.Dock = System.Windows.Forms.DockStyle.Fill
+        Me.sbApply.Location = New System.Drawing.Point(2, 2)
+        Me.sbApply.Name = "sbApply"
+        Me.sbApply.Size = New System.Drawing.Size(260, 31)
+        Me.sbApply.TabIndex = 0
+        Me.sbApply.Text = "Accept"
+        '
         'frmRotate
         '
         Me.AutoScaleDimensions = New System.Drawing.SizeF(6.0!, 13.0!)
@@ -127,9 +127,9 @@ Partial Class frmRotate
         Me.Text = "RotateSelected Entities"
         CType(Me.pcRotate1, System.ComponentModel.ISupportInitialize).EndInit()
         Me.pcRotate1.ResumeLayout(False)
+        CType(Me.vgRotate, System.ComponentModel.ISupportInitialize).EndInit()
         CType(Me.pcRotate2, System.ComponentModel.ISupportInitialize).EndInit()
         Me.pcRotate2.ResumeLayout(False)
-        CType(Me.vgRotate, System.ComponentModel.ISupportInitialize).EndInit()
         Me.ResumeLayout(False)
 
     End Sub

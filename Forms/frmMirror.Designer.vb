@@ -20,86 +20,57 @@ Partial Class frmMirror
     <System.Diagnostics.DebuggerStepThrough()> _
     Private Sub InitializeComponent()
         Me.pcMirror1 = New DevExpress.XtraEditors.PanelControl()
-        Me.pcMirror2 = New DevExpress.XtraEditors.PanelControl()
-        Me.vgNirror = New DevExpress.XtraVerticalGrid.VGridControl()
-        Me.sbApply = New DevExpress.XtraEditors.SimpleButton()
-        Me.catMirrorBehaveior = New DevExpress.XtraVerticalGrid.Rows.CategoryRow()
+        Me.vgMirror = New DevExpress.XtraVerticalGrid.VGridControl()
         Me.repMirrorMethod = New DevExpress.XtraEditors.Repository.RepositoryItemComboBox()
-        Me.rowMirrorMethod = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
         Me.repMirrorAction = New DevExpress.XtraEditors.Repository.RepositoryItemComboBox()
+        Me.catMirrorBehavior = New DevExpress.XtraVerticalGrid.Rows.CategoryRow()
+        Me.rowMirrorMethod = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
         Me.rowMirrorAction = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
         Me.catMirrorRefPoint1 = New DevExpress.XtraVerticalGrid.Rows.CategoryRow()
         Me.row1stRefX = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
         Me.row1stRefY = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
         Me.catMirrorRefPoint2 = New DevExpress.XtraVerticalGrid.Rows.CategoryRow()
-        Me.row2ndRexX = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
-        Me.row2ndrefY = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
+        Me.row2ndRefX = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
+        Me.row2ndRefY = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
+        Me.pcMirror2 = New DevExpress.XtraEditors.PanelControl()
+        Me.sbApply = New DevExpress.XtraEditors.SimpleButton()
         CType(Me.pcMirror1, System.ComponentModel.ISupportInitialize).BeginInit()
         Me.pcMirror1.SuspendLayout()
-        CType(Me.pcMirror2, System.ComponentModel.ISupportInitialize).BeginInit()
-        Me.pcMirror2.SuspendLayout()
-        CType(Me.vgNirror, System.ComponentModel.ISupportInitialize).BeginInit()
+        CType(Me.vgMirror, System.ComponentModel.ISupportInitialize).BeginInit()
         CType(Me.repMirrorMethod, System.ComponentModel.ISupportInitialize).BeginInit()
         CType(Me.repMirrorAction, System.ComponentModel.ISupportInitialize).BeginInit()
+        CType(Me.pcMirror2, System.ComponentModel.ISupportInitialize).BeginInit()
+        Me.pcMirror2.SuspendLayout()
         Me.SuspendLayout()
         '
         'pcMirror1
         '
-        Me.pcMirror1.Controls.Add(Me.vgNirror)
+        Me.pcMirror1.Controls.Add(Me.vgMirror)
         Me.pcMirror1.Dock = System.Windows.Forms.DockStyle.Fill
         Me.pcMirror1.Location = New System.Drawing.Point(0, 0)
         Me.pcMirror1.Name = "pcMirror1"
         Me.pcMirror1.Size = New System.Drawing.Size(284, 359)
         Me.pcMirror1.TabIndex = 0
         '
-        'pcMirror2
+        'vgMirror
         '
-        Me.pcMirror2.Controls.Add(Me.sbApply)
-        Me.pcMirror2.Dock = System.Windows.Forms.DockStyle.Bottom
-        Me.pcMirror2.Location = New System.Drawing.Point(0, 324)
-        Me.pcMirror2.Name = "pcMirror2"
-        Me.pcMirror2.Size = New System.Drawing.Size(284, 35)
-        Me.pcMirror2.TabIndex = 1
-        '
-        'vgNirror
-        '
-        Me.vgNirror.Cursor = System.Windows.Forms.Cursors.SizeNS
-        Me.vgNirror.Dock = System.Windows.Forms.DockStyle.Fill
-        Me.vgNirror.LayoutStyle = DevExpress.XtraVerticalGrid.LayoutViewStyle.SingleRecordView
-        Me.vgNirror.Location = New System.Drawing.Point(2, 2)
-        Me.vgNirror.Name = "vgNirror"
-        Me.vgNirror.RepositoryItems.AddRange(New DevExpress.XtraEditors.Repository.RepositoryItem() {Me.repMirrorMethod, Me.repMirrorAction})
-        Me.vgNirror.Rows.AddRange(New DevExpress.XtraVerticalGrid.Rows.BaseRow() {Me.catMirrorBehaveior, Me.rowMirrorMethod, Me.rowMirrorAction, Me.catMirrorRefPoint1, Me.row1stRefX, Me.row1stRefY, Me.catMirrorRefPoint2, Me.row2ndRexX, Me.row2ndrefY})
-        Me.vgNirror.Size = New System.Drawing.Size(280, 355)
-        Me.vgNirror.TabIndex = 0
-        '
-        'sbApply
-        '
-        Me.sbApply.Dock = System.Windows.Forms.DockStyle.Fill
-        Me.sbApply.Location = New System.Drawing.Point(2, 2)
-        Me.sbApply.Name = "sbApply"
-        Me.sbApply.Size = New System.Drawing.Size(280, 31)
-        Me.sbApply.TabIndex = 0
-        Me.sbApply.Text = "Apply"
-        '
-        'catMirrorBehaveior
-        '
-        Me.catMirrorBehaveior.Name = "catMirrorBehaveior"
-        Me.catMirrorBehaveior.Properties.Caption = "Mirroring Behavior"
+        Me.vgMirror.Cursor = System.Windows.Forms.Cursors.SizeNS
+        Me.vgMirror.Dock = System.Windows.Forms.DockStyle.Fill
+        Me.vgMirror.LayoutStyle = DevExpress.XtraVerticalGrid.LayoutViewStyle.SingleRecordView
+        Me.vgMirror.Location = New System.Drawing.Point(2, 2)
+        Me.vgMirror.Name = "vgMirror"
+        Me.vgMirror.RepositoryItems.AddRange(New DevExpress.XtraEditors.Repository.RepositoryItem() {Me.repMirrorMethod, Me.repMirrorAction})
+        Me.vgMirror.Rows.AddRange(New DevExpress.XtraVerticalGrid.Rows.BaseRow() {Me.catMirrorBehavior, Me.rowMirrorMethod, Me.rowMirrorAction, Me.catMirrorRefPoint1, Me.row1stRefX, Me.row1stRefY, Me.catMirrorRefPoint2, Me.row2ndRefX, Me.row2ndRefY})
+        Me.vgMirror.Size = New System.Drawing.Size(280, 355)
+        Me.vgMirror.TabIndex = 0
         '
         'repMirrorMethod
         '
         Me.repMirrorMethod.AutoHeight = False
         Me.repMirrorMethod.Buttons.AddRange(New DevExpress.XtraEditors.Controls.EditorButton() {New DevExpress.XtraEditors.Controls.EditorButton(DevExpress.XtraEditors.Controls.ButtonPredefines.Combo)})
-        Me.repMirrorMethod.Items.AddRange(New Object() {"About X", "About Y", "About Line"})
+        Me.repMirrorMethod.Items.AddRange(New Object() {"About X", "About Y", "About a Line"})
         Me.repMirrorMethod.Name = "repMirrorMethod"
         Me.repMirrorMethod.TextEditStyle = DevExpress.XtraEditors.Controls.TextEditStyles.DisableTextEditor
-        '
-        'rowMirrorMethod
-        '
-        Me.rowMirrorMethod.Name = "rowMirrorMethod"
-        Me.rowMirrorMethod.Properties.Caption = "Mirror Method"
-        Me.rowMirrorMethod.Properties.RowEdit = Me.repMirrorMethod
         '
         'repMirrorAction
         '
@@ -107,6 +78,17 @@ Partial Class frmMirror
         Me.repMirrorAction.Buttons.AddRange(New DevExpress.XtraEditors.Controls.EditorButton() {New DevExpress.XtraEditors.Controls.EditorButton(DevExpress.XtraEditors.Controls.ButtonPredefines.Combo)})
         Me.repMirrorAction.Items.AddRange(New Object() {"Move", "Copy"})
         Me.repMirrorAction.Name = "repMirrorAction"
+        '
+        'catMirrorBehavior
+        '
+        Me.catMirrorBehavior.Name = "catMirrorBehavior"
+        Me.catMirrorBehavior.Properties.Caption = "Mirroring Behavior"
+        '
+        'rowMirrorMethod
+        '
+        Me.rowMirrorMethod.Name = "rowMirrorMethod"
+        Me.rowMirrorMethod.Properties.Caption = "Mirror Method"
+        Me.rowMirrorMethod.Properties.RowEdit = Me.repMirrorMethod
         '
         'rowMirrorAction
         '
@@ -134,15 +116,33 @@ Partial Class frmMirror
         Me.catMirrorRefPoint2.Name = "catMirrorRefPoint2"
         Me.catMirrorRefPoint2.Properties.Caption = "2nd Ref. Point"
         '
-        'row2ndRexX
+        'row2ndRefX
         '
-        Me.row2ndRexX.Name = "row2ndRexX"
-        Me.row2ndRexX.Properties.Caption = "X:"
+        Me.row2ndRefX.Name = "row2ndRefX"
+        Me.row2ndRefX.Properties.Caption = "X:"
         '
-        'row2ndrefY
+        'row2ndRefY
         '
-        Me.row2ndrefY.Name = "row2ndrefY"
-        Me.row2ndrefY.Properties.Caption = "Y:"
+        Me.row2ndRefY.Name = "row2ndRefY"
+        Me.row2ndRefY.Properties.Caption = "Y:"
+        '
+        'pcMirror2
+        '
+        Me.pcMirror2.Controls.Add(Me.sbApply)
+        Me.pcMirror2.Dock = System.Windows.Forms.DockStyle.Bottom
+        Me.pcMirror2.Location = New System.Drawing.Point(0, 324)
+        Me.pcMirror2.Name = "pcMirror2"
+        Me.pcMirror2.Size = New System.Drawing.Size(284, 35)
+        Me.pcMirror2.TabIndex = 1
+        '
+        'sbApply
+        '
+        Me.sbApply.Dock = System.Windows.Forms.DockStyle.Fill
+        Me.sbApply.Location = New System.Drawing.Point(2, 2)
+        Me.sbApply.Name = "sbApply"
+        Me.sbApply.Size = New System.Drawing.Size(280, 31)
+        Me.sbApply.TabIndex = 0
+        Me.sbApply.Text = "Accept"
         '
         'frmMirror
         '
@@ -157,21 +157,21 @@ Partial Class frmMirror
         Me.Text = "Mirror Selected Entities"
         CType(Me.pcMirror1, System.ComponentModel.ISupportInitialize).EndInit()
         Me.pcMirror1.ResumeLayout(False)
-        CType(Me.pcMirror2, System.ComponentModel.ISupportInitialize).EndInit()
-        Me.pcMirror2.ResumeLayout(False)
-        CType(Me.vgNirror, System.ComponentModel.ISupportInitialize).EndInit()
+        CType(Me.vgMirror, System.ComponentModel.ISupportInitialize).EndInit()
         CType(Me.repMirrorMethod, System.ComponentModel.ISupportInitialize).EndInit()
         CType(Me.repMirrorAction, System.ComponentModel.ISupportInitialize).EndInit()
+        CType(Me.pcMirror2, System.ComponentModel.ISupportInitialize).EndInit()
+        Me.pcMirror2.ResumeLayout(False)
         Me.ResumeLayout(False)
 
     End Sub
 
     Friend WithEvents pcMirror1 As PanelControl
     Friend WithEvents pcMirror2 As PanelControl
-    Friend WithEvents vgNirror As DevExpress.XtraVerticalGrid.VGridControl
+    Friend WithEvents vgMirror As DevExpress.XtraVerticalGrid.VGridControl
     Friend WithEvents sbApply As SimpleButton
     Friend WithEvents repMirrorMethod As Repository.RepositoryItemComboBox
-    Friend WithEvents catMirrorBehaveior As DevExpress.XtraVerticalGrid.Rows.CategoryRow
+    Friend WithEvents catMirrorBehavior As DevExpress.XtraVerticalGrid.Rows.CategoryRow
     Friend WithEvents rowMirrorMethod As DevExpress.XtraVerticalGrid.Rows.EditorRow
     Friend WithEvents repMirrorAction As Repository.RepositoryItemComboBox
     Friend WithEvents rowMirrorAction As DevExpress.XtraVerticalGrid.Rows.EditorRow
@@ -179,6 +179,6 @@ Partial Class frmMirror
     Friend WithEvents row1stRefX As DevExpress.XtraVerticalGrid.Rows.EditorRow
     Friend WithEvents row1stRefY As DevExpress.XtraVerticalGrid.Rows.EditorRow
     Friend WithEvents catMirrorRefPoint2 As DevExpress.XtraVerticalGrid.Rows.CategoryRow
-    Friend WithEvents row2ndRexX As DevExpress.XtraVerticalGrid.Rows.EditorRow
-    Friend WithEvents row2ndrefY As DevExpress.XtraVerticalGrid.Rows.EditorRow
+    Friend WithEvents row2ndRefX As DevExpress.XtraVerticalGrid.Rows.EditorRow
+    Friend WithEvents row2ndRefY As DevExpress.XtraVerticalGrid.Rows.EditorRow
 End Class

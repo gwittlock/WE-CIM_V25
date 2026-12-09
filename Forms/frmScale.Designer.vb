@@ -46,7 +46,7 @@ Partial Class frmScale
         '
         'vgScale
         '
-        Me.vgScale.Cursor = System.Windows.Forms.Cursors.SizeNS
+        Me.vgScale.Cursor = System.Windows.Forms.Cursors.Default
         Me.vgScale.Dock = System.Windows.Forms.DockStyle.Fill
         Me.vgScale.LayoutStyle = DevExpress.XtraVerticalGrid.LayoutViewStyle.SingleRecordView
         Me.vgScale.Location = New System.Drawing.Point(2, 2)
@@ -93,7 +93,7 @@ Partial Class frmScale
         Me.sbApply.Name = "sbApply"
         Me.sbApply.Size = New System.Drawing.Size(280, 31)
         Me.sbApply.TabIndex = 0
-        Me.sbApply.Text = "Apply"
+        Me.sbApply.Text = "Accept"
         '
         'frmScale
         '

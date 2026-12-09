@@ -3875,7 +3875,8 @@ Public Module modEdit
         deltaY As Double,
         copyCount As Integer,
         rotationForCopy As Func(Of Long, RotationTransform),
-        autoIndexResolver As Func(Of Integer, Boolean?)) As Boolean
+        autoIndexResolver As Func(Of Integer, Boolean?),
+        Optional historyLabel As String = Nothing) As Boolean
 
         If history Is Nothing OrElse history.IsBusy OrElse
            geometry Is Nothing OrElse profiles Is Nothing OrElse
@@ -4066,7 +4067,10 @@ Public Module modEdit
                         If Not TryGetRotatedArcAngles(arc, rotation, startAngle, endAngle) Then Return False
                         arc.StartAngle = startAngle
                         arc.EndAngle = endAngle
+                        If rotation.IsMirror Then arc.IsClockwise = Not arc.IsClockwise
                     End If
+                    Dim circle = TryCast(entity, GeoCircle)
+                    If circle IsNot Nothing AndAlso rotation.IsMirror Then circle.IsClockwise = Not circle.IsClockwise
                 Next
             End If
 
@@ -4078,7 +4082,7 @@ Public Module modEdit
                 Dim copied As New GeoProfile With {
                     .ID = CInt(profileID),
                     .IsClosed = source.IsClosed,
-                    .SignedArea = source.SignedArea}
+                    .SignedArea = If(rotation IsNot Nothing AndAlso rotation.IsMirror, -source.SignedArea, source.SignedArea)}
                 For Each entity In source.Entities
                     copied.Entities.Add(entityMap(entity))
                 Next
@@ -4167,7 +4171,7 @@ Public Module modEdit
                 End Sub
 
             committed = history.RecordAppliedEdit(
-                If(rotationForCopy Is Nothing, "Copy", "Rotate"),
+                If(historyLabel, If(rotationForCopy Is Nothing, "Copy", "Rotate")),
                 Function()
                     before.Invoke()
                     Return True
@@ -4469,12 +4473,14 @@ Public Module modEdit
     ' positive angles rotate counterclockwise around the specified pivot.
     Private NotInheritable Class RotationTransform
         Public ReadOnly Degrees As Double
+        Public ReadOnly IsMirror As Boolean
         Private ReadOnly _x As Double
         Private ReadOnly _y As Double
         Private ReadOnly _cosine As Double
         Private ReadOnly _sine As Double
 
-        Public Sub New(x As Double, y As Double, angle As Double)
+        Public Sub New(x As Double, y As Double, angle As Double, Optional mirror As Boolean = False)
+            IsMirror = mirror
             _x = x
             _y = y
             Degrees = angle Mod 360.0R
@@ -4501,9 +4507,10 @@ Public Module modEdit
         End Sub
 
         Public Function Apply(x As Double, y As Double) As PointD
-            If Degrees = 0.0R Then Return New PointD(x, y)
+            If Degrees = 0.0R AndAlso Not IsMirror Then Return New PointD(x, y)
             Dim dx As Double = x - _x
             Dim dy As Double = y - _y
+            If IsMirror Then dy = -dy
             Return New PointD(_x + dx * _cosine - dy * _sine,
                               _y + dx * _sine + dy * _cosine)
         End Function
@@ -4512,26 +4519,51 @@ Public Module modEdit
     ' Shift both stored angles together, preserving the directed sweep
     ' (including a full circle represented by equal or 360°-apart angles).
     Private Function TryGetRotatedArcAngles(
-        arc As GeoArc,
-        rotation As RotationTransform,
-        ByRef startAngle As Double,
-        ByRef endAngle As Double) As Boolean
+    arc As GeoArc,
+    rotation As RotationTransform,
+    ByRef startAngle As Double,
+    ByRef endAngle As Double) As Boolean
 
-        If Not IsFinite(arc.Radius) OrElse arc.Radius <= 0.0R OrElse
-           Not IsFinite(arc.StartAngle) OrElse Not IsFinite(arc.EndAngle) Then Return False
+        If Not IsFinite(arc.Radius) OrElse
+       arc.Radius <= 0.0R OrElse
+       Not IsFinite(arc.StartAngle) OrElse
+       Not IsFinite(arc.EndAngle) Then
+
+            Return False
+
+        End If
 
         Dim originalSweep As Double = arc.SweepAngle
+
         If Not IsFinite(originalSweep) Then Return False
-        startAngle = arc.StartAngle + rotation.Degrees
-        endAngle = arc.EndAngle + rotation.Degrees
-        If Not IsFinite(startAngle) OrElse Not IsFinite(endAngle) Then Return False
 
-        ' Check the same sweep convention used by GeoArc.
+        startAngle =
+        If(rotation.IsMirror,
+           -arc.StartAngle,
+           arc.StartAngle) + rotation.Degrees
+
+        endAngle =
+        If(rotation.IsMirror,
+           -arc.EndAngle,
+           arc.EndAngle) + rotation.Degrees
+
+        If Not IsFinite(startAngle) OrElse
+       Not IsFinite(endAngle) Then Return False
+
+        Dim clockwise As Boolean =
+        arc.IsClockwise Xor rotation.IsMirror
+
         Dim radians As Double = Math.PI / 180.0R
-        Dim newSweep As Double = ToolShapes.Geometry2D.GetDirectedArcSweep(
-            startAngle * Math.PI / 180.0R, endAngle * Math.PI / 180.0R, arc.IsClockwise) / radians
 
-        Return IsFinite(newSweep) AndAlso Math.Abs(newSweep - originalSweep) <= 0.0000001R
+        Dim newSweep As Double =
+        ToolShapes.Geometry2D.GetDirectedArcSweep(
+            startAngle * radians,
+            endAngle * radians,
+            clockwise) / radians
+
+        Return IsFinite(newSweep) AndAlso
+           Math.Abs(newSweep - originalSweep) <= 0.0000001R
+
     End Function
 
     Private Function NormalizeRotationAngle(angle As Double) As Double
@@ -4559,9 +4591,9 @@ Public Module modEdit
         If Not IsValidMovePoint(destination) Then Return Nothing
 
         Dim newAngle As Double = hole.Angle
-        If canAutoIndex.Value AndAlso rotation.Degrees <> 0.0R Then
+        If canAutoIndex.Value AndAlso (rotation.Degrees <> 0.0R OrElse rotation.IsMirror) Then
             newAngle = NormalizeRotationAngle(
-                NormalizeRotationAngle(hole.Angle) + rotation.Degrees)
+                If(rotation.IsMirror, -NormalizeRotationAngle(hole.Angle), NormalizeRotationAngle(hole.Angle)) + rotation.Degrees)
         End If
 
         ' Angle is the orientation of a Single Hole. Pattern-specific
@@ -4588,13 +4620,68 @@ Public Module modEdit
         copyCount As Integer,
         connectionTolerance As Double,
         autoIndexResolver As Func(Of Integer, Boolean?)) As Boolean
+        Return TransformGeometryWithUndo(history, geometry, profiles, manufacturingGeometry, partFeatures, assignments, nextFeatureID, selection, referenceX, referenceY, angle, copyCount, connectionTolerance, autoIndexResolver, False)
+    End Function
+
+    Public Function MirrorGeometryWithUndo(
+        history As UndoRedoHistory,
+        geometry As List(Of GeoEntity),
+        profiles As List(Of GeoProfile),
+        manufacturingGeometry As List(Of MachiningFeature),
+        partFeatures As List(Of MachiningFeature),
+        assignments As List(Of MM3WorkZoneAssignment),
+        nextFeatureID As Func(Of Integer),
+        selection As IEnumerable(Of isSelectable),
+        referenceX As Double,
+        referenceY As Double,
+        referenceX2 As Double,
+        referenceY2 As Double,
+        mirrorMethod As String,
+        mirrorAction As String,
+        connectionTolerance As Double,
+        autoIndexResolver As Func(Of Integer, Boolean?)) As Boolean
+        If Not IsFinite(referenceX) OrElse Not IsFinite(referenceY) Then Return False
+        Dim angle As Double
+        Select Case mirrorMethod
+            Case "About X"
+                angle = 0
+            Case "About Y"
+                angle = 180
+            Case "About a Line", "About Line"
+                If Not IsFinite(referenceX2) OrElse Not IsFinite(referenceY2) Then Return False
+                Dim dx = referenceX2 - referenceX
+                Dim dy = referenceY2 - referenceY
+                If Not IsFinite(dx) OrElse Not IsFinite(dy) OrElse (dx = 0 AndAlso dy = 0) Then Return False
+                angle = 2 * Math.Atan2(dy, dx) * 180 / Math.PI
+            Case Else
+                Return False
+        End Select
+        If mirrorAction <> "Move" AndAlso mirrorAction <> "Copy" Then Return False
+        Return TransformGeometryWithUndo(history, geometry, profiles, manufacturingGeometry, partFeatures, assignments, nextFeatureID, selection, referenceX, referenceY, angle, If(mirrorAction = "Copy", 1, 0), connectionTolerance, autoIndexResolver, True)
+    End Function
+
+    Private Function TransformGeometryWithUndo(
+        history As UndoRedoHistory,
+        geometry As List(Of GeoEntity),
+        profiles As List(Of GeoProfile),
+        manufacturingGeometry As List(Of MachiningFeature),
+        partFeatures As List(Of MachiningFeature),
+        assignments As List(Of MM3WorkZoneAssignment),
+        nextFeatureID As Func(Of Integer),
+        selection As IEnumerable(Of isSelectable),
+        referenceX As Double,
+        referenceY As Double,
+        angle As Double,
+        copyCount As Integer,
+        connectionTolerance As Double,
+        autoIndexResolver As Func(Of Integer, Boolean?), mirror As Boolean) As Boolean
 
         If history Is Nothing OrElse history.IsBusy OrElse
            geometry Is Nothing OrElse profiles Is Nothing OrElse
            manufacturingGeometry Is Nothing OrElse selection Is Nothing Then Return False
 
         If Not IsFinite(referenceX) OrElse Not IsFinite(referenceY) OrElse
-           Not IsFinite(angle) OrElse angle = 0.0R OrElse copyCount < 0 OrElse
+           Not IsFinite(angle) OrElse (angle = 0.0R AndAlso Not mirror) OrElse copyCount < 0 OrElse
            Not IsFinite(connectionTolerance) OrElse connectionTolerance < 0.0R Then Return False
 
         Dim selected As List(Of isSelectable) = selection.ToList()
@@ -4613,11 +4700,11 @@ Public Module modEdit
                 manufacturingGeometry, partFeatures, assignments, nextFeatureID, selected,
                 0.0R, 0.0R, copyCount,
                 Function(index As Long) New RotationTransform(
-                    referenceX, referenceY, reducedAngle * CDbl(index)), autoIndexResolver)
+                    referenceX, referenceY, reducedAngle * CDbl(index), mirror), autoIndexResolver, If(mirror, "Mirror", "Rotate"))
         End If
 
         ' Count zero is an in-place rotation, retaining existing identities.
-        Dim rotation As New RotationTransform(referenceX, referenceY, angle)
+        Dim rotation As New RotationTransform(referenceX, referenceY, angle, mirror)
         Dim entities As New HashSet(Of GeoEntity)(geometry.Where(Function(e) e IsNot Nothing))
         Dim modelProfiles As New HashSet(Of GeoProfile)(profiles.Where(Function(p) p IsNot Nothing))
         Dim features As New HashSet(Of MachiningFeature)(manufacturingGeometry)
@@ -4725,7 +4812,13 @@ Public Module modEdit
             For Each entry In arcAngles
                 entry.Key.StartAngle = entry.Value.StartAngle
                 entry.Key.EndAngle = entry.Value.EndAngle
+                If mirror Then entry.Key.IsClockwise = Not entry.Key.IsClockwise
             Next
+            If mirror Then
+                For Each circle In selectedEntities.OfType(Of GeoCircle)()
+                    circle.IsClockwise = Not circle.IsClockwise
+                Next
+            End If
 
             For Each profile In affectedProfiles
                 ' A rigid rotation leaves the original closure and signed
@@ -4733,6 +4826,7 @@ Public Module modEdit
                 If profile.Entities.All(Function(e) selectedEntities.Contains(e)) Then
                     If profile.IsClosed AndAlso
                        Not IsProfileGeometricallyClosed(profile, connectionTolerance) Then Return False
+                    If mirror Then profile.SignedArea = -profile.SignedArea
                 Else
                     UpdateProfileGeometry(profile, connectionTolerance)
                     If Not IsFinite(profile.SignedArea) Then Return False
@@ -4744,7 +4838,7 @@ Public Module modEdit
             Next
 
             Dim after As Action = CaptureRotateState(capturedEntities, capturedProfiles, selectedHoles)
-            committed = history.RecordAppliedEdit("Rotate",
+            committed = history.RecordAppliedEdit(If(mirror, "Mirror", "Rotate"),
                 Function()
                     before.Invoke()
                     Return True
@@ -4774,10 +4868,17 @@ Public Module modEdit
             Dim current = arc
             Dim startAngle As Double = current.StartAngle
             Dim endAngle As Double = current.EndAngle
+            Dim clockwise As Boolean = current.IsClockwise
             extras.Add(Sub()
                            current.StartAngle = startAngle
                            current.EndAngle = endAngle
+                           current.IsClockwise = clockwise
                        End Sub)
+        Next
+        For Each circle In entities.OfType(Of GeoCircle)()
+            Dim current = circle
+            Dim clockwise = current.IsClockwise
+            extras.Add(Sub() current.IsClockwise = clockwise)
         Next
         For Each hole In holes
             Dim current = hole
@@ -5019,5 +5120,121 @@ Public Module modEdit
     End Sub
 
 #End Region
+
+    Public Sub TestMirrorUndoRedo()
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+        Dim check As Action(Of String, Boolean) =
+            Sub(label As String, condition As Boolean)
+                If condition Then
+                    passed += 1
+                    Debug.WriteLine("PASS | " & label)
+                Else
+                    failed += 1
+                    Debug.WriteLine("FAIL | " & label)
+                End If
+            End Sub
+        Dim near As Func(Of Double, Double, Boolean) =
+            Function(actual, expected) Math.Abs(actual - expected) <= 0.00000001R
+
+        Debug.WriteLine("===== MIRROR UNDO REDO TEST =====")
+        Dim history As New UndoRedoHistory
+        Dim p1 As New GeoPoint With {.X = 2, .Y = 3}
+        Dim p2 As New GeoPoint With {.X = 6, .Y = 3}
+        Dim p3 As New GeoPoint With {.X = 6, .Y = 5}
+        Dim p4 As New GeoPoint With {.X = 2, .Y = 5}
+        Dim l1 As New GeoLine With {.StartPoint = p1, .EndPoint = p2, .Selected = True}
+        Dim l2 As New GeoLine With {.StartPoint = p2, .EndPoint = p3}
+        Dim l3 As New GeoLine With {.StartPoint = p3, .EndPoint = p4}
+        Dim l4 As New GeoLine With {.StartPoint = p4, .EndPoint = p1}
+        Dim profile As New GeoProfile With {.ID = 10, .IsClosed = True, .SignedArea = 8}
+        profile.Entities.AddRange(New GeoEntity() {l1, l2, l3, l4})
+        For Each entity In profile.Entities
+            profile.Segments.Add(New GeoProfileSegment With {.Entity = entity})
+        Next
+        Dim circle As New GeoCircle With {
+            .Center = New GeoPoint With {.X = 4, .Y = 3}, .Radius = 0.25R, .IsClockwise = True}
+        Dim arc As New GeoArc With {
+            .Center = New GeoPoint With {.X = 8, .Y = 3},
+            .StartPoint = New GeoPoint With {.X = 9, .Y = 3},
+            .EndPoint = New GeoPoint With {.X = 8, .Y = 2},
+            .StartAngle = 0, .EndAngle = 270, .Radius = 1, .IsClockwise = True}
+        Dim fixedHole As New HoleFeature With {
+            .ID = 100, .X = 4, .Y = 3, .Angle = 90,
+            .ToolSetupMemberID = 1, .IsSelected = True, .SourceGeometryID = circle.ID}
+        Dim autoHole As New HoleFeature With {
+            .ID = 101, .X = 6, .Y = 3, .Angle = 350, .ToolSetupMemberID = 2}
+        autoHole.Parameters.CannedCycle = True
+        Dim geometry As New List(Of GeoEntity) From {l1, l2, l3, l4, circle, arc}
+        Dim profiles As New List(Of GeoProfile) From {profile}
+        Dim features As New List(Of MachiningFeature) From {fixedHole, autoHole}
+        Dim partFeatures As New List(Of MachiningFeature) From {fixedHole}
+        Dim assignments As New List(Of MM3WorkZoneAssignment) From {
+            New MM3WorkZoneAssignment With {.Entity = profile, .WorkZoneIndex = 1},
+            New MM3WorkZoneAssignment With {.Entity = fixedHole, .WorkZoneIndex = 2}}
+        Dim allocate As Func(Of Integer) = Function() features.Max(Function(f) f.ID) + 1
+        Dim resolve As Func(Of Integer, Boolean?) =
+            Function(id As Integer) As Boolean?
+                Select Case id
+                    Case 1
+                        Return False
+                    Case 2
+                        Return True
+                    Case Else
+                        Return Nothing
+                End Select
+            End Function
+        Dim all As isSelectable() = {profile, l1, circle, arc, fixedHole, autoHole}
+        Dim originalSweep As Double = arc.SweepAngle
+
+        Dim run As Func(Of String, String, Double, Double, Boolean) =
+            Function(method, action, x2, y2) MirrorGeometryWithUndo(history, geometry, profiles,
+                features, partFeatures, assignments, allocate, all, 2, 3, x2, y2, method, action, 0.000001R, resolve)
+        Dim ok = run("About X", "Move", 0, 0)
+        check("Mirror X mixed selection", ok)
+        If ok Then
+            check("Horizontal axis and shared endpoints", p2.X = 6 AndAlso p2.Y = 3 AndAlso p3.Y = 1 AndAlso l2.StartPoint Is p2)
+            check("Profile winding", profile.IsClosed AndAlso profile.SignedArea = -8)
+            check("Arc sweep and direction", near(arc.SweepAngle, originalSweep) AndAlso Not arc.IsClockwise AndAlso arc.EndPoint.Y = 4)
+            check("Circle winding", Not circle.IsClockwise AndAlso circle.Radius = 0.25R)
+            check("Fixed and auto-index orientations", fixedHole.Angle = 90 AndAlso autoHole.Angle = 10)
+            check("Mirror history label", history.UndoDescription = "Mirror" AndAlso history.UndoCount = 1)
+            check("Undo restores winding and orientation", history.Undo() AndAlso arc.IsClockwise AndAlso circle.IsClockwise AndAlso profile.SignedArea = 8 AndAlso autoHole.Angle = 350)
+            check("Redo restores reflection", history.Redo() AndAlso Not arc.IsClockwise AndAlso p3.Y = 1)
+            check("Undo before copy", history.Undo())
+        End If
+        ok = run("About Y", "Copy", 0, 0)
+        check("Mirror Y copy accepted", ok)
+        If ok Then
+            Dim cp = DirectCast(geometry(6), GeoLine)
+            Dim ca = DirectCast(geometry(11), GeoArc)
+            Dim ch = DirectCast(features(3), HoleFeature)
+            check("Vertical axis reflection", cp.EndPoint.X = -2 AndAlso cp.EndPoint.Y = 3)
+            check("Original selection unchanged", l1.Selected AndAlso Not cp.Selected AndAlso p2.X = 6)
+            check("Copy profile winding", profiles(1).SignedArea = -8 AndAlso profiles(1).IsClosed)
+            check("Copy arc direction and sweep", Not ca.IsClockwise AndAlso near(ca.SweepAngle, originalSweep))
+            check("Copy circle direction", Not DirectCast(geometry(10), GeoCircle).IsClockwise)
+            check("Copy fixed and auto orientation", DirectCast(features(2), HoleFeature).Angle = 90 AndAlso ch.Angle = 190)
+            check("Copy assignment and source", assignments.Count = 4 AndAlso DirectCast(features(2), HoleFeature).SourceGeometryID = geometry(10).ID)
+            check("One copy transaction", history.UndoCount = 1 AndAlso history.UndoDescription = "Mirror")
+            check("Undo removes copies", history.Undo() AndAlso geometry.Count = 6 AndAlso features.Count = 2)
+            check("Redo restores copies", history.Redo() AndAlso geometry(6) Is cp)
+            check("Undo before diagonal", history.Undo())
+        End If
+        ok = run("About a Line", "Move", 3, 4)
+        check("Diagonal accepted", ok)
+        If ok Then
+            check("Diagonal swaps relative coordinates", near(p2.X, 2) AndAlso near(p2.Y, 7))
+            check("Diagonal auto orientation", near(autoHole.Angle, 100))
+            check("Diagonal undo", history.Undo())
+        End If
+        check("Coincident points rejected", Not run("About a Line", "Move", 2, 3))
+        check("Invalid method rejected", Not run("Invalid", "Move", 0, 0))
+        check("Invalid action rejected", Not run("About X", "Invalid", 0, 0))
+        check("Invalid coordinate rejected", Not run("About a Line", "Copy", Double.NaN, 3))
+        Debug.WriteLine("Passed: " & passed.ToString())
+        Debug.WriteLine("Failed: " & failed.ToString())
+        Debug.WriteLine("====================================")
+    End Sub
 
 End Module

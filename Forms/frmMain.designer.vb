@@ -3374,9 +3374,9 @@ Partial Class frmMain
         '
         Me.defaultToolTipController1.SetAllowHtmlText(Me.ToolStripContainer1.TopToolStripPanel, DevExpress.Utils.DefaultBoolean.[Default])
         Me.ToolStripContainer1.TopToolStripPanel.BackColor = System.Drawing.SystemColors.ControlDark
-        Me.ToolStripContainer1.TopToolStripPanel.Controls.Add(Me.tbUndo)
         Me.ToolStripContainer1.TopToolStripPanel.Controls.Add(Me.tbView)
         Me.ToolStripContainer1.TopToolStripPanel.Controls.Add(Me.tbSelect)
+        Me.ToolStripContainer1.TopToolStripPanel.Controls.Add(Me.tbUndo)
         Me.ToolStripContainer1.TopToolStripPanel.MaximumSize = New System.Drawing.Size(0, 33)
         '
         'splitContainerControl
@@ -3608,10 +3608,10 @@ Partial Class frmMain
         Me.tbUndo.GripMargin = New System.Windows.Forms.Padding(6)
         Me.tbUndo.ImageScalingSize = New System.Drawing.Size(24, 24)
         Me.tbUndo.Items.AddRange(New System.Windows.Forms.ToolStripItem() {Me.tbUndo_Undo, Me.tbUndo_Redo})
-        Me.tbUndo.Location = New System.Drawing.Point(977, 0)
+        Me.tbUndo.Location = New System.Drawing.Point(949, 0)
         Me.tbUndo.Name = "tbUndo"
         Me.HelpProvider1.SetShowHelp(Me.tbUndo, True)
-        Me.tbUndo.Size = New System.Drawing.Size(107, 31)
+        Me.tbUndo.Size = New System.Drawing.Size(76, 31)
         Me.tbUndo.TabIndex = 8
         '
         'tbUndo_Undo

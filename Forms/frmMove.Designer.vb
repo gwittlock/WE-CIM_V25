@@ -49,6 +49,7 @@ Partial Class frmMove
         '
         'VGridControl1
         '
+        Me.VGridControl1.Cursor = System.Windows.Forms.Cursors.SizeNS
         Me.VGridControl1.Dock = System.Windows.Forms.DockStyle.Fill
         Me.VGridControl1.LayoutStyle = DevExpress.XtraVerticalGrid.LayoutViewStyle.SingleRecordView
         Me.VGridControl1.Location = New System.Drawing.Point(2, 2)
@@ -105,7 +106,7 @@ Partial Class frmMove
         Me.sbApply.Name = "sbApply"
         Me.sbApply.Size = New System.Drawing.Size(276, 31)
         Me.sbApply.TabIndex = 3
-        Me.sbApply.Text = "Apply"
+        Me.sbApply.Text = "Accept"
         '
         'frmMove
         '
