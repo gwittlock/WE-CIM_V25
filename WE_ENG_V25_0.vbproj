@@ -497,6 +497,12 @@
     <Compile Include="Forms\frmEntityProperties.vb">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="Forms\frmFillet.Designer.vb">
+      <DependentUpon>frmFillet.vb</DependentUpon>
+    </Compile>
+    <Compile Include="Forms\frmFillet.vb">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="Forms\frmLayers.designer.vb">
       <DependentUpon>frmLayers.vb</DependentUpon>
     </Compile>
@@ -555,6 +561,18 @@
       <DependentUpon>frmSelectTool.vb</DependentUpon>
     </Compile>
     <Compile Include="Forms\frmSelectTool.vb">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\frmSplit.Designer.vb">
+      <DependentUpon>frmSplit.vb</DependentUpon>
+    </Compile>
+    <Compile Include="Forms\frmSplit.vb">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\frmTrimExtend.Designer.vb">
+      <DependentUpon>frmTrimExtend.vb</DependentUpon>
+    </Compile>
+    <Compile Include="Forms\frmTrimExtend.vb">
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="Forms\frmWorkZones.Designer.vb">
@@ -740,6 +758,9 @@
     <EmbeddedResource Include="Forms\frmEntityProperties.resx">
       <DependentUpon>frmEntityProperties.vb</DependentUpon>
     </EmbeddedResource>
+    <EmbeddedResource Include="Forms\frmFillet.resx">
+      <DependentUpon>frmFillet.vb</DependentUpon>
+    </EmbeddedResource>
     <EmbeddedResource Include="Forms\frmLayers.resx">
       <DependentUpon>frmLayers.vb</DependentUpon>
     </EmbeddedResource>
@@ -770,6 +791,12 @@
     </EmbeddedResource>
     <EmbeddedResource Include="Forms\frmSelectTool.resx">
       <DependentUpon>frmSelectTool.vb</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Forms\frmSplit.resx">
+      <DependentUpon>frmSplit.vb</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Forms\frmTrimExtend.resx">
+      <DependentUpon>frmTrimExtend.vb</DependentUpon>
     </EmbeddedResource>
     <EmbeddedResource Include="Forms\frmWorkZones.resx">
       <DependentUpon>frmWorkZones.vb</DependentUpon>

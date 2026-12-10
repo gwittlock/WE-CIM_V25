@@ -81,6 +81,7 @@ Partial Class frmMirror
         '
         'catMirrorBehavior
         '
+        Me.catMirrorBehavior.Height = 18
         Me.catMirrorBehavior.Name = "catMirrorBehavior"
         Me.catMirrorBehavior.Properties.Caption = "Mirroring Behavior"
         '
