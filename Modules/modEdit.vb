@@ -4187,6 +4187,102 @@ Public Module modEdit
 
     End Function
 
+
+    Public Function CreateMultipleGeometryWithUndo(Of T As Class)(
+    history As UndoRedoHistory,
+    collection As List(Of T),
+    newEntities As IEnumerable(Of T),
+    historyLabel As String) As Boolean
+
+        If history Is Nothing OrElse
+       history.IsBusy OrElse
+       collection Is Nothing OrElse
+       newEntities Is Nothing Then
+
+            Return False
+
+        End If
+
+        Dim itemsToAdd As List(Of T) = newEntities.ToList()
+
+        If itemsToAdd.Count = 0 Then Return False
+
+        ' Validate all objects before modifying the collection.
+        For i As Integer = 0 To itemsToAdd.Count - 1
+
+            Dim item As T = itemsToAdd(i)
+
+            If item Is Nothing Then Return False
+
+            ' Reject objects already in the collection.
+            If collection.Any(
+            Function(existing)
+                Return Object.ReferenceEquals(existing, item)
+            End Function) Then
+
+                Return False
+
+            End If
+
+            ' Reject duplicate objects within the new collection.
+            For j As Integer = 0 To i - 1
+
+                If Object.ReferenceEquals(itemsToAdd(j), item) Then
+                    Return False
+                End If
+
+            Next
+
+        Next
+
+        Dim originalItems As List(Of T) = collection.ToList()
+
+        Dim committed As Boolean = False
+
+        Try
+
+            collection.AddRange(itemsToAdd)
+
+            Dim resultingItems As List(Of T) = collection.ToList()
+
+            committed = history.RecordAppliedEdit(
+            historyLabel,
+            Function()
+
+                collection.Clear()
+                collection.AddRange(originalItems)
+
+                Return True
+
+            End Function,
+            Function()
+
+                collection.Clear()
+                collection.AddRange(resultingItems)
+
+                Return True
+
+            End Function)
+
+            Return committed
+
+        Finally
+
+            If Not committed Then
+
+                collection.Clear()
+                collection.AddRange(originalItems)
+
+            End If
+
+        End Try
+
+    End Function
+
+
+
+
+
     Private Sub RestoreCopyList(Of T)(target As List(Of T), source As List(Of T))
         target.Clear()
         target.AddRange(source)
@@ -5562,5 +5658,69 @@ Public Module modEdit
 
 #End Region
 
+#Region "Geometry Creation Transaction"
+
+    Public Function CreateGeometryWithUndo(Of T As Class)(
+        history As UndoRedoHistory,
+        collection As List(Of T),
+        newEntity As T,
+        historyLabel As String) As Boolean
+
+        If history Is Nothing OrElse
+           history.IsBusy OrElse
+           collection Is Nothing OrElse
+           newEntity Is Nothing Then Return False
+
+        'Reject an object already present in the model.
+        If collection.Any(
+            Function(item) Object.ReferenceEquals(
+                item, newEntity)) Then Return False
+
+        'Capture the original collection.
+        Dim originalItems As List(Of T) =
+            collection.ToList()
+
+        Dim committed As Boolean = False
+
+        Try
+
+            'Insert the new object.
+            collection.Add(newEntity)
+
+            'Capture the resulting collection.
+            Dim resultingItems As List(Of T) =
+                collection.ToList()
+
+            committed = history.RecordAppliedEdit(
+                historyLabel,
+                Function()
+                    collection.Clear()
+                    collection.AddRange(originalItems)
+                    Return True
+                End Function,
+                Function()
+                    collection.Clear()
+                    collection.AddRange(resultingItems)
+                    Return True
+                End Function)
+
+            Return committed
+
+        Finally
+
+            'Restore the original collection if the
+            'transaction could not be recorded.
+            If Not committed Then
+
+                collection.Clear()
+                collection.AddRange(originalItems)
+
+            End If
+
+        End Try
+
+    End Function
+
+#End Region
 
 End Module

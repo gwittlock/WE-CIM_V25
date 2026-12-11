@@ -769,12 +769,11 @@
         Return True
 
     End Function
-
     Public Shared Function TryGetDoubleTangentArc(
     startSelection As TangentSelection,
     endSelection As TangentSelection,
     radius As Double,
-    isClockwise As Boolean,
+   ByVal isClockwise As Boolean,
     isLarge As Boolean,
     ByRef centerX As Double,
     ByRef centerY As Double,
@@ -785,8 +784,8 @@
 ) As Boolean
 
         If radius <= 0 OrElse
-           Double.IsNaN(radius) OrElse
-           Double.IsInfinity(radius) Then
+       Double.IsNaN(radius) OrElse
+       Double.IsInfinity(radius) Then
 
             Return False
 
@@ -802,14 +801,14 @@
         Dim arc2 As GeoArc = Nothing
 
         If Not TryGetCircularGeometry(
-            startSelection, center1, radius1, arc1) Then
+        startSelection, center1, radius1, arc1) Then
 
             Return False
 
         End If
 
         If Not TryGetCircularGeometry(
-            endSelection, center2, radius2, arc2) Then
+        endSelection, center2, radius2, arc2) Then
 
             Return False
 
@@ -845,12 +844,12 @@
 
                 'Calculate candidate Arc centers.
                 Dim candidates = GetCircleIntersections(
-                    center1.X,
-                    center1.Y,
-                    distance1,
-                    center2.X,
-                    center2.Y,
-                    distance2)
+                center1.X,
+                center1.Y,
+                distance1,
+                center2.X,
+                center2.Y,
+                distance2)
 
                 For Each candidate In candidates
 
@@ -865,9 +864,9 @@
 
                     'Calculate Start Tan contact.
                     If Not TryGetTangentContact(
-                        cx, cy, radius,
-                        center1, radius1, arc1,
-                        external1, sx, sy) Then
+                    cx, cy, radius,
+                    center1, radius1, arc1,
+                    external1, sx, sy) Then
 
                         Continue For
 
@@ -875,9 +874,9 @@
 
                     'Calculate End Tan contact.
                     If Not TryGetTangentContact(
-                        cx, cy, radius,
-                        center2, radius2, arc2,
-                        external2, ex, ey) Then
+                    cx, cy, radius,
+                    center2, radius2, arc2,
+                    external2, ex, ey) Then
 
                         Continue For
 
@@ -887,89 +886,63 @@
                     Dim dx As Double = ex - sx
                     Dim dy As Double = ey - sy
 
-                    Dim tolerance As Double = radius * 0.000000000001
+                    Dim tolerance As Double =
+                    radius * 0.000000000001
 
                     If dx * dx + dy * dy <=
-                       tolerance * tolerance Then
+                   tolerance * tolerance Then
 
                         Continue For
 
                     End If
 
-                    'Calculate candidate angular sweep.
+                    'Calculate candidate endpoint angles.
                     Dim startAngle As Double =
-                        NormalizeAngle(
-                            Math.Atan2(sy - cy, sx - cx) *
-                            180.0 / Math.PI)
+                    NormalizeAngle(
+                        Math.Atan2(sy - cy, sx - cx) *
+                        180.0 / Math.PI)
 
                     Dim endAngle As Double =
-                        NormalizeAngle(
-                            Math.Atan2(ey - cy, ex - cx) *
-                            180.0 / Math.PI)
+                    NormalizeAngle(
+                        Math.Atan2(ey - cy, ex - cx) *
+                        180.0 / Math.PI)
 
-                    Dim sweep As Double
+                    'Reject invalid angular geometry.
+                    If Not AreFinite(startAngle, endAngle) OrElse
+                   startAngle = endAngle Then
 
-                    If isClockwise Then
-
-                        sweep = NormalizeAngle(
-                            startAngle - endAngle)
-
-                    Else
-
-                        sweep = NormalizeAngle(
-                            endAngle - startAngle)
-
-                    End If
-
-                    'Reject non-finite or zero angular sweeps.
-                    If Not AreFinite(sweep) OrElse sweep <= 0.0 Then
                         Continue For
-                    End If
-
-                    'Apply the operator's Small/Large selection.
-                    If isLarge Then
-
-                        If sweep < 180.0 - AngleTolerance Then
-                            Continue For
-                        End If
-
-                    Else
-
-                        If sweep > 180.0 + AngleTolerance Then
-                            Continue For
-                        End If
 
                     End If
 
                     'Score both tangent contact points against
-                    'the operator's graphical pick locations.
+                    'the operator's original graphical picks.
                     Dim startDX As Double =
-                        sx - startSelection.PickPoint.X
+                    sx - startSelection.PickPoint.X
 
                     Dim startDY As Double =
-                        sy - startSelection.PickPoint.Y
+                    sy - startSelection.PickPoint.Y
 
                     Dim endDX As Double =
-                        ex - endSelection.PickPoint.X
+                    ex - endSelection.PickPoint.X
 
                     Dim endDY As Double =
-                        ey - endSelection.PickPoint.Y
+                    ey - endSelection.PickPoint.Y
 
                     Dim score As Double =
-                        Math.Sqrt(
-                            startDX * startDX +
-                            startDY * startDY) +
-                        Math.Sqrt(
-                            endDX * endDX +
-                            endDY * endDY)
+                    Math.Sqrt(
+                        startDX * startDX +
+                        startDY * startDY) +
+                    Math.Sqrt(
+                        endDX * endDX +
+                        endDY * endDY)
 
-
-
-                    'Reject non-finite candidate scores.
                     If Not AreFinite(score) Then
                         Continue For
                     End If
 
+                    'Retain the geometric solution closest
+                    'to both graphical pick locations.
                     If score < bestScore Then
 
                         bestScore = score
@@ -993,8 +966,78 @@
 
         Next
 
+        ' If Not found Then Return False
+
+        ' 'The physical geometry has now been established.
+        ' 'Determine the direction required to produce
+        ' 'the requested Small or Large Arc.
+
+        ' Dim selectedStartAngle As Double =
+        ' NormalizeAngle(
+        '     Math.Atan2(
+        '         startY - centerY,
+        '         startX - centerX) *
+        '     180.0 / Math.PI)
+
+        ' Dim selectedEndAngle As Double =
+        ' NormalizeAngle(
+        '     Math.Atan2(
+        '         endY - centerY,
+        '         endX - centerX) *
+        '     180.0 / Math.PI)
+
+        ' Dim clockwiseSweep As Double =
+        ' NormalizeAngle(
+        '     selectedStartAngle - selectedEndAngle)
+
+        ' Dim counterClockwiseSweep As Double =
+        ' NormalizeAngle(
+        '     selectedEndAngle - selectedStartAngle)
+
+        ' If Not AreFinite(
+        ' clockwiseSweep,
+        ' counterClockwiseSweep) Then
+
+        '     Return False
+
+        ' End If
+
+        ' If clockwiseSweep <= 0.0 OrElse
+        'counterClockwiseSweep <= 0.0 Then
+
+        '     Return False
+
+        ' End If
+
+        ' 'For a semicircle, both directions satisfy
+        ' 'the requested sweep size.
+        ' 'Retain the supplied direction in this case.
+        ' If Math.Abs(
+        ' clockwiseSweep - counterClockwiseSweep) <=
+        ' AngleTolerance Then
+
+        '     Return True
+
+        ' End If
+
+        ' If isLarge Then
+
+        '     isClockwise =
+        '     clockwiseSweep > counterClockwiseSweep
+
+        ' Else
+
+        '     isClockwise =
+        '     clockwiseSweep < counterClockwiseSweep
+
+        ' End If
+
+        ' Return True
+
         Return found
 
     End Function
+
+
 
 End Class

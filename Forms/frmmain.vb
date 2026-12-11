@@ -4493,42 +4493,176 @@ Public Class frmMain
 
     End Sub
 
-    Private Function GetHoverLineArrow(ByRef arrowPoint As PointF,
-                                  ByRef arrowDirection As PointF) As Boolean
+    Private Function GetHoverLineArrow(
+    ByRef arrowPoint As PointF,
+    ByRef arrowDirection As PointF) As Boolean
 
-        Dim line As GeoLine =
-    TryCast(_selectionManager.NativeHovered, GeoLine)
+        Dim hovered = _selectionManager.NativeHovered
 
-        If line Is Nothing Then Return False
+        If hovered Is Nothing Then Return False
 
-        Dim dx As Double = line.EndPoint.X - line.StartPoint.X
-        Dim dy As Double = line.EndPoint.Y - line.StartPoint.Y
+        '--------------------------------------------------
+        ' LINE
+        '--------------------------------------------------
+        If TypeOf hovered Is GeoLine Then
 
-        Dim lengthSquared As Double = dx * dx + dy * dy
+            Dim line As GeoLine = DirectCast(hovered, GeoLine)
 
-        If lengthSquared <= 0.000000000001 Then Return False
+            Dim dx As Double = line.EndPoint.X - line.StartPoint.X
+            Dim dy As Double = line.EndPoint.Y - line.StartPoint.Y
 
-        ' Project the mouse onto the line segment.
-        Dim mx As Double = _hoverMouseWorld.X - line.StartPoint.X
-        Dim my As Double = _hoverMouseWorld.Y - line.StartPoint.Y
+            Dim lengthSquared As Double = dx * dx + dy * dy
 
-        Dim t As Double = (mx * dx + my * dy) / lengthSquared
+            If lengthSquared <= 0.000000000001 Then Return False
 
-        ' Keep the arrow on the line segment.
-        t = Math.Max(0.0, Math.Min(1.0, t))
+            ' Project the mouse onto the line segment.
+            Dim mx As Double = _hoverMouseWorld.X - line.StartPoint.X
+            Dim my As Double = _hoverMouseWorld.Y - line.StartPoint.Y
+
+            Dim t As Double = (mx * dx + my * dy) / lengthSquared
+
+            t = Math.Max(0.0, Math.Min(1.0, t))
+
+            arrowPoint = New PointF(
+            CSng(line.StartPoint.X + t * dx),
+            CSng(line.StartPoint.Y + t * dy))
+
+            Dim length As Double = Math.Sqrt(lengthSquared)
+
+            arrowDirection = New PointF(
+            CSng(dx / length),
+            CSng(dy / length))
+
+            Return True
+
+        End If
+
+        '--------------------------------------------------
+        ' CIRCLE / ARC
+        '--------------------------------------------------
+        Dim centerX As Double
+        Dim centerY As Double
+        Dim radius As Double
+        Dim isClockwise As Boolean
+
+        Dim arc As GeoArc = TryCast(hovered, GeoArc)
+        Dim circle As GeoCircle = TryCast(hovered, GeoCircle)
+
+        If arc IsNot Nothing Then
+
+            centerX = arc.Center.X
+            centerY = arc.Center.Y
+            radius = arc.Radius
+            isClockwise = arc.IsClockwise
+
+        ElseIf circle IsNot Nothing Then
+
+            centerX = circle.Center.X
+            centerY = circle.Center.Y
+            radius = circle.Radius
+            isClockwise = circle.IsClockwise
+
+        Else
+
+            Return False
+
+        End If
+
+        If radius <= 0.0 OrElse
+       Double.IsNaN(radius) OrElse
+       Double.IsInfinity(radius) Then
+
+            Return False
+
+        End If
+
+        Dim radialX As Double = _hoverMouseWorld.X - centerX
+        Dim radialY As Double = _hoverMouseWorld.Y - centerY
+
+        If radialX = 0.0 AndAlso radialY = 0.0 Then
+            Return False
+        End If
+
+        Dim angle As Double = Math.Atan2(radialY, radialX)
+
+        '--------------------------------------------------
+        ' Constrain the arrow to the actual arc sweep.
+        '--------------------------------------------------
+        If arc IsNot Nothing Then
+
+            Dim twoPi As Double = 2.0 * Math.PI
+
+            Dim startRadians As Double =
+            arc.StartAngle * Math.PI / 180.0
+
+            Dim endRadians As Double =
+            arc.EndAngle * Math.PI / 180.0
+
+            Dim sweep As Double =
+            ToolShapes.Geometry2D.GetDirectedArcSweep(
+                startRadians,
+                endRadians,
+                isClockwise)
+
+            Dim directedAngle As Double
+
+            If isClockwise Then
+                directedAngle = startRadians - angle
+            Else
+                directedAngle = angle - startRadians
+            End If
+
+            directedAngle = directedAngle Mod twoPi
+
+            If directedAngle < 0.0 Then
+                directedAngle += twoPi
+            End If
+
+            ' If outside the arc sweep, use the nearest endpoint.
+            If directedAngle > sweep Then
+
+                Dim startDistance As Double =
+                twoPi - directedAngle
+
+                Dim endDistance As Double =
+                directedAngle - sweep
+
+                If startDistance <= endDistance Then
+                    angle = startRadians
+                Else
+                    angle = endRadians
+                End If
+
+            End If
+
+        End If
+
+        '--------------------------------------------------
+        ' Calculate arrow position on the circumference.
+        '--------------------------------------------------
+        Dim cosAngle As Double = Math.Cos(angle)
+        Dim sinAngle As Double = Math.Sin(angle)
 
         arrowPoint = New PointF(
-            CSng(line.StartPoint.X + t * dx),
-            CSng(line.StartPoint.Y + t * dy)
-        )
+        CSng(centerX + radius * cosAngle),
+        CSng(centerY + radius * sinAngle))
 
-        ' Normalize the direction vector.
-        Dim length As Double = Math.Sqrt(lengthSquared)
+        '--------------------------------------------------
+        ' Calculate normalized tangent direction.
+        '--------------------------------------------------
+        If isClockwise Then
 
-        arrowDirection = New PointF(
-            CSng(dx / length),
-            CSng(dy / length)
-        )
+            arrowDirection = New PointF(
+            CSng(sinAngle),
+            CSng(-cosAngle))
+
+        Else
+
+            arrowDirection = New PointF(
+            CSng(-sinAngle),
+            CSng(cosAngle))
+
+        End If
 
         Return True
 
@@ -6485,7 +6619,13 @@ Public Class frmMain
         Dim entity As GeoEntity =
             TryCast(e.Node.Tag, GeoEntity)
 
+        If entity IsNot Nothing Then
 
+            e.Appearance.ForeColor = entity.Color
+
+            Return
+
+        End If
 
         Dim profile As GeoProfile =
     TryCast(e.Node.Tag, GeoProfile)
@@ -7276,190 +7416,202 @@ Public Class frmMain
 
     Private Sub AcceptSingleHole()
 
-        Dim requiredParameters As String() = {"ps_x", "ps_y", "tool", "toolang"}
+        If _modelEditHistory.IsBusy Then Return
+
+        Dim requiredParameters As String() = {
+        "ps_x",
+        "ps_y",
+        "tool",
+        "toolang",
+        "soln(0)",
+        "soln(1)",
+        "soln(2)"
+    }
 
         For Each parameterName As String In requiredParameters
 
             Dim parameterValue As HoleParameterValue = Nothing
 
             If Not _holeParameterValues.TryGetValue(
-                parameterName, parameterValue) Then
+            parameterName, parameterValue) Then
 
                 MessageBox.Show(
-                    "Missing required parameter: " & parameterName,
-                    "Create Hole",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Warning)
+                "Missing required parameter: " & parameterName,
+                "Create Hole",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
 
                 Return
+
             End If
 
-            If Not parameterValue.IsValid OrElse
-               parameterValue.EvaluatedValue Is Nothing Then
+            If parameterValue Is Nothing OrElse
+           Not parameterValue.IsValid OrElse
+           parameterValue.EvaluatedValue Is Nothing Then
 
                 MessageBox.Show(
-                    "Please enter a valid value for " & parameterName,
-                    "Create Hole",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Warning)
+                "Please enter a valid value for " & parameterName,
+                "Create Hole",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
 
                 Return
+
             End If
 
         Next
-
 
         Dim targetSheet As JobSheet = GetCurrentJobSheet()
 
         If targetSheet Is Nothing Then
 
             MessageBox.Show(
-        "A production job with exactly one sheet is required.",
-        "Create Hole",
-        MessageBoxButtons.OK,
-        MessageBoxIcon.Warning)
+            "A production job with exactly one sheet is required.",
+            "Create Hole",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
 
             Return
 
         End If
 
-        '    Debug.WriteLine(
-        '"Create Hole - Target Sheet: " &
-        'targetSheet.MaterialSheetID.ToString())
-
-        '    Debug.WriteLine(
-        '"Existing Manufacturing Features: " &
-        'targetSheet.ManufacturingModel.ManufacturingGeometry.Count.ToString())
-
-
-
         If Not ValidateHoleToolCtg() Then Return
 
         Dim mm As MM3 = targetSheet.ManufacturingModel
 
+        If mm Is Nothing OrElse
+       mm.ManufacturingGeometry Is Nothing Then
+
+            Return
+
+        End If
 
         Dim holeX As Double =
-    Convert.ToDouble(_holeParameterValues("ps_x").EvaluatedValue)
+        Convert.ToDouble(
+            _holeParameterValues("ps_x").EvaluatedValue)
 
         Dim holeY As Double =
-    Convert.ToDouble(_holeParameterValues("ps_y").EvaluatedValue)
+        Convert.ToDouble(
+            _holeParameterValues("ps_y").EvaluatedValue)
 
         Dim centered As Boolean =
-    Convert.ToBoolean(_holeParameterValues("soln(2)").EvaluatedValue)
-
-        If centered Then
-            holeX = targetSheet.Length / 2.0
-            holeY = targetSheet.Width / 2.0
-        End If
-
-
-
-        Dim hole As New HoleFeature With {
-    .ID = mm.GetNextFeatureID(),
-    .FeatureType = MachiningFeatureType.Hole,
-    .Description = "Single Hole",
-    .X = holeX,
-    .Y = holeY,
-    .Angle = Convert.ToDouble(
-        _holeParameterValues("toolang").EvaluatedValue),
-    .ToolSetupMemberID = Convert.ToInt32(
-        _holeParameterValues("tool").EvaluatedValue),
-    .SourceGeometryID = 0
-}
-
-        InvalidateModelEditHistory()
-        mm.ManufacturingGeometry.Add(hole)
-
-        '    Debug.WriteLine(
-        '"CREATED HOLE ANGLE = " & hole.Angle.ToString())
-
-        _selectionManager.RegisterMachiningFeature(hole)
-
+        Convert.ToBoolean(
+            _holeParameterValues("soln(2)").EvaluatedValue)
 
         Dim mirrorX As Boolean =
-    Convert.ToBoolean(
-        _holeParameterValues("soln(0)").EvaluatedValue)
+        Convert.ToBoolean(
+            _holeParameterValues("soln(0)").EvaluatedValue)
 
-        If Not centered AndAlso mirrorX Then
+        Dim mirrorY As Boolean =
+        Convert.ToBoolean(
+            _holeParameterValues("soln(1)").EvaluatedValue)
 
-            Dim mirroredHole As New HoleFeature With {
-        .ID = mm.GetNextFeatureID(),
-        .FeatureType = MachiningFeatureType.Hole,
-        .Description = "Single Hole",
-        .X = targetSheet.Length - holeX,
-        .Y = holeY,
-        .Angle = hole.Angle,
-        .ToolSetupMemberID = hole.ToolSetupMemberID,
-        .SourceGeometryID = 0
-    }
+        If centered Then
 
-            mm.ManufacturingGeometry.Add(mirroredHole)
-
-            _selectionManager.RegisterMachiningFeature(mirroredHole)
+            holeX = targetSheet.Length / 2.0
+            holeY = targetSheet.Width / 2.0
 
         End If
 
+        '--------------------------------------------------
+        ' Prepare all new manufacturing features.
+        '--------------------------------------------------
+        Dim newFeatures As New List(Of MachiningFeature)
 
-        Dim mirrorY As Boolean =
-    Convert.ToBoolean(
-        _holeParameterValues("soln(1)").EvaluatedValue)
+        Dim nextFeatureID As Integer = mm.GetNextFeatureID()
 
-        If Not centered AndAlso mirrorY Then
-
-            Dim mirroredHoleY As New HoleFeature With {
-        .ID = mm.GetNextFeatureID(),
+        Dim hole As New HoleFeature With {
+        .ID = nextFeatureID,
         .FeatureType = MachiningFeatureType.Hole,
         .Description = "Single Hole",
         .X = holeX,
-        .Y = targetSheet.Width - holeY,
-        .Angle = hole.Angle,
-        .ToolSetupMemberID = hole.ToolSetupMemberID,
+        .Y = holeY,
+        .Angle = Convert.ToDouble(
+            _holeParameterValues("toolang").EvaluatedValue),
+        .ToolSetupMemberID = Convert.ToInt32(
+            _holeParameterValues("tool").EvaluatedValue),
         .SourceGeometryID = 0
     }
 
-            mm.ManufacturingGeometry.Add(mirroredHoleY)
+        newFeatures.Add(hole)
 
-            _selectionManager.RegisterMachiningFeature(mirroredHoleY)
+        '--------------------------------------------------
+        ' Mirror X
+        '--------------------------------------------------
+        If Not centered AndAlso mirrorX Then
+
+            nextFeatureID += 1
+
+            Dim mirroredHole As New HoleFeature With {
+            .ID = nextFeatureID,
+            .FeatureType = MachiningFeatureType.Hole,
+            .Description = "Single Hole",
+            .X = targetSheet.Length - holeX,
+            .Y = holeY,
+            .Angle = hole.Angle,
+            .ToolSetupMemberID = hole.ToolSetupMemberID,
+            .SourceGeometryID = 0
+        }
+
+            newFeatures.Add(mirroredHole)
 
         End If
 
+        '--------------------------------------------------
+        ' Mirror Y
+        '--------------------------------------------------
+        If Not centered AndAlso mirrorY Then
 
+            nextFeatureID += 1
+
+            Dim mirroredHoleY As New HoleFeature With {
+            .ID = nextFeatureID,
+            .FeatureType = MachiningFeatureType.Hole,
+            .Description = "Single Hole",
+            .X = holeX,
+            .Y = targetSheet.Width - holeY,
+            .Angle = hole.Angle,
+            .ToolSetupMemberID = hole.ToolSetupMemberID,
+            .SourceGeometryID = 0
+        }
+
+            newFeatures.Add(mirroredHoleY)
+
+        End If
+
+        '--------------------------------------------------
+        ' Mirror X and Y
+        '--------------------------------------------------
         If Not centered AndAlso mirrorX AndAlso mirrorY Then
 
+            nextFeatureID += 1
+
             Dim mirroredHoleXY As New HoleFeature With {
-        .ID = mm.GetNextFeatureID(),
-        .FeatureType = MachiningFeatureType.Hole,
-        .Description = "Single Hole",
-        .X = targetSheet.Length - holeX,
-        .Y = targetSheet.Width - holeY,
-        .Angle = hole.Angle,
-        .ToolSetupMemberID = hole.ToolSetupMemberID,
-        .SourceGeometryID = 0
-    }
+            .ID = nextFeatureID,
+            .FeatureType = MachiningFeatureType.Hole,
+            .Description = "Single Hole",
+            .X = targetSheet.Length - holeX,
+            .Y = targetSheet.Width - holeY,
+            .Angle = hole.Angle,
+            .ToolSetupMemberID = hole.ToolSetupMemberID,
+            .SourceGeometryID = 0
+        }
 
-            mm.ManufacturingGeometry.Add(mirroredHoleXY)
-
-            _selectionManager.RegisterMachiningFeature(mirroredHoleXY)
+            newFeatures.Add(mirroredHoleXY)
 
         End If
 
+        '--------------------------------------------------
+        ' Commit all holes as one Undo/Redo transaction.
+        '--------------------------------------------------
+        If Not CommitCreatedManufacturingGeometry(
+        mm,
+        newFeatures,
+        "Create Hole") Then
 
-        RefreshEntityList()
+            Return
 
-        '    Debug.WriteLine(
-        '"Created HoleFeature ID = " & hole.ID.ToString())
-
-        '    Debug.WriteLine(
-        '"Manufacturing Feature Count = " &
-        'mm.ManufacturingGeometry.Count.ToString())
-
-        pnlPicmodeler.Invalidate()
-
-        'MessageBox.Show(
-        '    "Hole parameters validated.",
-        '    "Create Hole",
-        '    MessageBoxButtons.OK,
-        '    MessageBoxIcon.Information)
+        End If
 
     End Sub
     Private Sub btnAcceptHole_Click(
@@ -7696,199 +7848,281 @@ Public Class frmMain
     End Sub
 
 
-
     Private Sub AcceptLine2Pt()
 
-        Dim requiredParameters As String() =
-        {"ps_x", "ps_y", "pe_x", "pe_y"}
+        If _modelEditHistory.IsBusy Then Return
 
-        For Each parameterName As String In requiredParameters
+        Dim creationRecorded As Boolean = False
 
-            Dim parameterValue As HoleParameterValue = Nothing
+        Try
 
-            If Not _holeParameterValues.TryGetValue(
-            parameterName, parameterValue) Then
+            Dim requiredParameters As String() =
+            {"ps_x", "ps_y", "pe_x", "pe_y"}
+
+            For Each parameterName As String In requiredParameters
+
+                Dim parameterValue As HoleParameterValue = Nothing
+
+                If Not _holeParameterValues.TryGetValue(
+                parameterName, parameterValue) Then
+
+                    MessageBox.Show(
+                    "Missing required parameter: " & parameterName,
+                    "Create Line",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning)
+
+                    Return
+
+                End If
+
+                If Not parameterValue.IsValid OrElse
+               parameterValue.EvaluatedValue Is Nothing Then
+
+                    MessageBox.Show(
+                    "Please enter a valid value for " & parameterName,
+                    "Create Line",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning)
+
+                    Return
+
+                End If
+
+            Next
+
+            Dim x1 As Double =
+            Convert.ToDouble(_holeParameterValues("ps_x").EvaluatedValue)
+
+            Dim y1 As Double =
+            Convert.ToDouble(_holeParameterValues("ps_y").EvaluatedValue)
+
+            Dim x2 As Double =
+            Convert.ToDouble(_holeParameterValues("pe_x").EvaluatedValue)
+
+            Dim y2 As Double =
+            Convert.ToDouble(_holeParameterValues("pe_y").EvaluatedValue)
+
+            'Reject zero-length lines.
+            If x1 = x2 AndAlso y1 = y2 Then
 
                 MessageBox.Show(
-                "Missing required parameter: " & parameterName,
+                "Start Point and End Point cannot be identical.",
+                "Create Line",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
+
+                Dim endPointRow = FindHoleGridRow("catHoleSection2")
+
+                If endPointRow IsNot Nothing Then
+                    vgCreateHoles.FocusedRow = endPointRow
+                    vgCreateHoles.Focus()
+                End If
+
+                Return
+
+            End If
+
+            Dim targetSheet As JobSheet = GetCurrentJobSheet()
+
+            If targetSheet Is Nothing Then
+
+                MessageBox.Show(
+                "A production job with exactly one sheet is required.",
                 "Create Line",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Warning)
 
                 Return
+
             End If
 
-            If Not parameterValue.IsValid OrElse
-           parameterValue.EvaluatedValue Is Nothing Then
+            Dim mm As MM3 = targetSheet.ManufacturingModel
+
+            If mm Is Nothing Then
 
                 MessageBox.Show(
-                "Please enter a valid value for " & parameterName,
+                "The current sheet has no Manufacturing Model.",
                 "Create Line",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Warning)
 
                 Return
+
             End If
 
-        Next
+            If targetSheet.Parts Is Nothing OrElse
+           targetSheet.Parts.Count <> 1 OrElse
+           targetSheet.Parts(0) Is Nothing Then
 
-        Dim x1 As Double =
-        Convert.ToDouble(_holeParameterValues("ps_x").EvaluatedValue)
+                MessageBox.Show(
+                "The current sheet must contain exactly one Part.",
+                "Create Line",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
 
-        Dim y1 As Double =
-        Convert.ToDouble(_holeParameterValues("ps_y").EvaluatedValue)
+                Return
 
-        Dim x2 As Double =
-        Convert.ToDouble(_holeParameterValues("pe_x").EvaluatedValue)
+            End If
 
-        Dim y2 As Double =
-        Convert.ToDouble(_holeParameterValues("pe_y").EvaluatedValue)
+            Dim targetPart As Part = targetSheet.Parts(0)
 
-        'Reject zero-length lines.
-        If x1 = x2 AndAlso y1 = y2 Then
+            If targetPart.Geometry Is Nothing OrElse
+           mm.ManufacturingGeometry Is Nothing Then
 
-            MessageBox.Show(
-            "Start Point and End Point cannot be identical.",
-            "Create Line",
-            MessageBoxButtons.OK,
-            MessageBoxIcon.Warning)
+                MessageBox.Show(
+                "The production geometry collections are not available.",
+                "Create Line",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
 
-            Dim endPointRow = FindHoleGridRow("catHoleSection2")
+                Return
 
-            If endPointRow IsNot Nothing Then
-                vgCreateHoles.FocusedRow = endPointRow
+            End If
+
+            If TypeOf _activeAssociation Is Tool Then
+
+                'Create ManufacturingGeo.
+                Dim factory As New ManufacturingFeatureFactory()
+
+                Dim activeTool As Tool =
+                DirectCast(_activeAssociation, Tool)
+
+                Dim shape As ToolShapes.ToolShape =
+                ToolShapes.ToolShapeFactory.Create(activeTool)
+
+                Dim contour As ContourFeature
+
+                Try
+
+                    contour = factory.CreateLinearContour(
+                    x1,
+                    y1,
+                    x2,
+                    y2,
+                    shape,
+                    _activeToolIndexAngle,
+                    _activeCutSide,
+                    _activeDistance)
+
+                Catch ex As ArgumentException
+
+                    MessageBox.Show(
+                    ex.Message,
+                    "Create Line",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning)
+
+                    Return
+
+                End Try
+
+                CheckModelHistoryState()
+
+                contour.ID = mm.GetNextFeatureID()
+                contour.ToolSetupMemberID = _activeToolSetupMemberID
+                contour.OverLap = _activeOverlap
+                contour.DOff = _activeDOff
+
+                If Not modEdit.CreateGeometryWithUndo(
+                Of MachiningFeature)(
+                    _modelEditHistory,
+                    mm.ManufacturingGeometry,
+                    contour,
+                    "Create Line") Then
+
+                    MessageBox.Show(
+                    "Create Line could not be completed. No geometry was added.",
+                    "Create Line",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning)
+
+                    Return
+
+                End If
+
+            Else
+
+                'Create nominal PartGeo.
+                Dim creator As New CreateGeo()
+
+                Dim newLine As GeoLine =
+                creator.CreateLine(x1, y1, x2, y2)
+
+                If newLine Is Nothing Then
+
+                    MessageBox.Show(
+                    "The specified parameters do not produce a valid line.",
+                    "Create Line",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning)
+
+                    Return
+
+                End If
+
+                newLine.Association = _activeAssociation
+
+                CheckModelHistoryState()
+
+                If Not modEdit.CreateGeometryWithUndo(
+                Of GeoEntity)(
+                    _modelEditHistory,
+                    targetPart.Geometry,
+                    newLine,
+                    "Create Line") Then
+
+                    MessageBox.Show(
+                    "Create Line could not be completed. No geometry was added.",
+                    "Create Line",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning)
+
+                    Return
+
+                End If
+
+            End If
+
+            'Record the expected model state.
+            RememberModelHistoryState()
+
+            creationRecorded = _expectedEditState IsNot Nothing
+
+            'Refresh selection, snapping, entity list and display.
+            RefreshAfterModelEdit()
+
+            'Preserve coordinates and return to Start Pt.
+            Dim startPointRow = FindHoleGridRow("catHoleSection1")
+
+            If startPointRow IsNot Nothing Then
+                vgCreateHoles.FocusedRow = startPointRow
                 vgCreateHoles.Focus()
             End If
 
-            Return
-        End If
+        Catch ex As Exception
 
-        Dim targetSheet As JobSheet = GetCurrentJobSheet()
-
-        If targetSheet Is Nothing Then
-
-            MessageBox.Show(
-            "A production job with exactly one sheet is required.",
-            "Create Line",
-            MessageBoxButtons.OK,
-            MessageBoxIcon.Warning)
-
-            Return
-        End If
-
-        Dim mm As MM3 = targetSheet.ManufacturingModel
-
-        If mm Is Nothing Then
-            MessageBox.Show(
-            "The current sheet has no Manufacturing Model.",
-            "Create Line",
-            MessageBoxButtons.OK,
-            MessageBoxIcon.Warning)
-            Return
-        End If
-
-
-        If targetSheet.Parts Is Nothing OrElse
-   targetSheet.Parts.Count <> 1 Then
-
-            MessageBox.Show(
-        "The current sheet must contain exactly one Part.",
-        "Create Line",
-        MessageBoxButtons.OK,
-        MessageBoxIcon.Warning)
-
-            Return
-
-        End If
-
-        Dim targetPart As Part = targetSheet.Parts(0)
-
-        If TypeOf _activeAssociation Is Tool Then
-
-            Dim factory As New ManufacturingFeatureFactory()
-
-            Dim activeTool As Tool =
-    DirectCast(_activeAssociation, Tool)
-
-            Dim shape As ToolShapes.ToolShape =
-    ToolShapes.ToolShapeFactory.Create(activeTool)
-
-            Dim contour As ContourFeature
-
-            Try
-
-                contour = factory.CreateLinearContour(
-        x1,
-        y1,
-        x2,
-        y2,
-        shape,
-        _activeToolIndexAngle,
-        _activeCutSide,
-        _activeDistance)
-
-            Catch ex As ArgumentException
-
-                MessageBox.Show(
-        ex.Message,
-        "Create Line",
-        MessageBoxButtons.OK,
-        MessageBoxIcon.Warning)
-
-                Return
-
-            End Try
-
-            contour.ID = mm.GetNextFeatureID()
-            contour.ToolSetupMemberID = _activeToolSetupMemberID
-            contour.OverLap = _activeOverlap
-            contour.DOff = _activeDOff
-
-            mm.ManufacturingGeometry.Add(contour)
-
-        Else
-
-            'Create nominal PartGeo.
-            Dim creator As New CreateGeo()
-
-            Dim newLine As GeoLine =
-        creator.CreateLine(x1, y1, x2, y2)
-
-            If newLine Is Nothing Then
-
-                MessageBox.Show(
-            "The specified parameters do not produce a valid line.",
-            "Create Line",
-            MessageBoxButtons.OK,
-            MessageBoxIcon.Warning)
-
-                Return
-
+            If Not creationRecorded Then
+                InvalidateModelEditHistory()
             End If
 
-            newLine.Association = _activeAssociation
+            MessageBox.Show(
+            Me,
+            ex.Message,
+            "Create Line",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Error)
 
-            targetPart.Geometry.Add(newLine)
+        Finally
 
-        End If
+            UpdateModelHistoryButtons()
 
-        'Register the new geometry for selection and snapping.
-        BuildDrawables()
-
-        RefreshEntityList()
-        pnlPicmodeler.Invalidate()
-
-        'Preserve coordinates and return to Start Pt.
-        Dim startPointRow = FindHoleGridRow("catHoleSection1")
-
-        If startPointRow IsNot Nothing Then
-            vgCreateHoles.FocusedRow = startPointRow
-            vgCreateHoles.Focus()
-        End If
+        End Try
 
     End Sub
-
     Private Sub AcceptLineLengthAngle()
+
+        If _modelEditHistory.IsBusy Then Return
 
         Dim requiredParameters As String() =
         {"ps_x", "ps_y", "length", "angle"}
@@ -7907,9 +8141,11 @@ Public Class frmMain
                 MessageBoxIcon.Warning)
 
                 Return
+
             End If
 
-            If Not parameterValue.IsValid OrElse
+            If parameterValue Is Nothing OrElse
+           Not parameterValue.IsValid OrElse
            parameterValue.EvaluatedValue Is Nothing Then
 
                 MessageBox.Show(
@@ -7919,6 +8155,7 @@ Public Class frmMain
                 MessageBoxIcon.Warning)
 
                 Return
+
             End If
 
         Next
@@ -7991,22 +8228,25 @@ Public Class frmMain
         If newLine Is Nothing Then
 
             MessageBox.Show(
-        "The specified parameters do not produce a valid line.",
-        "Create Line",
-        MessageBoxButtons.OK,
-        MessageBoxIcon.Warning)
+            "The specified parameters do not produce a valid line.",
+            "Create Line",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
 
             Return
 
         End If
+
         newLine.Association = _activeAssociation
 
-        targetPart.Geometry.Add(newLine)
+        If Not CommitCreatedPartGeometry(
+        targetPart,
+        newLine,
+        "Create Line") Then
 
-        BuildDrawables()
+            Return
 
-        RefreshEntityList()
-        pnlPicmodeler.Invalidate()
+        End If
 
         'Return focus to Start Pt.
         Dim startPointRow = FindHoleGridRow("catHoleSection1")
@@ -8018,8 +8258,9 @@ Public Class frmMain
 
     End Sub
 
-
     Private Sub AcceptLineStartPtEndTan()
+
+        If _modelEditHistory.IsBusy Then Return
 
         Dim requiredParameters As String() =
         {"ps_x", "ps_y", "etan"}
@@ -8041,7 +8282,8 @@ Public Class frmMain
 
             End If
 
-            If Not parameterValue.IsValid OrElse
+            If parameterValue Is Nothing OrElse
+           Not parameterValue.IsValid OrElse
            parameterValue.EvaluatedValue Is Nothing Then
 
                 MessageBox.Show(
@@ -8131,10 +8373,10 @@ Public Class frmMain
         If newLine Is Nothing Then
 
             MessageBox.Show(
-        "The specified parameters do not produce a valid line.",
-        "Create Line",
-        MessageBoxButtons.OK,
-        MessageBoxIcon.Warning)
+            "The specified parameters do not produce a valid line.",
+            "Create Line",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
 
             Return
 
@@ -8142,12 +8384,14 @@ Public Class frmMain
 
         newLine.Association = _activeAssociation
 
-        targetPart.Geometry.Add(newLine)
+        If Not CommitCreatedPartGeometry(
+        targetPart,
+        newLine,
+        "Create Line") Then
 
-        BuildDrawables()
+            Return
 
-        RefreshEntityList()
-        pnlPicmodeler.Invalidate()
+        End If
 
         'Return focus to Start Pt.
         Dim startPointRow = FindHoleGridRow("catHoleSection1")
@@ -8158,7 +8402,6 @@ Public Class frmMain
         End If
 
     End Sub
-
 
     Private Function GetCurrentJobSheet() As JobSheet
 
@@ -8264,239 +8507,371 @@ Public Class frmMain
 
     End Sub
 
-
     Private Sub AcceptLineOfHolesAtAngleNormal()
 
-        For Each parameterName As String In New String() {"ps_x", "ps_y", "tool", "toolang", "qty", "spacing", "angle"}
+        If _modelEditHistory.IsBusy Then Return
+
+        For Each parameterName As String In New String() {
+        "ps_x", "ps_y", "tool", "toolang",
+        "qty", "spacing", "angle"}
+
             Dim parameterValue As HoleParameterValue = Nothing
+
             If Not _holeParameterValues.TryGetValue(parameterName, parameterValue) OrElse
-               parameterValue Is Nothing OrElse Not parameterValue.IsValid OrElse
-               parameterValue.EvaluatedValue Is Nothing Then
+           parameterValue Is Nothing OrElse
+           Not parameterValue.IsValid OrElse
+           parameterValue.EvaluatedValue Is Nothing Then
 
                 MessageBox.Show("Please enter a valid value for " & parameterName,
-                                "Create Hole", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                            "Create Hole", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                 Return
+
             End If
+
         Next
 
         Dim targetSheet As JobSheet = GetCurrentJobSheet()
+
         If targetSheet Is Nothing Then
+
             MessageBox.Show("A production job with exactly one sheet is required.",
-                            "Create Hole", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                        "Create Hole", MessageBoxButtons.OK, MessageBoxIcon.Warning)
             Return
+
         End If
 
         If Not ValidateHoleToolCtg() Then Return
+
+        Dim mm As MM3 = targetSheet.ManufacturingModel
+
+        If mm Is Nothing OrElse
+       mm.ManufacturingGeometry Is Nothing Then
+
+            Return
+
+        End If
 
         Dim row As New LineOfHolesAtAngleNormalFeature With {
-            .FeatureType = MachiningFeatureType.LineOfHolesAtAngleNormal,
-            .Description = "At Angle / Dist Normal",
-            .StartX = Convert.ToDouble(_holeParameterValues("ps_x").EvaluatedValue),
-            .StartY = Convert.ToDouble(_holeParameterValues("ps_y").EvaluatedValue),
-            .Count = Convert.ToInt32(_holeParameterValues("qty").EvaluatedValue),
-            .Spacing = Convert.ToDouble(_holeParameterValues("spacing").EvaluatedValue),
-            .Angle = Convert.ToDouble(_holeParameterValues("angle").EvaluatedValue),
-            .ToolSetupMemberID = Convert.ToInt32(_holeParameterValues("tool").EvaluatedValue)
-        }
-        row.Parameters.Orientation = Convert.ToDouble(_holeParameterValues("toolang").EvaluatedValue)
-        row.Parameters.CannedCycle = IsHoleOptionChecked("soln(3)")
+        .FeatureType = MachiningFeatureType.LineOfHolesAtAngleNormal,
+        .Description = "At Angle / Dist Normal",
+        .StartX = Convert.ToDouble(_holeParameterValues("ps_x").EvaluatedValue),
+        .StartY = Convert.ToDouble(_holeParameterValues("ps_y").EvaluatedValue),
+        .Count = Convert.ToInt32(_holeParameterValues("qty").EvaluatedValue),
+        .Spacing = Convert.ToDouble(_holeParameterValues("spacing").EvaluatedValue),
+        .Angle = Convert.ToDouble(_holeParameterValues("angle").EvaluatedValue),
+        .ToolSetupMemberID = Convert.ToInt32(_holeParameterValues("tool").EvaluatedValue)
+    }
+
+        row.Parameters.Orientation =
+        Convert.ToDouble(_holeParameterValues("toolang").EvaluatedValue)
+
+        row.Parameters.CannedCycle =
+        IsHoleOptionChecked("soln(3)")
 
         If Not HolePatternGeometry.IsValidAngleNormal(row) Then
+
             MessageBox.Show("Enter a positive quantity, valid spacing, and finite coordinates and angles.",
-                            "Create Hole", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                        "Create Hole", MessageBoxButtons.OK, MessageBoxIcon.Warning)
             Return
+
         End If
 
-        Dim mm As MM3 = targetSheet.ManufacturingModel
         row.ID = mm.GetNextFeatureID()
-        InvalidateModelEditHistory()
-        mm.ManufacturingGeometry.Add(row)
-        _selectionManager.RegisterMachiningFeature(row)
-        RefreshEntityList()
-        pnlPicmodeler.Invalidate()
+
+        If Not CommitCreatedManufacturingGeometry(
+        mm,
+        New MachiningFeature() {row},
+        "Create " & row.Description) Then
+
+            Return
+
+        End If
 
     End Sub
-
     Private Sub AcceptLineOfHolesAtAngleParallel()
 
-        For Each parameterName As String In New String() {"ps_x", "ps_y", "tool", "toolang", "qty", "spacing_x", "spacing_y"}
+        If _modelEditHistory.IsBusy Then Return
+
+        For Each parameterName As String In New String() {
+        "ps_x", "ps_y", "tool", "toolang",
+        "qty", "spacing_x", "spacing_y"}
+
             Dim parameterValue As HoleParameterValue = Nothing
+
             If Not _holeParameterValues.TryGetValue(parameterName, parameterValue) OrElse
-               parameterValue Is Nothing OrElse Not parameterValue.IsValid OrElse
-               parameterValue.EvaluatedValue Is Nothing Then
+           parameterValue Is Nothing OrElse
+           Not parameterValue.IsValid OrElse
+           parameterValue.EvaluatedValue Is Nothing Then
 
                 MessageBox.Show("Please enter a valid value for " & parameterName,
-                                "Create Hole", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                            "Create Hole", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                 Return
+
             End If
+
         Next
 
         Dim targetSheet As JobSheet = GetCurrentJobSheet()
+
         If targetSheet Is Nothing Then
+
             MessageBox.Show("A production job with exactly one sheet is required.",
-                            "Create Hole", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                        "Create Hole", MessageBoxButtons.OK, MessageBoxIcon.Warning)
             Return
+
         End If
 
         If Not ValidateHoleToolCtg() Then Return
-
-        Dim row As New LineOfHolesAtAngleParallelFeature With {
-            .FeatureType = MachiningFeatureType.LineOfHolesAtAngleParallel,
-            .Description = "At Angle / Dist Parallel",
-            .StartX = Convert.ToDouble(_holeParameterValues("ps_x").EvaluatedValue),
-            .StartY = Convert.ToDouble(_holeParameterValues("ps_y").EvaluatedValue),
-            .Count = Convert.ToInt32(_holeParameterValues("qty").EvaluatedValue),
-            .XSpacing = Convert.ToDouble(_holeParameterValues("spacing_x").EvaluatedValue),
-            .YSpacing = Convert.ToDouble(_holeParameterValues("spacing_y").EvaluatedValue),
-            .ToolSetupMemberID = Convert.ToInt32(_holeParameterValues("tool").EvaluatedValue)
-        }
-        row.Parameters.Orientation = Convert.ToDouble(_holeParameterValues("toolang").EvaluatedValue)
-        row.Parameters.CannedCycle = IsHoleOptionChecked("soln(3)")
-
-        If Not HolePatternGeometry.IsValidAngleParallel(row) Then
-            MessageBox.Show("Enter a positive quantity and finite coordinates, spacings and index angle. At least one spacing must be nonzero for multiple hits.",
-                            "Create Hole", MessageBoxButtons.OK, MessageBoxIcon.Warning)
-            Return
-        End If
 
         Dim mm As MM3 = targetSheet.ManufacturingModel
+
+        If mm Is Nothing OrElse
+       mm.ManufacturingGeometry Is Nothing Then
+
+            Return
+
+        End If
+
+        Dim row As New LineOfHolesAtAngleParallelFeature With {
+        .FeatureType = MachiningFeatureType.LineOfHolesAtAngleParallel,
+        .Description = "At Angle / Dist Parallel",
+        .StartX = Convert.ToDouble(_holeParameterValues("ps_x").EvaluatedValue),
+        .StartY = Convert.ToDouble(_holeParameterValues("ps_y").EvaluatedValue),
+        .Count = Convert.ToInt32(_holeParameterValues("qty").EvaluatedValue),
+        .XSpacing = Convert.ToDouble(_holeParameterValues("spacing_x").EvaluatedValue),
+        .YSpacing = Convert.ToDouble(_holeParameterValues("spacing_y").EvaluatedValue),
+        .ToolSetupMemberID = Convert.ToInt32(_holeParameterValues("tool").EvaluatedValue)
+    }
+
+        row.Parameters.Orientation =
+        Convert.ToDouble(_holeParameterValues("toolang").EvaluatedValue)
+
+        row.Parameters.CannedCycle =
+        IsHoleOptionChecked("soln(3)")
+
+        If Not HolePatternGeometry.IsValidAngleParallel(row) Then
+
+            MessageBox.Show("Enter a positive quantity and finite coordinates, spacings and index angle. At least one spacing must be nonzero for multiple hits.",
+                        "Create Hole", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+            Return
+
+        End If
+
         row.ID = mm.GetNextFeatureID()
-        InvalidateModelEditHistory()
-        mm.ManufacturingGeometry.Add(row)
-        _selectionManager.RegisterMachiningFeature(row)
-        RefreshEntityList()
-        pnlPicmodeler.Invalidate()
+
+        If Not CommitCreatedManufacturingGeometry(
+        mm,
+        New MachiningFeature() {row},
+        "Create " & row.Description) Then
+
+            Return
+
+        End If
 
     End Sub
-
-
     Private Sub AcceptBoltHoleCircle()
-        For Each parameterName As String In New String() {"ps_x", "ps_y", "tool", "toolang",
-                                                          "qty", "radius", "startangle", "incrementangle"}
+
+        If _modelEditHistory.IsBusy Then Return
+
+        For Each parameterName As String In New String() {
+        "ps_x", "ps_y", "tool", "toolang",
+        "qty", "radius", "startangle", "incrementangle"}
+
             Dim parameterValue As HoleParameterValue = Nothing
+
             If Not _holeParameterValues.TryGetValue(parameterName, parameterValue) OrElse
-               parameterValue Is Nothing OrElse Not parameterValue.IsValid OrElse
-               parameterValue.EvaluatedValue Is Nothing Then
+           parameterValue Is Nothing OrElse
+           Not parameterValue.IsValid OrElse
+           parameterValue.EvaluatedValue Is Nothing Then
+
                 MessageBox.Show("Please enter a valid value for " & parameterName,
-                                "Create Hole", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                            "Create Hole", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                 Return
+
             End If
+
         Next
 
         Dim targetSheet As JobSheet = GetCurrentJobSheet()
+
         If targetSheet Is Nothing Then
+
             MessageBox.Show("A production job with exactly one sheet is required.",
-                            "Create Hole", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                        "Create Hole", MessageBoxButtons.OK, MessageBoxIcon.Warning)
             Return
+
         End If
 
         If Not ValidateHoleToolCtg() Then Return
 
-        Dim memberID As Integer = Convert.ToInt32(_holeParameterValues("tool").EvaluatedValue)
-        Dim keepIndex As Boolean = IsHoleOptionChecked("keepindex")
-        If keepIndex AndAlso Not CanHoleMemberAutoIndex(memberID) Then
-            MessageBox.Show("Keep Index Angle requires an auto-index station. Please clear Keep Index Angle.",
-                            "Create Hole", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+        Dim mm As MM3 = targetSheet.ManufacturingModel
+
+        If mm Is Nothing OrElse
+       mm.ManufacturingGeometry Is Nothing Then
+
             Return
+
+        End If
+
+        Dim memberID As Integer =
+        Convert.ToInt32(_holeParameterValues("tool").EvaluatedValue)
+
+        Dim keepIndex As Boolean =
+        IsHoleOptionChecked("keepindex")
+
+        If keepIndex AndAlso Not CanHoleMemberAutoIndex(memberID) Then
+
+            MessageBox.Show("Keep Index Angle requires an auto-index station. Please clear Keep Index Angle.",
+                        "Create Hole", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+            Return
+
         End If
 
         Dim bolt As New BoltHoleCircleFeature With {
-            .FeatureType = MachiningFeatureType.BoltHoleCircle,
-            .Description = "Bolt Hole Circle",
-            .CenterX = Convert.ToDouble(_holeParameterValues("ps_x").EvaluatedValue),
-            .CenterY = Convert.ToDouble(_holeParameterValues("ps_y").EvaluatedValue),
-            .Count = Convert.ToInt32(_holeParameterValues("qty").EvaluatedValue),
-            .Radius = Convert.ToDouble(_holeParameterValues("radius").EvaluatedValue),
-            .StartAngle = Convert.ToDouble(_holeParameterValues("startangle").EvaluatedValue),
-            .IncrementAngle = Convert.ToDouble(_holeParameterValues("incrementangle").EvaluatedValue),
-            .KeepIndexAngle = keepIndex,
-            .ToolSetupMemberID = memberID
-        }
-        bolt.Parameters.Orientation = Convert.ToDouble(_holeParameterValues("toolang").EvaluatedValue)
-        bolt.Parameters.CannedCycle = IsHoleOptionChecked("soln(3)")
+        .FeatureType = MachiningFeatureType.BoltHoleCircle,
+        .Description = "Bolt Hole Circle",
+        .CenterX = Convert.ToDouble(_holeParameterValues("ps_x").EvaluatedValue),
+        .CenterY = Convert.ToDouble(_holeParameterValues("ps_y").EvaluatedValue),
+        .Count = Convert.ToInt32(_holeParameterValues("qty").EvaluatedValue),
+        .Radius = Convert.ToDouble(_holeParameterValues("radius").EvaluatedValue),
+        .StartAngle = Convert.ToDouble(_holeParameterValues("startangle").EvaluatedValue),
+        .IncrementAngle = Convert.ToDouble(_holeParameterValues("incrementangle").EvaluatedValue),
+        .KeepIndexAngle = keepIndex,
+        .ToolSetupMemberID = memberID
+    }
+
+        bolt.Parameters.Orientation =
+        Convert.ToDouble(_holeParameterValues("toolang").EvaluatedValue)
+
+        bolt.Parameters.CannedCycle =
+        IsHoleOptionChecked("soln(3)")
 
         If Not HolePatternGeometry.IsValidBoltHoleCircle(bolt) Then
+
             MessageBox.Show("Enter a positive quantity and radius, finite coordinates and angles, " &
-                            "and an increment that is not zero or a full turn for multiple hits.",
-                            "Create Hole", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                        "and an increment that is not zero or a full turn for multiple hits.",
+                        "Create Hole", MessageBoxButtons.OK, MessageBoxIcon.Warning)
             Return
+
         End If
 
-        Dim mm As MM3 = targetSheet.ManufacturingModel
         bolt.ID = mm.GetNextFeatureID()
-        InvalidateModelEditHistory()
-        mm.ManufacturingGeometry.Add(bolt)
-        _selectionManager.RegisterMachiningFeature(bolt)
-        RefreshEntityList()
-        pnlPicmodeler.Invalidate()
-    End Sub
 
+        If Not CommitCreatedManufacturingGeometry(
+        mm,
+        New MachiningFeature() {bolt},
+        "Create " & bolt.Description) Then
+
+            Return
+
+        End If
+
+    End Sub
     Private Sub AcceptGridOfHoles()
 
-        For Each parameterName As String In New String() {"ps_x", "ps_y", "tool", "toolang", "primaryaxis",
-                                                          "qty_x", "qty_y", "spacing_x", "spacing_y"}
+        If _modelEditHistory.IsBusy Then Return
+
+        For Each parameterName As String In New String() {
+        "ps_x", "ps_y", "tool", "toolang", "primaryaxis",
+        "qty_x", "qty_y", "spacing_x", "spacing_y"}
+
             Dim parameterValue As HoleParameterValue = Nothing
+
             If Not _holeParameterValues.TryGetValue(parameterName, parameterValue) OrElse
-               parameterValue Is Nothing OrElse Not parameterValue.IsValid OrElse
-               parameterValue.EvaluatedValue Is Nothing Then
+           parameterValue Is Nothing OrElse
+           Not parameterValue.IsValid OrElse
+           parameterValue.EvaluatedValue Is Nothing Then
 
                 MessageBox.Show("Please enter a valid value for " & parameterName,
-                                "Create Hole", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                            "Create Hole", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                 Return
+
             End If
+
         Next
 
         Dim targetSheet As JobSheet = GetCurrentJobSheet()
+
         If targetSheet Is Nothing Then
+
             MessageBox.Show("A production job with exactly one sheet is required.",
-                            "Create Hole", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                        "Create Hole", MessageBoxButtons.OK, MessageBoxIcon.Warning)
             Return
+
         End If
 
         If Not ValidateHoleToolCtg() Then Return
 
-        Dim axis As String = _holeParameterValues("primaryaxis").EvaluatedValue.ToString()
-        If axis <> "X-Axis" AndAlso axis <> "Y-Axis" Then
-            MessageBox.Show("Select a valid primary axis.",
-                            "Create Hole", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+        Dim mm As MM3 = targetSheet.ManufacturingModel
+
+        If mm Is Nothing OrElse
+       mm.ManufacturingGeometry Is Nothing Then
+
             Return
+
+        End If
+
+        Dim axis As String =
+        _holeParameterValues("primaryaxis").EvaluatedValue.ToString()
+
+        If axis <> "X-Axis" AndAlso axis <> "Y-Axis" Then
+
+            MessageBox.Show("Select a valid primary axis.",
+                        "Create Hole", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+            Return
+
         End If
 
         Dim grid As New GridOfHolesFeature With {
-            .FeatureType = MachiningFeatureType.GridOfHoles,
-            .Description = "Grid",
-            .StartX = Convert.ToDouble(_holeParameterValues("ps_x").EvaluatedValue),
-            .StartY = Convert.ToDouble(_holeParameterValues("ps_y").EvaluatedValue),
-            .XCount = Convert.ToInt32(_holeParameterValues("qty_x").EvaluatedValue),
-            .YCount = Convert.ToInt32(_holeParameterValues("qty_y").EvaluatedValue),
-            .XSpacing = Convert.ToDouble(_holeParameterValues("spacing_x").EvaluatedValue),
-            .YSpacing = Convert.ToDouble(_holeParameterValues("spacing_y").EvaluatedValue),
-            .PrimaryAxis = If(axis = "Y-Axis", HoleRepeatDirection.Y, HoleRepeatDirection.X),
-            .ToolSetupMemberID = Convert.ToInt32(_holeParameterValues("tool").EvaluatedValue)
-        }
-        grid.Parameters.Orientation = Convert.ToDouble(_holeParameterValues("toolang").EvaluatedValue)
-        grid.Parameters.XMirror = IsHoleOptionChecked("soln(0)")
-        grid.Parameters.YMirror = IsHoleOptionChecked("soln(1)")
-        grid.Parameters.CannedCycle = IsHoleOptionChecked("soln(3)")
+        .FeatureType = MachiningFeatureType.GridOfHoles,
+        .Description = "Grid",
+        .StartX = Convert.ToDouble(_holeParameterValues("ps_x").EvaluatedValue),
+        .StartY = Convert.ToDouble(_holeParameterValues("ps_y").EvaluatedValue),
+        .XCount = Convert.ToInt32(_holeParameterValues("qty_x").EvaluatedValue),
+        .YCount = Convert.ToInt32(_holeParameterValues("qty_y").EvaluatedValue),
+        .XSpacing = Convert.ToDouble(_holeParameterValues("spacing_x").EvaluatedValue),
+        .YSpacing = Convert.ToDouble(_holeParameterValues("spacing_y").EvaluatedValue),
+        .PrimaryAxis = If(axis = "Y-Axis", HoleRepeatDirection.Y, HoleRepeatDirection.X),
+        .ToolSetupMemberID = Convert.ToInt32(_holeParameterValues("tool").EvaluatedValue)
+    }
 
-        If Not HolePatternGeometry.IsValidGrid(grid, targetSheet.Length, targetSheet.Width) Then
+        grid.Parameters.Orientation =
+        Convert.ToDouble(_holeParameterValues("toolang").EvaluatedValue)
+
+        grid.Parameters.XMirror =
+        IsHoleOptionChecked("soln(0)")
+
+        grid.Parameters.YMirror =
+        IsHoleOptionChecked("soln(1)")
+
+        grid.Parameters.CannedCycle =
+        IsHoleOptionChecked("soln(3)")
+
+        If Not HolePatternGeometry.IsValidGrid(
+        grid, targetSheet.Length, targetSheet.Width) Then
+
             MessageBox.Show("Enter positive X/Y quantities and finite coordinates, spacings and index angle. " &
-                            "Each axis with multiple hits must have nonzero spacing.",
-                            "Create Hole", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                        "Each axis with multiple hits must have nonzero spacing.",
+                        "Create Hole", MessageBoxButtons.OK, MessageBoxIcon.Warning)
             Return
+
         End If
 
-        Dim mm As MM3 = targetSheet.ManufacturingModel
         grid.ID = mm.GetNextFeatureID()
-        InvalidateModelEditHistory()
-        mm.ManufacturingGeometry.Add(grid)
-        _selectionManager.RegisterMachiningFeature(grid)
-        RefreshEntityList()
-        pnlPicmodeler.Invalidate()
+
+        If Not CommitCreatedManufacturingGeometry(
+        mm,
+        New MachiningFeature() {grid},
+        "Create " & grid.Description) Then
+
+            Return
+
+        End If
 
     End Sub
-
     Private Sub AcceptLineOfHoles(direction As HoleRepeatDirection)
+
+        If _modelEditHistory.IsBusy Then Return
 
         Dim isRowY As Boolean = direction = HoleRepeatDirection.Y
         Dim quantityName As String = If(isRowY, "qty_y", "qty_x")
@@ -8562,6 +8937,13 @@ Public Class frmMain
         If Not ValidateHoleToolCtg() Then Return
 
         Dim mm As MM3 = targetSheet.ManufacturingModel
+        If mm Is Nothing OrElse
+            mm.ManufacturingGeometry Is Nothing Then
+
+            Return
+
+        End If
+
 
 
         Dim rowFeature As New LineOfHolesFeature With {
@@ -8632,14 +9014,14 @@ Public Class frmMain
         '    "Existing Manufacturing Features: " &
         '    mm.ManufacturingGeometry.Count.ToString())
 
-        InvalidateModelEditHistory()
-        mm.ManufacturingGeometry.Add(rowFeature)
+        If Not CommitCreatedManufacturingGeometry(
+    mm,
+    New MachiningFeature() {rowFeature},
+    "Create " & rowFeature.Description) Then
 
-        _selectionManager.RegisterMachiningFeature(rowFeature)
+            Return
 
-        RefreshEntityList()
-
-        pnlPicmodeler.Invalidate()
+        End If
 
         '    Debug.WriteLine(
         '"Created LineOfHolesFeature ID = " &
@@ -11070,37 +11452,39 @@ Public Class frmMain
         Return True
 
     End Function
-
     Private Sub AcceptLineStartTanEndPt()
 
+        If _modelEditHistory.IsBusy Then Return
+
         Dim requiredParameters As String() =
-            {"stan", "pe_x", "pe_y"}
+        {"stan", "pe_x", "pe_y"}
 
         For Each parameterName As String In requiredParameters
 
             Dim parameterValue As HoleParameterValue = Nothing
 
             If Not _holeParameterValues.TryGetValue(
-                parameterName, parameterValue) Then
+            parameterName, parameterValue) Then
 
                 MessageBox.Show(
-                    "Missing required parameter: " & parameterName,
-                    "Create Line",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Warning)
+                "Missing required parameter: " & parameterName,
+                "Create Line",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
 
                 Return
 
             End If
 
-            If Not parameterValue.IsValid OrElse
-               parameterValue.EvaluatedValue Is Nothing Then
+            If parameterValue Is Nothing OrElse
+           Not parameterValue.IsValid OrElse
+           parameterValue.EvaluatedValue Is Nothing Then
 
                 MessageBox.Show(
-                    "Please enter a valid value for " & parameterName,
-                    "Create Line",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Warning)
+                "Please enter a valid value for " & parameterName,
+                "Create Line",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
 
                 Return
 
@@ -11109,22 +11493,22 @@ Public Class frmMain
         Next
 
         Dim x2 As Double =
-            Convert.ToDouble(_holeParameterValues("pe_x").EvaluatedValue)
+        Convert.ToDouble(_holeParameterValues("pe_x").EvaluatedValue)
 
         Dim y2 As Double =
-            Convert.ToDouble(_holeParameterValues("pe_y").EvaluatedValue)
+        Convert.ToDouble(_holeParameterValues("pe_y").EvaluatedValue)
 
         Dim tangent As TangentSelection =
-            TryCast(_holeParameterValues("stan").EvaluatedValue,
-                    TangentSelection)
+        TryCast(_holeParameterValues("stan").EvaluatedValue,
+                TangentSelection)
 
         If tangent Is Nothing Then
 
             MessageBox.Show(
-                "Please select a Start Tan entity.",
-                "Create Line",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Warning)
+            "Please select a Start Tan entity.",
+            "Create Line",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
 
             Return
 
@@ -11134,13 +11518,13 @@ Public Class frmMain
         Dim y1 As Double
 
         If Not TangentGeometry.TryGetTangentPoint(
-            x2, y2, tangent, x1, y1) Then
+        x2, y2, tangent, x1, y1) Then
 
             MessageBox.Show(
-                "No valid tangent solution exists.",
-                "Create Line",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Warning)
+            "No valid tangent solution exists.",
+            "Create Line",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
 
             Return
 
@@ -11151,23 +11535,23 @@ Public Class frmMain
         If targetSheet Is Nothing Then
 
             MessageBox.Show(
-                "A production job with exactly one sheet is required.",
-                "Create Line",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Warning)
+            "A production job with exactly one sheet is required.",
+            "Create Line",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
 
             Return
 
         End If
 
         If targetSheet.Parts Is Nothing OrElse
-           targetSheet.Parts.Count <> 1 Then
+       targetSheet.Parts.Count <> 1 Then
 
             MessageBox.Show(
-                "The current sheet must contain exactly one Part.",
-                "Create Line",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Warning)
+            "The current sheet must contain exactly one Part.",
+            "Create Line",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
 
             Return
 
@@ -11178,27 +11562,30 @@ Public Class frmMain
         Dim creator As New CreateGeo()
 
         Dim newLine As GeoLine =
-            creator.CreateLine(x1, y1, x2, y2)
+        creator.CreateLine(x1, y1, x2, y2)
 
         If newLine Is Nothing Then
 
             MessageBox.Show(
-        "The specified parameters do not produce a valid line.",
-        "Create Line",
-        MessageBoxButtons.OK,
-        MessageBoxIcon.Warning)
+            "The specified parameters do not produce a valid line.",
+            "Create Line",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
 
             Return
 
         End If
+
         newLine.Association = _activeAssociation
 
-        targetPart.Geometry.Add(newLine)
+        If Not CommitCreatedPartGeometry(
+        targetPart,
+        newLine,
+        "Create Line") Then
 
-        BuildDrawables()
+            Return
 
-        RefreshEntityList()
-        pnlPicmodeler.Invalidate()
+        End If
 
         'Return focus to Start Tan.
         Dim startTangentRow = FindHoleGridRow("catHoleSection1")
@@ -11209,56 +11596,57 @@ Public Class frmMain
         End If
 
     End Sub
-
-
-
     Private Sub AcceptLineStartTanEndTan()
+
+        If _modelEditHistory.IsBusy Then Return
 
         Dim startValue As HoleParameterValue = Nothing
         Dim endValue As HoleParameterValue = Nothing
 
         If Not _holeParameterValues.TryGetValue(
-            "stan", startValue) OrElse
-           Not _holeParameterValues.TryGetValue(
-            "etan", endValue) Then
+        "stan", startValue) OrElse
+       Not _holeParameterValues.TryGetValue(
+        "etan", endValue) OrElse
+       startValue Is Nothing OrElse
+       endValue Is Nothing Then
 
             MessageBox.Show(
-                "Missing required tangent parameters.",
-                "Create Line",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Warning)
+            "Missing required tangent parameters.",
+            "Create Line",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
 
             Return
 
         End If
 
         Dim startTangent As TangentSelection =
-            TryCast(startValue.EvaluatedValue, TangentSelection)
+        TryCast(startValue.EvaluatedValue, TangentSelection)
 
         Dim endTangent As TangentSelection =
-            TryCast(endValue.EvaluatedValue, TangentSelection)
+        TryCast(endValue.EvaluatedValue, TangentSelection)
 
         If Not startValue.IsValid OrElse
-           startTangent Is Nothing Then
+       startTangent Is Nothing Then
 
             MessageBox.Show(
-                "Please select a Start Tan entity.",
-                "Create Line",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Warning)
+            "Please select a Start Tan entity.",
+            "Create Line",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
 
             Return
 
         End If
 
         If Not endValue.IsValid OrElse
-           endTangent Is Nothing Then
+       endTangent Is Nothing Then
 
             MessageBox.Show(
-                "Please select an End Tan entity.",
-                "Create Line",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Warning)
+            "Please select an End Tan entity.",
+            "Create Line",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
 
             Return
 
@@ -11270,16 +11658,16 @@ Public Class frmMain
         Dim y2 As Double
 
         If Not TangentGeometry.TryGetCommonTangent(
-            startTangent,
-            endTangent,
-            x1, y1,
-            x2, y2) Then
+        startTangent,
+        endTangent,
+        x1, y1,
+        x2, y2) Then
 
             MessageBox.Show(
-                "No valid common tangent solution exists.",
-                "Create Line",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Warning)
+            "No valid common tangent solution exists.",
+            "Create Line",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
 
             Return
 
@@ -11290,23 +11678,23 @@ Public Class frmMain
         If targetSheet Is Nothing Then
 
             MessageBox.Show(
-                "A production job with exactly one sheet is required.",
-                "Create Line",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Warning)
+            "A production job with exactly one sheet is required.",
+            "Create Line",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
 
             Return
 
         End If
 
         If targetSheet.Parts Is Nothing OrElse
-           targetSheet.Parts.Count <> 1 Then
+       targetSheet.Parts.Count <> 1 Then
 
             MessageBox.Show(
-                "The current sheet must contain exactly one Part.",
-                "Create Line",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Warning)
+            "The current sheet must contain exactly one Part.",
+            "Create Line",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
 
             Return
 
@@ -11317,15 +11705,15 @@ Public Class frmMain
         Dim creator As New CreateGeo()
 
         Dim newLine As GeoLine =
-            creator.CreateLine(x1, y1, x2, y2)
+        creator.CreateLine(x1, y1, x2, y2)
 
         If newLine Is Nothing Then
 
             MessageBox.Show(
-        "The specified parameters do not produce a valid line.",
-        "Create Line",
-        MessageBoxButtons.OK,
-        MessageBoxIcon.Warning)
+            "The specified parameters do not produce a valid line.",
+            "Create Line",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
 
             Return
 
@@ -11333,12 +11721,14 @@ Public Class frmMain
 
         newLine.Association = _activeAssociation
 
-        targetPart.Geometry.Add(newLine)
+        If Not CommitCreatedPartGeometry(
+        targetPart,
+        newLine,
+        "Create Line") Then
 
-        BuildDrawables()
+            Return
 
-        RefreshEntityList()
-        pnlPicmodeler.Invalidate()
+        End If
 
         'Return focus to Start Tan.
         Dim startTangentRow = FindHoleGridRow("catHoleSection1")
@@ -11349,6 +11739,7 @@ Public Class frmMain
         End If
 
     End Sub
+
     Private Sub bbCreateArc_ItemClick(
     sender As Object,
     e As ItemClickEventArgs
@@ -11396,30 +11787,31 @@ Public Class frmMain
         PopulateHoleArrangementGrid(definition)
 
     End Sub
-
     Private Sub AcceptCircleCenterRadius()
 
+        If _modelEditHistory.IsBusy Then Return
+
         Dim requiredParameters As String() = {
-            "pc_x",
-            "pc_y",
-            "radius",
-            "direction"
-        }
+        "pc_x",
+        "pc_y",
+        "radius",
+        "direction"
+    }
 
         For Each parameterName As String In requiredParameters
 
             Dim parameterValue As HoleParameterValue = Nothing
 
             If Not _holeParameterValues.TryGetValue(
-                parameterName, parameterValue) OrElse
-               Not parameterValue.IsValid OrElse
-               parameterValue.EvaluatedValue Is Nothing Then
+            parameterName, parameterValue) OrElse
+           Not parameterValue.IsValid OrElse
+           parameterValue.EvaluatedValue Is Nothing Then
 
                 MessageBox.Show(
-                    "Invalid or missing parameter: " & parameterName,
-                    "Create Circle",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Warning)
+                "Invalid or missing parameter: " & parameterName,
+                "Create Circle",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
 
                 Return
 
@@ -11428,27 +11820,27 @@ Public Class frmMain
         Next
 
         Dim centerX As Double =
-            CDbl(_holeParameterValues("pc_x").EvaluatedValue)
+        CDbl(_holeParameterValues("pc_x").EvaluatedValue)
 
         Dim centerY As Double =
-            CDbl(_holeParameterValues("pc_y").EvaluatedValue)
+        CDbl(_holeParameterValues("pc_y").EvaluatedValue)
 
         Dim radius As Double =
-            CDbl(_holeParameterValues("radius").EvaluatedValue)
+        CDbl(_holeParameterValues("radius").EvaluatedValue)
 
         Dim direction As String =
-            Convert.ToString(
-                _holeParameterValues("direction").EvaluatedValue)
+        Convert.ToString(
+            _holeParameterValues("direction").EvaluatedValue)
 
         If radius <= 0.0 OrElse
-           Double.IsNaN(radius) OrElse
-           Double.IsInfinity(radius) Then
+       Double.IsNaN(radius) OrElse
+       Double.IsInfinity(radius) Then
 
             MessageBox.Show(
-                "Radius must be greater than zero.",
-                "Create Circle",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Warning)
+            "Radius must be greater than zero.",
+            "Create Circle",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
 
             Return
 
@@ -11457,10 +11849,10 @@ Public Class frmMain
         If direction <> "CW" AndAlso direction <> "CCW" Then
 
             MessageBox.Show(
-                "Invalid Circle direction.",
-                "Create Circle",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Warning)
+            "Invalid Circle direction.",
+            "Create Circle",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
 
             Return
 
@@ -11473,17 +11865,17 @@ Public Class frmMain
         If targetSheet Is Nothing Then
 
             MessageBox.Show(
-                "A production job with exactly one sheet is required.")
+            "A production job with exactly one sheet is required.")
 
             Return
 
         End If
 
         If targetSheet.Parts Is Nothing OrElse
-           targetSheet.Parts.Count <> 1 Then
+       targetSheet.Parts.Count <> 1 Then
 
             MessageBox.Show(
-                "The current sheet must contain exactly one Part.")
+            "The current sheet must contain exactly one Part.")
 
             Return
 
@@ -11494,19 +11886,19 @@ Public Class frmMain
         Dim creator As New CreateGeo()
 
         Dim newCircle As GeoCircle =
-    creator.CreateCircle(
-        centerX,
-        centerY,
-        radius,
-        isClockwise)
+        creator.CreateCircle(
+            centerX,
+            centerY,
+            radius,
+            isClockwise)
 
         If newCircle Is Nothing Then
 
             MessageBox.Show(
-        "The specified parameters do not produce a valid circle.",
-        "Create Circle",
-        MessageBoxButtons.OK,
-        MessageBoxIcon.Warning)
+            "The specified parameters do not produce a valid circle.",
+            "Create Circle",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
 
             Return
 
@@ -11514,15 +11906,14 @@ Public Class frmMain
 
         newCircle.Association = _activeAssociation
 
-        newCircle.Association = _activeAssociation
+        If Not CommitCreatedPartGeometry(
+        targetPart,
+        newCircle,
+        "Create Circle") Then
 
-        targetPart.Geometry.Add(newCircle)
+            Return
 
-        BuildDrawables()
-
-        RefreshEntityList()
-
-        pnlPicmodeler.Invalidate()
+        End If
 
         'Return focus to Center Pt.
         Dim centerPointRow = FindHoleGridRow("catHoleSection1")
@@ -11537,6 +11928,8 @@ Public Class frmMain
     End Sub
 
     Private Sub AcceptArcThreePoints()
+
+        If _modelEditHistory.IsBusy Then Return
 
         Dim requiredParameters As String() = {
             "ps_x", "ps_y",
@@ -11621,13 +12014,14 @@ Public Class frmMain
 
         newArc.Association = _activeAssociation
 
-        targetPart.Geometry.Add(newArc)
+        If Not CommitCreatedPartGeometry(
+    targetPart,
+    newArc,
+    "Create Arc") Then
 
-        BuildDrawables()
+            Return
 
-        RefreshEntityList()
-
-        pnlPicmodeler.Invalidate()
+        End If
 
         Dim startRow = FindHoleGridRow("catHoleSection1")
 
@@ -11647,6 +12041,9 @@ Public Class frmMain
     End Sub
 
     Private Sub AcceptArcStartEndRadius()
+
+        If _modelEditHistory.IsBusy Then Return
+
 
         Dim requiredParameters As String() = {
             "ps_x", "ps_y",
@@ -11754,13 +12151,14 @@ Public Class frmMain
 
         newArc.Association = _activeAssociation
 
-        targetPart.Geometry.Add(newArc)
+        If Not CommitCreatedPartGeometry(
+    targetPart,
+    newArc,
+    "Create Arc") Then
 
-        BuildDrawables()
+            Return
 
-        RefreshEntityList()
-
-        pnlPicmodeler.Invalidate()
+        End If
 
         Dim startRow = FindHoleGridRow("catHoleSection1")
 
@@ -11780,6 +12178,8 @@ Public Class frmMain
     End Sub
 
     Private Sub AcceptArcStartCenterAngle()
+
+        If _modelEditHistory.IsBusy Then Return
 
         Dim requiredParameters As String() = {
             "ps_x", "ps_y",
@@ -11874,13 +12274,14 @@ Public Class frmMain
 
         newEntity.Association = _activeAssociation
 
-        targetPart.Geometry.Add(newEntity)
+        If Not CommitCreatedPartGeometry(
+    targetPart,
+    newEntity,
+    "Create Arc") Then
 
-        BuildDrawables()
+            Return
 
-        RefreshEntityList()
-
-        pnlPicmodeler.Invalidate()
+        End If
 
         Dim startRow = FindHoleGridRow("catHoleSection1")
 
@@ -11900,6 +12301,8 @@ Public Class frmMain
     End Sub
 
     Private Sub AcceptArcStartCenterEnd()
+
+        If _modelEditHistory.IsBusy Then Return
 
         Dim requiredParameters As String() = {
             "ps_x", "ps_y",
@@ -12000,13 +12403,14 @@ Public Class frmMain
 
         newArc.Association = _activeAssociation
 
-        targetPart.Geometry.Add(newArc)
+        If Not CommitCreatedPartGeometry(
+    targetPart,
+    newArc,
+    "Create Arc") Then
 
-        BuildDrawables()
+            Return
 
-        RefreshEntityList()
-
-        pnlPicmodeler.Invalidate()
+        End If
 
         Dim startRow = FindHoleGridRow("catHoleSection1")
 
@@ -12027,6 +12431,8 @@ Public Class frmMain
 
 
     Private Sub AcceptArcStartPointEndTangent()
+
+        If _modelEditHistory.IsBusy Then Return
 
         Dim requiredParameters As String() = {
             "ps_x", "ps_y",
@@ -12128,13 +12534,14 @@ Public Class frmMain
 
         newArc.Association = _activeAssociation
 
-        targetPart.Geometry.Add(newArc)
+        If Not CommitCreatedPartGeometry(
+    targetPart,
+    newArc,
+    "Create Arc") Then
 
-        BuildDrawables()
+            Return
 
-        RefreshEntityList()
-
-        pnlPicmodeler.Invalidate()
+        End If
 
         Dim startRow = FindHoleGridRow("catHoleSection1")
 
@@ -12154,6 +12561,8 @@ Public Class frmMain
     End Sub
 
     Private Sub AcceptArcStartTangentEndPoint()
+
+        If _modelEditHistory.IsBusy Then Return
 
         Dim requiredParameters As String() = {
             "stan", "pe_x", "pe_y",
@@ -12255,13 +12664,14 @@ Public Class frmMain
 
         newArc.Association = _activeAssociation
 
-        targetPart.Geometry.Add(newArc)
+        If Not CommitCreatedPartGeometry(
+    targetPart,
+    newArc,
+    "Create Arc") Then
 
-        BuildDrawables()
+            Return
 
-        RefreshEntityList()
-
-        pnlPicmodeler.Invalidate()
+        End If
 
         Dim startRow = FindHoleGridRow("catHoleSection1")
 
@@ -12281,6 +12691,8 @@ Public Class frmMain
     End Sub
 
     Private Sub AcceptArcStartTangentEndTangent()
+
+        If _modelEditHistory.IsBusy Then Return
 
         Dim requiredParameters As String() = {
             "stan", "etan",
@@ -12406,13 +12818,14 @@ Public Class frmMain
 
         newArc.Association = _activeAssociation
 
-        targetPart.Geometry.Add(newArc)
+        If Not CommitCreatedPartGeometry(
+    targetPart,
+    newArc,
+    "Create Arc") Then
 
-        BuildDrawables()
+            Return
 
-        RefreshEntityList()
-
-        pnlPicmodeler.Invalidate()
+        End If
 
         Dim startRow = FindHoleGridRow("catHoleSection1")
 
@@ -12430,6 +12843,145 @@ Public Class frmMain
         End If
 
     End Sub
+
+    Private Function CommitCreatedPartGeometry(
+    targetPart As Part,
+    newEntity As GeoEntity,
+    historyLabel As String) As Boolean
+
+        If _modelEditHistory.IsBusy Then Return False
+
+        If targetPart Is Nothing OrElse
+       targetPart.Geometry Is Nothing OrElse
+       newEntity Is Nothing Then
+
+            Return False
+
+        End If
+
+        Dim creationRecorded As Boolean = False
+
+        Try
+
+            CheckModelHistoryState()
+
+            If Not modEdit.CreateGeometryWithUndo(Of GeoEntity)(
+            _modelEditHistory,
+            targetPart.Geometry,
+            newEntity,
+            historyLabel) Then
+
+                MessageBox.Show(
+                "Unable to record the geometry creation.",
+                historyLabel,
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
+
+                Return False
+
+            End If
+
+            RememberModelHistoryState()
+
+            creationRecorded = _expectedEditState IsNot Nothing
+
+            RefreshAfterModelEdit()
+
+            Return True
+
+        Catch ex As Exception
+
+            If Not creationRecorded Then
+                InvalidateModelEditHistory()
+            End If
+
+            MessageBox.Show(
+            ex.Message,
+            historyLabel,
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Error)
+
+            Return False
+
+        Finally
+
+            UpdateModelHistoryButtons()
+
+        End Try
+
+    End Function
+
+
+    Private Function CommitCreatedManufacturingGeometry(
+    mm As MM3,
+    newFeatures As IEnumerable(Of MachiningFeature),
+    historyLabel As String) As Boolean
+
+        If _modelEditHistory.IsBusy Then Return False
+
+        If mm Is Nothing OrElse
+       mm.ManufacturingGeometry Is Nothing OrElse
+       newFeatures Is Nothing Then
+
+            Return False
+
+        End If
+
+        Dim creationRecorded As Boolean = False
+
+        Try
+
+            CheckModelHistoryState()
+
+            If Not modEdit.CreateMultipleGeometryWithUndo(
+            Of MachiningFeature)(
+                _modelEditHistory,
+                mm.ManufacturingGeometry,
+                newFeatures,
+                historyLabel) Then
+
+                MessageBox.Show(
+                "Unable to record the manufacturing geometry creation.",
+                historyLabel,
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
+
+                Return False
+
+            End If
+
+            RememberModelHistoryState()
+
+            creationRecorded = _expectedEditState IsNot Nothing
+
+            RefreshAfterModelEdit()
+
+            Return True
+
+        Catch ex As Exception
+
+            If Not creationRecorded Then
+                InvalidateModelEditHistory()
+            End If
+
+            MessageBox.Show(
+            ex.Message,
+            historyLabel,
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Error)
+
+            Return False
+
+        Finally
+
+            UpdateModelHistoryButtons()
+
+        End Try
+
+    End Function
+
+
+
 
     Private Function TryGetActiveLayer(
         targetPart As Part,
@@ -12644,13 +13196,13 @@ Public Class frmMain
         ApplyModelHistory(True)
     End Sub
 
-    Private Sub tbUndo_Undo_Click(sender As Object, e As EventArgs) Handles tbUndo_Undo.Click
-        ApplyModelHistory(False)
-    End Sub
+    'Private Sub tbUndo_Undo_Click(sender As Object, e As EventArgs)
+    '    ApplyModelHistory(False)
+    'End Sub
 
-    Private Sub tbUndo_Redo_Click(sender As Object, e As EventArgs) Handles tbUndo_Redo.Click
-        ApplyModelHistory(True)
-    End Sub
+    'Private Sub tbUndo_Redo_Click(sender As Object, e As EventArgs)
+    '    ApplyModelHistory(True)
+    'End Sub
 
     Private Sub ApplyModelHistory(redo As Boolean)
 
@@ -14326,8 +14878,15 @@ Public Class frmMain
         End Try
 
     End Sub
+    Private Sub tbUndo_Undo_Click(sender As Object, e As EventArgs) Handles tbUndo_Undo.Click
 
+        ApplyModelHistory(False)
 
+    End Sub
+
+    Private Sub tbUndo_Redo_Click(sender As Object, e As EventArgs) Handles tbUndo_Redo.Click
+        ApplyModelHistory(True)
+    End Sub
 End Class
 
 

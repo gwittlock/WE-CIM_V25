@@ -22,19 +22,19 @@ Partial Class frmScale
         Dim resources As System.ComponentModel.ComponentResourceManager = New System.ComponentModel.ComponentResourceManager(GetType(frmScale))
         Me.pcScale1 = New DevExpress.XtraEditors.PanelControl()
         Me.vgScale = New DevExpress.XtraVerticalGrid.VGridControl()
+        Me.RepositoryItemTextEdit1 = New DevExpress.XtraEditors.Repository.RepositoryItemTextEdit()
         Me.catScaleRefPoint = New DevExpress.XtraVerticalGrid.Rows.CategoryRow()
         Me.rowScaleX = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
         Me.rowScaleY = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
         Me.rowScaleFactor = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
         Me.pcScale2 = New DevExpress.XtraEditors.PanelControl()
         Me.sbApply = New DevExpress.XtraEditors.SimpleButton()
-        Me.RepositoryItemTextEdit1 = New DevExpress.XtraEditors.Repository.RepositoryItemTextEdit()
         CType(Me.pcScale1, System.ComponentModel.ISupportInitialize).BeginInit()
         Me.pcScale1.SuspendLayout()
         CType(Me.vgScale, System.ComponentModel.ISupportInitialize).BeginInit()
+        CType(Me.RepositoryItemTextEdit1, System.ComponentModel.ISupportInitialize).BeginInit()
         CType(Me.pcScale2, System.ComponentModel.ISupportInitialize).BeginInit()
         Me.pcScale2.SuspendLayout()
-        CType(Me.RepositoryItemTextEdit1, System.ComponentModel.ISupportInitialize).BeginInit()
         Me.SuspendLayout()
         '
         'pcScale1
@@ -53,12 +53,18 @@ Partial Class frmScale
         Me.vgScale.LayoutStyle = DevExpress.XtraVerticalGrid.LayoutViewStyle.SingleRecordView
         Me.vgScale.Location = New System.Drawing.Point(2, 2)
         Me.vgScale.Name = "vgScale"
-        Me.vgScale.RecordWidth = 60
         Me.vgScale.RepositoryItems.AddRange(New DevExpress.XtraEditors.Repository.RepositoryItem() {Me.RepositoryItemTextEdit1})
-        Me.vgScale.RowHeaderWidth = 140
         Me.vgScale.Rows.AddRange(New DevExpress.XtraVerticalGrid.Rows.BaseRow() {Me.catScaleRefPoint, Me.rowScaleX, Me.rowScaleY, Me.rowScaleFactor})
         Me.vgScale.Size = New System.Drawing.Size(366, 355)
         Me.vgScale.TabIndex = 0
+        '
+        'RepositoryItemTextEdit1
+        '
+        Me.RepositoryItemTextEdit1.AutoHeight = False
+        Me.RepositoryItemTextEdit1.Mask.EditMask = "F4"
+        Me.RepositoryItemTextEdit1.Mask.MaskType = DevExpress.XtraEditors.Mask.MaskType.Numeric
+        Me.RepositoryItemTextEdit1.Mask.UseMaskAsDisplayFormat = True
+        Me.RepositoryItemTextEdit1.Name = "RepositoryItemTextEdit1"
         '
         'catScaleRefPoint
         '
@@ -73,6 +79,7 @@ Partial Class frmScale
         '
         'rowScaleY
         '
+        Me.rowScaleY.Height = 17
         Me.rowScaleY.Name = "rowScaleY"
         Me.rowScaleY.Properties.Caption = "Y:"
         Me.rowScaleY.Properties.RowEdit = Me.RepositoryItemTextEdit1
@@ -101,14 +108,6 @@ Partial Class frmScale
         Me.sbApply.TabIndex = 0
         Me.sbApply.Text = "Accept"
         '
-        'RepositoryItemTextEdit1
-        '
-        Me.RepositoryItemTextEdit1.AutoHeight = False
-        Me.RepositoryItemTextEdit1.Mask.EditMask = "F4"
-        Me.RepositoryItemTextEdit1.Mask.MaskType = DevExpress.XtraEditors.Mask.MaskType.Numeric
-        Me.RepositoryItemTextEdit1.Mask.UseMaskAsDisplayFormat = True
-        Me.RepositoryItemTextEdit1.Name = "RepositoryItemTextEdit1"
-        '
         'frmScale
         '
         Me.AutoScaleDimensions = New System.Drawing.SizeF(6.0!, 13.0!)
@@ -124,9 +123,9 @@ Partial Class frmScale
         CType(Me.pcScale1, System.ComponentModel.ISupportInitialize).EndInit()
         Me.pcScale1.ResumeLayout(False)
         CType(Me.vgScale, System.ComponentModel.ISupportInitialize).EndInit()
+        CType(Me.RepositoryItemTextEdit1, System.ComponentModel.ISupportInitialize).EndInit()
         CType(Me.pcScale2, System.ComponentModel.ISupportInitialize).EndInit()
         Me.pcScale2.ResumeLayout(False)
-        CType(Me.RepositoryItemTextEdit1, System.ComponentModel.ISupportInitialize).EndInit()
         Me.ResumeLayout(False)
 
     End Sub

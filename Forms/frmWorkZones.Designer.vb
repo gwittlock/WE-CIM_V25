@@ -32,6 +32,7 @@ Partial Class frmWorkZones
         Me.cmdRemove = New DevExpress.XtraEditors.SimpleButton()
         Me.cmdAssign = New DevExpress.XtraEditors.SimpleButton()
         Me.cmdAdd = New DevExpress.XtraEditors.SimpleButton()
+        Me.SimpleButton1 = New DevExpress.XtraEditors.SimpleButton()
         CType(Me.grdWorkZones, System.ComponentModel.ISupportInitialize).BeginInit()
         CType(Me.grdWorkZonesView, System.ComponentModel.ISupportInitialize).BeginInit()
         Me.SuspendLayout()
@@ -107,7 +108,7 @@ Partial Class frmWorkZones
         '
         'cmdCancel
         '
-        Me.cmdCancel.Location = New System.Drawing.Point(311, 218)
+        Me.cmdCancel.Location = New System.Drawing.Point(312, 244)
         Me.cmdCancel.Name = "cmdCancel"
         Me.cmdCancel.Size = New System.Drawing.Size(101, 22)
         Me.cmdCancel.TabIndex = 22
@@ -145,11 +146,20 @@ Partial Class frmWorkZones
         Me.cmdAdd.TabIndex = 18
         Me.cmdAdd.Text = "Add"
         '
+        'SimpleButton1
+        '
+        Me.SimpleButton1.Location = New System.Drawing.Point(312, 217)
+        Me.SimpleButton1.Name = "SimpleButton1"
+        Me.SimpleButton1.Size = New System.Drawing.Size(101, 23)
+        Me.SimpleButton1.TabIndex = 23
+        Me.SimpleButton1.Text = "Set Current"
+        '
         'frmWorkZones
         '
         Me.AutoScaleDimensions = New System.Drawing.SizeF(6.0!, 13.0!)
         Me.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font
         Me.ClientSize = New System.Drawing.Size(455, 344)
+        Me.Controls.Add(Me.SimpleButton1)
         Me.Controls.Add(Me.cmdCancel)
         Me.Controls.Add(Me.cmdHold)
         Me.Controls.Add(Me.cmdRemove)
@@ -177,4 +187,5 @@ Partial Class frmWorkZones
     Friend WithEvents cmdAssign As SimpleButton
     Friend WithEvents cmdAdd As SimpleButton
     Friend WithEvents colZone As DevExpress.XtraGrid.Columns.GridColumn
+    Friend WithEvents SimpleButton1 As SimpleButton
 End Class

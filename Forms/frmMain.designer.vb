@@ -380,9 +380,6 @@ Partial Class frmMain
         Me.tbViewSetLayers = New System.Windows.Forms.ToolStripButton()
         Me.tbViewSelHide = New System.Windows.Forms.ToolStripButton()
         Me.tbViewSelShow = New System.Windows.Forms.ToolStripButton()
-        Me.tbUndo = New System.Windows.Forms.ToolStrip()
-        Me.tbUndo_Undo = New System.Windows.Forms.ToolStripButton()
-        Me.tbUndo_Redo = New System.Windows.Forms.ToolStripButton()
         Me.tbSelect = New System.Windows.Forms.ToolStrip()
         Me.tbSelect_Enable = New System.Windows.Forms.ToolStripButton()
         Me.tbSelect_Layers = New System.Windows.Forms.ToolStripButton()
@@ -413,6 +410,9 @@ Partial Class frmMain
         Me.vgCreateHoles = New DevExpress.XtraVerticalGrid.VGridControl()
         Me.ControlContainer2 = New DevExpress.XtraBars.Docking.ControlContainer()
         Me.ControlContainer3 = New DevExpress.XtraBars.Docking.ControlContainer()
+        Me.tbUndo = New System.Windows.Forms.ToolStrip()
+        Me.tbUndo_Undo = New System.Windows.Forms.ToolStripButton()
+        Me.tbUndo_Redo = New System.Windows.Forms.ToolStripButton()
         Me.rgbSkins = New DevExpress.Utils.ImageCollection(Me.components)
         Me.imgCursors = New DevExpress.Utils.ImageCollection(Me.components)
         Me.dlgFileOpenDialog = New System.Windows.Forms.OpenFileDialog()
@@ -482,7 +482,6 @@ Partial Class frmMain
         CType(Me.cboSheets.Properties, System.ComponentModel.ISupportInitialize).BeginInit()
         CType(Me.cboPatterns.Properties, System.ComponentModel.ISupportInitialize).BeginInit()
         Me.tbView.SuspendLayout()
-        Me.tbUndo.SuspendLayout()
         Me.tbSelect.SuspendLayout()
         CType(Me.picPattern, System.ComponentModel.ISupportInitialize).BeginInit()
         Me.DockPanel1_Container.SuspendLayout()
@@ -490,6 +489,7 @@ Partial Class frmMain
         Me.ControlContainer1.SuspendLayout()
         CType(Me.cbeHoleDefinition.Properties, System.ComponentModel.ISupportInitialize).BeginInit()
         CType(Me.vgCreateHoles, System.ComponentModel.ISupportInitialize).BeginInit()
+        Me.tbUndo.SuspendLayout()
         CType(Me.rgbSkins, System.ComponentModel.ISupportInitialize).BeginInit()
         CType(Me.imgCursors, System.ComponentModel.ISupportInitialize).BeginInit()
         CType(Me.PopupMenu1, System.ComponentModel.ISupportInitialize).BeginInit()
@@ -3598,42 +3598,6 @@ Partial Class frmMain
         Me.tbViewSelShow.Size = New System.Drawing.Size(28, 28)
         Me.tbViewSelShow.Text = "Show Selection"
         '
-        'tbUndo
-        '
-        Me.defaultToolTipController1.SetAllowHtmlText(Me.tbUndo, DevExpress.Utils.DefaultBoolean.[Default])
-        Me.tbUndo.AllowMerge = False
-        Me.tbUndo.BackColor = System.Drawing.SystemColors.ControlDarkDark
-        Me.tbUndo.CanOverflow = False
-        Me.tbUndo.Dock = System.Windows.Forms.DockStyle.None
-        Me.tbUndo.GripMargin = New System.Windows.Forms.Padding(6)
-        Me.tbUndo.ImageScalingSize = New System.Drawing.Size(24, 24)
-        Me.tbUndo.Items.AddRange(New System.Windows.Forms.ToolStripItem() {Me.tbUndo_Undo, Me.tbUndo_Redo})
-        Me.tbUndo.Location = New System.Drawing.Point(921, 0)
-        Me.tbUndo.Name = "tbUndo"
-        Me.HelpProvider1.SetShowHelp(Me.tbUndo, True)
-        Me.tbUndo.Size = New System.Drawing.Size(76, 31)
-        Me.tbUndo.TabIndex = 8
-        '
-        'tbUndo_Undo
-        '
-        Me.tbUndo_Undo.DisplayStyle = System.Windows.Forms.ToolStripItemDisplayStyle.Image
-        Me.tbUndo_Undo.Image = CType(resources.GetObject("tbUndo_Undo.Image"), System.Drawing.Image)
-        Me.tbUndo_Undo.ImageTransparentColor = System.Drawing.Color.Magenta
-        Me.tbUndo_Undo.Name = "tbUndo_Undo"
-        Me.tbUndo_Undo.Size = New System.Drawing.Size(28, 28)
-        Me.tbUndo_Undo.Text = "ToolStripButton1"
-        Me.tbUndo_Undo.ToolTipText = "Undo Last Operation (Ctrl+Z)"
-        '
-        'tbUndo_Redo
-        '
-        Me.tbUndo_Redo.DisplayStyle = System.Windows.Forms.ToolStripItemDisplayStyle.Image
-        Me.tbUndo_Redo.Image = CType(resources.GetObject("tbUndo_Redo.Image"), System.Drawing.Image)
-        Me.tbUndo_Redo.ImageTransparentColor = System.Drawing.Color.Magenta
-        Me.tbUndo_Redo.Name = "tbUndo_Redo"
-        Me.tbUndo_Redo.Size = New System.Drawing.Size(28, 28)
-        Me.tbUndo_Redo.Text = "ToolStripButton2"
-        Me.tbUndo_Redo.ToolTipText = "Redo Last Undo (Ctrl+Y)"
-        '
         'tbSelect
         '
         Me.defaultToolTipController1.SetAllowHtmlText(Me.tbSelect, DevExpress.Utils.DefaultBoolean.[Default])
@@ -3644,9 +3608,9 @@ Partial Class frmMain
         Me.tbSelect.GripMargin = New System.Windows.Forms.Padding(6)
         Me.tbSelect.ImageScalingSize = New System.Drawing.Size(24, 24)
         Me.tbSelect.Items.AddRange(New System.Windows.Forms.ToolStripItem() {Me.tbSelect_Enable, Me.tbSelect_Layers, Me.tbSelect_Tools, Me.tbSelect_Lines, Me.tbSelect_Arcs, Me.tbSelect_Circle, Me.tbSelect_Holes, Me.tbSelect_Points, Me.tbSelect_Command, Me.tbSelect_Profiles, Me.tbSelect_Features, Me.tbSelect_ByWindow, Me.tbSelect_AddAllByFilter, Me.tbSelect_RemoveAllByFilter, Me.tbSelect_All, Me.tbSelect_RemoveAll, Me.tbSelect_HotDot})
-        Me.tbSelect.Location = New System.Drawing.Point(442, 0)
+        Me.tbSelect.Location = New System.Drawing.Point(366, 0)
         Me.tbSelect.Name = "tbSelect"
-        Me.tbSelect.Size = New System.Drawing.Size(472, 32)
+        Me.tbSelect.Size = New System.Drawing.Size(500, 32)
         Me.tbSelect.TabIndex = 3
         '
         'tbSelect_Enable
@@ -3714,7 +3678,6 @@ Partial Class frmMain
         Me.tbSelect_Circle.Name = "tbSelect_Circle"
         Me.tbSelect_Circle.Size = New System.Drawing.Size(28, 29)
         Me.tbSelect_Circle.ToolTipText = "Select By Circle"
-        Me.tbSelect_Circle.Visible = False
         '
         'tbSelect_Holes
         '
@@ -3951,6 +3914,42 @@ Partial Class frmMain
         Me.ControlContainer3.Name = "ControlContainer3"
         Me.ControlContainer3.Size = New System.Drawing.Size(193, 518)
         Me.ControlContainer3.TabIndex = 0
+        '
+        'tbUndo
+        '
+        Me.defaultToolTipController1.SetAllowHtmlText(Me.tbUndo, DevExpress.Utils.DefaultBoolean.[Default])
+        Me.tbUndo.AllowMerge = False
+        Me.tbUndo.BackColor = System.Drawing.SystemColors.ControlDarkDark
+        Me.tbUndo.CanOverflow = False
+        Me.tbUndo.Dock = System.Windows.Forms.DockStyle.None
+        Me.tbUndo.GripMargin = New System.Windows.Forms.Padding(6)
+        Me.tbUndo.ImageScalingSize = New System.Drawing.Size(24, 24)
+        Me.tbUndo.Items.AddRange(New System.Windows.Forms.ToolStripItem() {Me.tbUndo_Undo, Me.tbUndo_Redo})
+        Me.tbUndo.Location = New System.Drawing.Point(984, 0)
+        Me.tbUndo.Name = "tbUndo"
+        Me.HelpProvider1.SetShowHelp(Me.tbUndo, True)
+        Me.tbUndo.Size = New System.Drawing.Size(107, 31)
+        Me.tbUndo.TabIndex = 9
+        '
+        'tbUndo_Undo
+        '
+        Me.tbUndo_Undo.DisplayStyle = System.Windows.Forms.ToolStripItemDisplayStyle.Image
+        Me.tbUndo_Undo.Image = CType(resources.GetObject("tbUndo_Undo.Image"), System.Drawing.Image)
+        Me.tbUndo_Undo.ImageTransparentColor = System.Drawing.Color.Magenta
+        Me.tbUndo_Undo.Name = "tbUndo_Undo"
+        Me.tbUndo_Undo.Size = New System.Drawing.Size(28, 28)
+        Me.tbUndo_Undo.Text = "ToolStripButton1"
+        Me.tbUndo_Undo.ToolTipText = "Undo Last Operation (Ctrl+Z)"
+        '
+        'tbUndo_Redo
+        '
+        Me.tbUndo_Redo.DisplayStyle = System.Windows.Forms.ToolStripItemDisplayStyle.Image
+        Me.tbUndo_Redo.Image = CType(resources.GetObject("tbUndo_Redo.Image"), System.Drawing.Image)
+        Me.tbUndo_Redo.ImageTransparentColor = System.Drawing.Color.Magenta
+        Me.tbUndo_Redo.Name = "tbUndo_Redo"
+        Me.tbUndo_Redo.Size = New System.Drawing.Size(28, 28)
+        Me.tbUndo_Redo.Text = "ToolStripButton2"
+        Me.tbUndo_Redo.ToolTipText = "Redo Last Undo (Ctrl+Y)"
         '
         'rgbSkins
         '
@@ -4214,8 +4213,6 @@ Partial Class frmMain
         CType(Me.cboPatterns.Properties, System.ComponentModel.ISupportInitialize).EndInit()
         Me.tbView.ResumeLayout(False)
         Me.tbView.PerformLayout()
-        Me.tbUndo.ResumeLayout(False)
-        Me.tbUndo.PerformLayout()
         Me.tbSelect.ResumeLayout(False)
         Me.tbSelect.PerformLayout()
         CType(Me.picPattern, System.ComponentModel.ISupportInitialize).EndInit()
@@ -4225,6 +4222,8 @@ Partial Class frmMain
         Me.ControlContainer1.PerformLayout()
         CType(Me.cbeHoleDefinition.Properties, System.ComponentModel.ISupportInitialize).EndInit()
         CType(Me.vgCreateHoles, System.ComponentModel.ISupportInitialize).EndInit()
+        Me.tbUndo.ResumeLayout(False)
+        Me.tbUndo.PerformLayout()
         CType(Me.rgbSkins, System.ComponentModel.ISupportInitialize).EndInit()
         CType(Me.imgCursors, System.ComponentModel.ISupportInitialize).EndInit()
         CType(Me.PopupMenu1, System.ComponentModel.ISupportInitialize).EndInit()
@@ -4453,9 +4452,6 @@ Partial Class frmMain
     Friend WithEvents PopupMenu2 As DevExpress.XtraBars.PopupMenu
     Friend WithEvents BarButtonItem11 As DevExpress.XtraBars.BarButtonItem
     Friend WithEvents PatternGroup As DevExpress.XtraBars.Ribbon.RibbonPageGroup
-    Friend WithEvents tbUndo As System.Windows.Forms.ToolStrip
-    Friend WithEvents tbUndo_Undo As System.Windows.Forms.ToolStripButton
-    Friend WithEvents tbUndo_Redo As System.Windows.Forms.ToolStripButton
     Friend WithEvents BarButtonItem12 As DevExpress.XtraBars.BarButtonItem
     Friend WithEvents bbCreatePattern As DevExpress.XtraBars.BarButtonItem
     Friend WithEvents bbCreateInstance As DevExpress.XtraBars.BarButtonItem
@@ -4638,4 +4634,7 @@ Partial Class frmMain
     Friend WithEvents ControlContainer2 As DevExpress.XtraBars.Docking.ControlContainer
     Friend WithEvents dpModify As DevExpress.XtraBars.Docking.DockPanel
     Friend WithEvents ControlContainer3 As DevExpress.XtraBars.Docking.ControlContainer
+    Friend WithEvents tbUndo As ToolStrip
+    Friend WithEvents tbUndo_Undo As ToolStripButton
+    Friend WithEvents tbUndo_Redo As ToolStripButton
 End Class
