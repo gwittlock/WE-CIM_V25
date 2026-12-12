@@ -3203,7 +3203,7 @@ Public Module modEdit
 
 
 
-    #Region "Move Transaction and Undo/Redo"
+#Region "Move Transaction and Undo/Redo"
 
     ' One Move transaction for one model scope (one Part / JobSheet).
     ' The caller owns history lifetime and invalidates history when the
@@ -3511,7 +3511,7 @@ Public Module modEdit
 
     End Function
 
-    #End Region
+#End Region
 
 
     Public Sub TestMoveUndoRedo()
@@ -4187,6 +4187,102 @@ Public Module modEdit
 
     End Function
 
+
+    Public Function CreateMultipleGeometryWithUndo(Of T As Class)(
+    history As UndoRedoHistory,
+    collection As List(Of T),
+    newEntities As IEnumerable(Of T),
+    historyLabel As String) As Boolean
+
+        If history Is Nothing OrElse
+       history.IsBusy OrElse
+       collection Is Nothing OrElse
+       newEntities Is Nothing Then
+
+            Return False
+
+        End If
+
+        Dim itemsToAdd As List(Of T) = newEntities.ToList()
+
+        If itemsToAdd.Count = 0 Then Return False
+
+        ' Validate all objects before modifying the collection.
+        For i As Integer = 0 To itemsToAdd.Count - 1
+
+            Dim item As T = itemsToAdd(i)
+
+            If item Is Nothing Then Return False
+
+            ' Reject objects already in the collection.
+            If collection.Any(
+            Function(existing)
+                Return Object.ReferenceEquals(existing, item)
+            End Function) Then
+
+                Return False
+
+            End If
+
+            ' Reject duplicate objects within the new collection.
+            For j As Integer = 0 To i - 1
+
+                If Object.ReferenceEquals(itemsToAdd(j), item) Then
+                    Return False
+                End If
+
+            Next
+
+        Next
+
+        Dim originalItems As List(Of T) = collection.ToList()
+
+        Dim committed As Boolean = False
+
+        Try
+
+            collection.AddRange(itemsToAdd)
+
+            Dim resultingItems As List(Of T) = collection.ToList()
+
+            committed = history.RecordAppliedEdit(
+            historyLabel,
+            Function()
+
+                collection.Clear()
+                collection.AddRange(originalItems)
+
+                Return True
+
+            End Function,
+            Function()
+
+                collection.Clear()
+                collection.AddRange(resultingItems)
+
+                Return True
+
+            End Function)
+
+            Return committed
+
+        Finally
+
+            If Not committed Then
+
+                collection.Clear()
+                collection.AddRange(originalItems)
+
+            End If
+
+        End Try
+
+    End Function
+
+
+
+
+
     Private Sub RestoreCopyList(Of T)(target As List(Of T), source As List(Of T))
         target.Clear()
         target.AddRange(source)
@@ -4464,6 +4560,840 @@ Public Module modEdit
 
     End Sub
 
+    Public Sub TestRemoveWorkZoneUndoRedo()
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Dim check As Action(Of String, Boolean) =
+        Sub(label As String, condition As Boolean)
+
+            If condition Then
+                passed += 1
+                Debug.WriteLine("PASS | " & label)
+            Else
+                failed += 1
+                Debug.WriteLine("FAIL | " & label)
+            End If
+
+        End Sub
+
+        Debug.WriteLine("===== REMOVE WORKZONE UNDO REDO TEST =====")
+
+        '====================================================
+        ' Create an independent production model.
+        '====================================================
+
+        Dim history As New UndoRedoHistory
+        Dim sheet As New JobSheet
+        Dim part As New Part
+
+        sheet.Parts.Add(part)
+
+        Dim mm As MM3 = sheet.ManufacturingModel
+
+        mm.WorkZones = sheet.WorkZones
+
+        Dim zone1 As New WorkZone With {
+        .Index = 0,
+        .XMin = 0,
+        .XMax = 20,
+        .IsActive = True}
+
+        Dim zone2 As New WorkZone With {
+        .Index = 1,
+        .XMin = 20,
+        .XMax = 40,
+        .RepositionDistanceX = 20,
+        .IsActive = True}
+
+        Dim zone3 As New WorkZone With {
+        .Index = 2,
+        .XMin = 40,
+        .XMax = 60,
+        .RepositionDistanceX = 40,
+        .IsActive = True}
+
+        sheet.WorkZones.AddRange(
+        New WorkZone() {zone1, zone2, zone3})
+
+        '====================================================
+        ' Create independent PartGeo.
+        '====================================================
+
+        Dim circle1 As New GeoCircle With {
+        .Center = New GeoPoint With {.X = 10, .Y = 10},
+        .Radius = 1}
+
+        Dim circle2 As New GeoCircle With {
+        .Center = New GeoPoint With {.X = 30, .Y = 10},
+        .Radius = 2}
+
+        Dim circle3 As New GeoCircle With {
+        .Center = New GeoPoint With {.X = 50, .Y = 10},
+        .Radius = 3}
+
+        ' Physically inside WorkZone 2, but unassigned.
+        Dim unassignedCircle As New GeoCircle With {
+        .Center = New GeoPoint With {.X = 35, .Y = 15},
+        .Radius = 0.5}
+
+        ' Explicit assignment record with a Nothing index.
+        Dim nullableCircle As New GeoCircle With {
+        .Center = New GeoPoint With {.X = 36, .Y = 15},
+        .Radius = 0.5}
+
+        part.Geometry.AddRange(
+        New GeoEntity() {
+            circle1,
+            circle2,
+            circle3,
+            unassignedCircle,
+            nullableCircle})
+
+        '====================================================
+        ' Create a closed rectangular GeoProfile.
+        '====================================================
+
+        Dim p1 As New GeoPoint With {.X = 22, .Y = 2}
+        Dim p2 As New GeoPoint With {.X = 26, .Y = 2}
+        Dim p3 As New GeoPoint With {.X = 26, .Y = 6}
+        Dim p4 As New GeoPoint With {.X = 22, .Y = 6}
+
+        Dim l1 As New GeoLine With {
+        .StartPoint = p1,
+        .EndPoint = p2}
+
+        Dim l2 As New GeoLine With {
+        .StartPoint = p2,
+        .EndPoint = p3}
+
+        Dim l3 As New GeoLine With {
+        .StartPoint = p4,
+        .EndPoint = p3}
+
+        Dim l4 As New GeoLine With {
+        .StartPoint = p4,
+        .EndPoint = p1}
+
+        Dim profile As New GeoProfile With {
+        .ID = 100,
+        .IsClosed = True,
+        .SignedArea = 16}
+
+        profile.Entities.AddRange(
+        New GeoEntity() {l1, l2, l3, l4})
+
+        Dim segment1 As New GeoProfileSegment With {
+        .Entity = l1,
+        .Reversed = False}
+
+        Dim segment2 As New GeoProfileSegment With {
+        .Entity = l2,
+        .Reversed = False}
+
+        Dim segment3 As New GeoProfileSegment With {
+        .Entity = l3,
+        .Reversed = True}
+
+        Dim segment4 As New GeoProfileSegment With {
+        .Entity = l4,
+        .Reversed = False}
+
+        profile.Segments.AddRange(
+        New GeoProfileSegment() {
+            segment1,
+            segment2,
+            segment3,
+            segment4})
+
+        part.Geometry.AddRange(profile.Entities)
+        part.GeoProfiles.Add(profile)
+
+        '====================================================
+        ' Create ManufacturingGeo.
+        '====================================================
+
+        Dim hole1 As New HoleFeature With {
+        .ID = 201,
+        .X = 10,
+        .Y = 5,
+        .ToolSetupMemberID = 25}
+
+        Dim hole2 As New HoleFeature With {
+        .ID = 202,
+        .X = 30,
+        .Y = 5,
+        .ToolSetupMemberID = 25}
+
+        Dim hole3 As New HoleFeature With {
+        .ID = 203,
+        .X = 50,
+        .Y = 5,
+        .ToolSetupMemberID = 25}
+
+        Dim unassignedHole As New HoleFeature With {
+        .ID = 204,
+        .X = 32,
+        .Y = 5,
+        .ToolSetupMemberID = 25}
+
+        mm.ManufacturingGeometry.AddRange(
+        New MachiningFeature() {
+            hole1,
+            hole2,
+            hole3,
+            unassignedHole})
+
+        ' Deliberately preserve different collection ownership.
+        part.Features = New List(Of MachiningFeature) From {
+        hole1,
+        hole2,
+        unassignedHole}
+
+        '====================================================
+        ' Create Pattern definitions and Instances.
+        '====================================================
+
+        Dim pattern1 As New Pattern With {.ID = 301}
+        Dim pattern2 As New Pattern With {.ID = 302}
+        Dim unusedPattern As New Pattern With {.ID = 303}
+
+        mm.Patterns.AddRange(
+        New Pattern() {pattern1, pattern2, unusedPattern})
+
+        Dim instance1 As New PatternInstance With {
+        .ID = 401,
+        .PatternID = pattern1.ID,
+        .X = 10,
+        .Y = 15}
+
+        Dim instance2 As New PatternInstance With {
+        .ID = 402,
+        .PatternID = pattern2.ID,
+        .X = 30,
+        .Y = 15}
+
+        Dim instance3 As New PatternInstance With {
+        .ID = 403,
+        .PatternID = pattern1.ID,
+        .X = 50,
+        .Y = 15}
+
+        mm.PatternInstances.AddRange(
+        New PatternInstance() {
+            instance1,
+            instance2,
+            instance3})
+
+        '====================================================
+        ' Create WorkZone assignments.
+        '====================================================
+
+        Dim a1 As New MM3WorkZoneAssignment With {
+        .Entity = circle1,
+        .WorkZoneIndex = 0}
+
+        Dim a2 As New MM3WorkZoneAssignment With {
+        .Entity = circle2,
+        .WorkZoneIndex = 1}
+
+        Dim a3 As New MM3WorkZoneAssignment With {
+        .Entity = circle3,
+        .WorkZoneIndex = 2}
+
+        Dim a4 As New MM3WorkZoneAssignment With {
+        .Entity = profile,
+        .WorkZoneIndex = 1}
+
+        Dim a5 As New MM3WorkZoneAssignment With {
+        .Entity = hole1,
+        .WorkZoneIndex = 0}
+
+        Dim a6 As New MM3WorkZoneAssignment With {
+        .Entity = hole2,
+        .WorkZoneIndex = 1}
+
+        Dim a7 As New MM3WorkZoneAssignment With {
+        .Entity = hole3,
+        .WorkZoneIndex = 2}
+
+        Dim a8 As New MM3WorkZoneAssignment With {
+        .Entity = instance1,
+        .WorkZoneIndex = 0}
+
+        Dim a9 As New MM3WorkZoneAssignment With {
+        .Entity = instance2,
+        .WorkZoneIndex = 1}
+
+        Dim a10 As New MM3WorkZoneAssignment With {
+        .Entity = instance3,
+        .WorkZoneIndex = 2}
+
+        Dim a11 As New MM3WorkZoneAssignment With {
+        .Entity = nullableCircle,
+        .WorkZoneIndex = Nothing}
+
+        mm.WorkZoneAssignments.AddRange(
+        New MM3WorkZoneAssignment() {
+            a1, a2, a3, a4, a5, a6,
+            a7, a8, a9, a10, a11})
+
+        '====================================================
+        ' Preserve collection references and original state.
+        '====================================================
+
+        Dim originalZoneList = sheet.WorkZones
+        Dim originalGeometryList = part.Geometry
+        Dim originalProfileList = part.GeoProfiles
+        Dim originalManufacturingList = mm.ManufacturingGeometry
+        Dim originalPartFeatureList = part.Features
+        Dim originalPatternList = mm.Patterns
+        Dim originalInstanceList = mm.PatternInstances
+        Dim originalAssignmentList = mm.WorkZoneAssignments
+
+        Dim originalProfileEntities = profile.Entities
+        Dim originalProfileSegments = profile.Segments
+
+        Dim originalZones = sheet.WorkZones.ToList()
+        Dim originalGeometry = part.Geometry.ToList()
+        Dim originalProfiles = part.GeoProfiles.ToList()
+        Dim originalManufacturing = mm.ManufacturingGeometry.ToList()
+        Dim originalPartFeatures = part.Features.ToList()
+        Dim originalPatterns = mm.Patterns.ToList()
+        Dim originalInstances = mm.PatternInstances.ToList()
+        Dim originalAssignments = mm.WorkZoneAssignments.ToList()
+
+        Dim originalIndices =
+        mm.WorkZoneAssignments.Select(
+            Function(a) a.WorkZoneIndex).ToList()
+
+        Dim originalGeometryIDs =
+        part.Geometry.Select(Function(e) e.ID).ToList()
+
+        Dim originalFeatureIDs =
+        mm.ManufacturingGeometry.Select(
+            Function(f) f.ID).ToList()
+
+        '====================================================
+        ' Reusable state verification.
+        '====================================================
+
+        Dim collectionsPreserved As Func(Of Boolean) =
+        Function()
+
+            Return sheet.WorkZones Is originalZoneList AndAlso
+                   mm.WorkZones Is originalZoneList AndAlso
+                   part.Geometry Is originalGeometryList AndAlso
+                   part.GeoProfiles Is originalProfileList AndAlso
+                   mm.ManufacturingGeometry Is originalManufacturingList AndAlso
+                   part.Features Is originalPartFeatureList AndAlso
+                   mm.Patterns Is originalPatternList AndAlso
+                   mm.PatternInstances Is originalInstanceList AndAlso
+                   mm.WorkZoneAssignments Is originalAssignmentList AndAlso
+                   profile.Entities Is originalProfileEntities AndAlso
+                   profile.Segments Is originalProfileSegments
+
+        End Function
+
+        Dim originalStateRestored As Func(Of Boolean) =
+        Function()
+
+            Return sheet.WorkZones.SequenceEqual(originalZones) AndAlso
+                   part.Geometry.SequenceEqual(originalGeometry) AndAlso
+                   part.GeoProfiles.SequenceEqual(originalProfiles) AndAlso
+                   mm.ManufacturingGeometry.SequenceEqual(originalManufacturing) AndAlso
+                   part.Features.SequenceEqual(originalPartFeatures) AndAlso
+                   mm.Patterns.SequenceEqual(originalPatterns) AndAlso
+                   mm.PatternInstances.SequenceEqual(originalInstances) AndAlso
+                   mm.WorkZoneAssignments.SequenceEqual(originalAssignments) AndAlso
+                   mm.WorkZoneAssignments.Select(
+                       Function(a) a.WorkZoneIndex).SequenceEqual(originalIndices) AndAlso
+                   zone1.Index = 0 AndAlso
+                   zone2.Index = 1 AndAlso
+                   zone3.Index = 2
+
+        End Function
+
+        Dim removalStateCorrect As Func(Of Boolean) =
+        Function()
+
+            Return sheet.WorkZones.SequenceEqual(
+                       New WorkZone() {zone1, zone3}) AndAlso
+                   part.Geometry.SequenceEqual(
+                       New GeoEntity() {
+                           circle1, circle3,
+                           unassignedCircle, nullableCircle}) AndAlso
+                   part.GeoProfiles.Count = 0 AndAlso
+                   mm.ManufacturingGeometry.SequenceEqual(
+                       New MachiningFeature() {
+                           hole1, hole3, unassignedHole}) AndAlso
+                   part.Features.SequenceEqual(
+                       New MachiningFeature() {
+                           hole1, unassignedHole}) AndAlso
+                   mm.PatternInstances.SequenceEqual(
+                       New PatternInstance() {
+                           instance1, instance3}) AndAlso
+                   mm.Patterns.SequenceEqual(originalPatterns) AndAlso
+                   mm.WorkZoneAssignments.SequenceEqual(
+                       New MM3WorkZoneAssignment() {
+                           a1, a3, a5, a7, a8, a10, a11}) AndAlso
+                   zone1.Index = 0 AndAlso
+                   zone3.Index = 1 AndAlso
+                   a1.WorkZoneIndex.GetValueOrDefault(-1) = 0 AndAlso
+                   a3.WorkZoneIndex.GetValueOrDefault(-1) = 1 AndAlso
+                   a5.WorkZoneIndex.GetValueOrDefault(-1) = 0 AndAlso
+                   a7.WorkZoneIndex.GetValueOrDefault(-1) = 1 AndAlso
+                   a8.WorkZoneIndex.GetValueOrDefault(-1) = 0 AndAlso
+                   a10.WorkZoneIndex.GetValueOrDefault(-1) = 1 AndAlso
+                   Not a11.WorkZoneIndex.HasValue
+
+        End Function
+
+        '====================================================
+        ' TEST GROUP 1
+        ' Remove the middle WorkZone.
+        '====================================================
+
+        Debug.WriteLine("--- Remove populated WorkZone ---")
+
+        Dim ok As Boolean =
+        RemoveWorkZoneWithUndo(history, sheet, zone2)
+
+        check("Remove populated WorkZone accepted", ok)
+
+        If ok Then
+
+            check("Correct WorkZone removed",
+              sheet.WorkZones.Count = 2 AndAlso
+              Not sheet.WorkZones.Contains(zone2))
+
+            check("Assigned independent PartGeo removed",
+              Not part.Geometry.Contains(circle2))
+
+            check("Assigned GeoProfile removed",
+              Not part.GeoProfiles.Contains(profile))
+
+            check("Profile constituent geometry removed",
+              Not part.Geometry.Contains(l1) AndAlso
+              Not part.Geometry.Contains(l2) AndAlso
+              Not part.Geometry.Contains(l3) AndAlso
+              Not part.Geometry.Contains(l4))
+
+            check("Assigned ManufacturingGeo removed",
+              Not mm.ManufacturingGeometry.Contains(hole2))
+
+            check("Part.Features ownership maintained",
+              part.Features.Count = 2 AndAlso
+              Not part.Features.Contains(hole2) AndAlso
+              Not part.Features.Contains(hole3))
+
+            check("Assigned PatternInstance removed",
+              Not mm.PatternInstances.Contains(instance2))
+
+            check("All Pattern definitions retained",
+              mm.Patterns.SequenceEqual(originalPatterns))
+
+            check("Zero-instance Pattern retained",
+              mm.Patterns.Contains(pattern2) AndAlso
+              Not mm.PatternInstances.Any(
+                  Function(i) i.PatternID = pattern2.ID))
+
+            check("Previously unused Pattern retained",
+              mm.Patterns.Contains(unusedPattern))
+
+            check("Unassigned PartGeo preserved",
+              part.Geometry.Contains(unassignedCircle))
+
+            check("Unassigned ManufacturingGeo preserved",
+              mm.ManufacturingGeometry.Contains(unassignedHole))
+
+            check("Nullable assignment preserved",
+              mm.WorkZoneAssignments.Contains(a11) AndAlso
+              Not a11.WorkZoneIndex.HasValue)
+
+            check("Other WorkZone geometry preserved",
+              part.Geometry.Contains(circle1) AndAlso
+              part.Geometry.Contains(circle3) AndAlso
+              mm.ManufacturingGeometry.Contains(hole1) AndAlso
+              mm.ManufacturingGeometry.Contains(hole3))
+
+            check("Other PatternInstances preserved",
+              mm.PatternInstances.Contains(instance1) AndAlso
+              mm.PatternInstances.Contains(instance3))
+
+            check("Remaining WorkZones renumbered",
+              zone1.Index = 0 AndAlso zone3.Index = 1)
+
+            check("Assignments remapped correctly",
+              a3.WorkZoneIndex.GetValueOrDefault(-1) = 1 AndAlso
+              a7.WorkZoneIndex.GetValueOrDefault(-1) = 1 AndAlso
+              a10.WorkZoneIndex.GetValueOrDefault(-1) = 1)
+
+            check("Obsolete assignments removed",
+              mm.WorkZoneAssignments.Count = 7 AndAlso
+              Not mm.WorkZoneAssignments.Contains(a2) AndAlso
+              Not mm.WorkZoneAssignments.Contains(a4) AndAlso
+              Not mm.WorkZoneAssignments.Contains(a6) AndAlso
+              Not mm.WorkZoneAssignments.Contains(a9))
+
+            check("All collection references preserved",
+              collectionsPreserved())
+
+            check("Complete removal state correct",
+              removalStateCorrect())
+
+            check("One Undo transaction recorded",
+              history.UndoCount = 1 AndAlso
+              history.RedoCount = 0)
+
+            '================================================
+            ' TEST GROUP 2
+            ' Undo and Redo.
+            '================================================
+
+            Debug.WriteLine("--- Undo and Redo ---")
+
+            check("Undo removal accepted", history.Undo())
+
+            check("Original model membership and ordering restored",
+              originalStateRestored())
+
+            check("Original collection references restored",
+              collectionsPreserved())
+
+            check("Original geometry IDs restored",
+              part.Geometry.Select(
+                  Function(e) e.ID).SequenceEqual(originalGeometryIDs))
+
+            check("Original manufacturing IDs restored",
+              mm.ManufacturingGeometry.Select(
+                  Function(f) f.ID).SequenceEqual(originalFeatureIDs))
+
+            check("Original profile identity and ID restored",
+              part.GeoProfiles.Count = 1 AndAlso
+              part.GeoProfiles(0) Is profile AndAlso
+              profile.ID = 100)
+
+            check("Original profile closure and area restored",
+              profile.IsClosed AndAlso profile.SignedArea = 16)
+
+            check("Original profile entity membership restored",
+              profile.Entities.SequenceEqual(
+                  New GeoEntity() {l1, l2, l3, l4}))
+
+            check("Original profile segments restored",
+              profile.Segments.SequenceEqual(
+                  New GeoProfileSegment() {
+                      segment1, segment2, segment3, segment4}))
+
+            check("Profile traversal direction retained",
+              Not segment1.Reversed AndAlso
+              Not segment2.Reversed AndAlso
+              segment3.Reversed AndAlso
+              Not segment4.Reversed)
+
+            check("Shared geometry endpoints retained",
+              l1.EndPoint Is l2.StartPoint AndAlso
+              l2.EndPoint Is l3.EndPoint)
+
+            check("Original PatternInstance identity restored",
+              mm.PatternInstances.Contains(instance2) AndAlso
+              instance2.ID = 402 AndAlso
+              instance2.PatternID = pattern2.ID)
+
+            check("Undo history counts correct",
+              history.UndoCount = 0 AndAlso
+              history.RedoCount = 1)
+
+            check("Redo removal accepted", history.Redo())
+
+            check("Redo reproduces complete removal",
+              removalStateCorrect())
+
+            check("Redo preserves collection references",
+              collectionsPreserved())
+
+            '================================================
+            ' TEST GROUP 3
+            ' Repeated Undo/Redo cycles.
+            '================================================
+
+            Debug.WriteLine("--- Repeated Undo/Redo ---")
+
+            For cycle As Integer = 1 To 3
+
+                check($"Cycle {cycle}: Undo accepted",
+                  history.Undo())
+
+                check($"Cycle {cycle}: Original state restored",
+                  originalStateRestored())
+
+                check($"Cycle {cycle}: Redo accepted",
+                  history.Redo())
+
+                check($"Cycle {cycle}: Removal state restored",
+                  removalStateCorrect())
+
+                check($"Cycle {cycle}: Collection references retained",
+                  collectionsPreserved())
+
+            Next
+
+            check("Final Undo accepted", history.Undo())
+
+            check("Final original state restored",
+              originalStateRestored())
+
+        End If
+
+        '====================================================
+        ' TEST GROUP 4
+        ' Reject invalid operations.
+        '====================================================
+
+        Debug.WriteLine("--- Invalid removal requests ---")
+
+        Dim undoBefore As Integer = history.UndoCount
+        Dim redoBefore As Integer = history.RedoCount
+
+        check("Nothing WorkZone rejected",
+          Not RemoveWorkZoneWithUndo(
+              history, sheet, Nothing))
+
+        check("Foreign WorkZone rejected",
+          Not RemoveWorkZoneWithUndo(
+              history, sheet,
+              New WorkZone With {.Index = 1}))
+
+        ' Invalid assignment index.
+        a3.WorkZoneIndex = 999
+
+        check("Invalid assignment index rejected",
+          Not RemoveWorkZoneWithUndo(
+              history, sheet, zone2))
+
+        check("Rejected removal did not modify invalid assignment",
+          a3.WorkZoneIndex.GetValueOrDefault(-1) = 999)
+
+        a3.WorkZoneIndex = 2
+
+        ' Duplicate WorkZone index.
+        zone3.Index = 1
+
+        check("Duplicate WorkZone index rejected",
+          Not RemoveWorkZoneWithUndo(
+              history, sheet, zone2))
+
+        zone3.Index = 2
+
+        ' Break shared collection ownership temporarily.
+        mm.WorkZones = sheet.WorkZones.ToList()
+
+        check("Inconsistent WorkZone ownership rejected",
+          Not RemoveWorkZoneWithUndo(
+              history, sheet, zone2))
+
+        mm.WorkZones = originalZoneList
+
+        check("Rejected operations preserve original model",
+          originalStateRestored())
+
+        check("Rejected operations preserve collection references",
+          collectionsPreserved())
+
+        check("Rejected operations preserve Undo/Redo history",
+          history.UndoCount = undoBefore AndAlso
+          history.RedoCount = redoBefore)
+
+        '====================================================
+        ' TEST GROUP 5
+        ' Remove an empty WorkZone.
+        '====================================================
+
+        Debug.WriteLine("--- Remove empty WorkZone ---")
+
+        Dim emptyHistory As New UndoRedoHistory
+        Dim emptySheet As New JobSheet
+
+        emptySheet.Parts.Add(New Part)
+
+        Dim emptyMM As MM3 = emptySheet.ManufacturingModel
+
+        emptyMM.WorkZones = emptySheet.WorkZones
+
+        Dim emptyZone1 As New WorkZone With {.Index = 0}
+        Dim emptyZone2 As New WorkZone With {.Index = 1}
+
+        emptySheet.WorkZones.AddRange(
+        New WorkZone() {emptyZone1, emptyZone2})
+
+        Dim emptyZoneList = emptySheet.WorkZones
+
+        ok = RemoveWorkZoneWithUndo(
+        emptyHistory, emptySheet, emptyZone1)
+
+        check("Empty WorkZone removal accepted", ok)
+
+        If ok Then
+
+            check("Remaining empty WorkZone renumbered",
+              emptySheet.WorkZones.Count = 1 AndAlso
+              emptySheet.WorkZones(0) Is emptyZone2 AndAlso
+              emptyZone2.Index = 0)
+
+            check("Undo empty WorkZone removal",
+              emptyHistory.Undo())
+
+            check("Both empty WorkZones restored",
+              emptySheet.WorkZones.SequenceEqual(
+                  New WorkZone() {emptyZone1, emptyZone2}) AndAlso
+              emptyZone1.Index = 0 AndAlso
+              emptyZone2.Index = 1)
+
+            check("Redo empty WorkZone removal",
+              emptyHistory.Redo())
+
+            '================================================
+            ' TEST GROUP 6
+            ' Remove the last WorkZone.
+            '================================================
+
+            Debug.WriteLine("--- Remove last WorkZone ---")
+
+            ok = RemoveWorkZoneWithUndo(
+            emptyHistory, emptySheet, emptyZone2)
+
+            check("Last WorkZone removal accepted", ok)
+
+            If ok Then
+
+                check("Zero WorkZones permitted",
+                  emptySheet.WorkZones.Count = 0)
+
+                check("Shared empty collection retained",
+                  emptySheet.WorkZones Is emptyZoneList AndAlso
+                  emptyMM.WorkZones Is emptyZoneList)
+
+                check("Two independent removal transactions",
+                  emptyHistory.UndoCount = 2)
+
+                check("Undo last WorkZone removal",
+                  emptyHistory.Undo())
+
+                check("Last WorkZone restored",
+                  emptySheet.WorkZones.Count = 1 AndAlso
+                  emptySheet.WorkZones(0) Is emptyZone2 AndAlso
+                  emptyZone2.Index = 0)
+
+                check("Undo previous WorkZone removal",
+                  emptyHistory.Undo())
+
+                check("Both WorkZones restored in original order",
+                  emptySheet.WorkZones.SequenceEqual(
+                      New WorkZone() {emptyZone1, emptyZone2}) AndAlso
+                  emptyZone1.Index = 0 AndAlso
+                  emptyZone2.Index = 1)
+
+                check("Redo first removal",
+                  emptyHistory.Redo())
+
+                check("Redo last removal",
+                  emptyHistory.Redo())
+
+                check("Both removals reproduced",
+                  emptySheet.WorkZones.Count = 0)
+
+            End If
+
+        End If
+
+        '====================================================
+        ' TEST GROUP 7
+        ' Remove the last populated WorkZone.
+        '====================================================
+
+        Debug.WriteLine("--- Remove last populated WorkZone ---")
+
+        Dim lastHistory As New UndoRedoHistory
+        Dim lastSheet As New JobSheet
+        Dim lastPart As New Part
+
+        lastSheet.Parts.Add(lastPart)
+
+        Dim lastMM As MM3 = lastSheet.ManufacturingModel
+
+        lastMM.WorkZones = lastSheet.WorkZones
+
+        Dim lastZone As New WorkZone With {.Index = 0}
+
+        lastSheet.WorkZones.Add(lastZone)
+
+        Dim assignedLine As New GeoLine With {
+        .StartPoint = New GeoPoint With {.X = 0, .Y = 0},
+        .EndPoint = New GeoPoint With {.X = 5, .Y = 0}}
+
+        Dim retainedLine As New GeoLine With {
+        .StartPoint = New GeoPoint With {.X = 0, .Y = 2},
+        .EndPoint = New GeoPoint With {.X = 5, .Y = 2}}
+
+        lastPart.Geometry.AddRange(
+        New GeoEntity() {assignedLine, retainedLine})
+
+        Dim lastAssignment As New MM3WorkZoneAssignment With {
+        .Entity = assignedLine,
+        .WorkZoneIndex = 0}
+
+        lastMM.WorkZoneAssignments.Add(lastAssignment)
+
+        ok = RemoveWorkZoneWithUndo(
+        lastHistory, lastSheet, lastZone)
+
+        check("Last populated WorkZone removal accepted", ok)
+
+        If ok Then
+
+            check("Last WorkZone and assigned geometry removed",
+              lastSheet.WorkZones.Count = 0 AndAlso
+              Not lastPart.Geometry.Contains(assignedLine) AndAlso
+              lastMM.WorkZoneAssignments.Count = 0)
+
+            check("Unassigned geometry survives last zone removal",
+              lastPart.Geometry.Count = 1 AndAlso
+              lastPart.Geometry(0) Is retainedLine)
+
+            check("Undo last populated WorkZone removal",
+              lastHistory.Undo())
+
+            check("Last populated WorkZone state restored",
+              lastSheet.WorkZones.Count = 1 AndAlso
+              lastSheet.WorkZones(0) Is lastZone AndAlso
+              lastPart.Geometry.SequenceEqual(
+                  New GeoEntity() {assignedLine, retainedLine}) AndAlso
+              lastMM.WorkZoneAssignments.Count = 1 AndAlso
+              lastMM.WorkZoneAssignments(0) Is lastAssignment)
+
+            check("Redo last populated WorkZone removal",
+              lastHistory.Redo())
+
+            check("Last populated WorkZone removal reproduced",
+              lastSheet.WorkZones.Count = 0 AndAlso
+              lastPart.Geometry.Count = 1 AndAlso
+              lastPart.Geometry(0) Is retainedLine AndAlso
+              lastMM.WorkZoneAssignments.Count = 0)
+
+        End If
+
+        '====================================================
+        ' Final results.
+        '====================================================
+
+        Debug.WriteLine("Passed: " & passed.ToString())
+        Debug.WriteLine("Failed: " & failed.ToString())
+        Debug.WriteLine("==========================================")
+
+    End Sub
+
 #End Region
 
 
@@ -4519,26 +5449,51 @@ Public Module modEdit
     ' Shift both stored angles together, preserving the directed sweep
     ' (including a full circle represented by equal or 360°-apart angles).
     Private Function TryGetRotatedArcAngles(
-        arc As GeoArc,
-        rotation As RotationTransform,
-        ByRef startAngle As Double,
-        ByRef endAngle As Double) As Boolean
+    arc As GeoArc,
+    rotation As RotationTransform,
+    ByRef startAngle As Double,
+    ByRef endAngle As Double) As Boolean
 
-        If Not IsFinite(arc.Radius) OrElse arc.Radius <= 0.0R OrElse
-           Not IsFinite(arc.StartAngle) OrElse Not IsFinite(arc.EndAngle) Then Return False
+        If Not IsFinite(arc.Radius) OrElse
+       arc.Radius <= 0.0R OrElse
+       Not IsFinite(arc.StartAngle) OrElse
+       Not IsFinite(arc.EndAngle) Then
+
+            Return False
+
+        End If
 
         Dim originalSweep As Double = arc.SweepAngle
+
         If Not IsFinite(originalSweep) Then Return False
-        startAngle = If(rotation.IsMirror, -arc.StartAngle, arc.StartAngle) + rotation.Degrees
-        endAngle = If(rotation.IsMirror, -arc.EndAngle, arc.EndAngle) + rotation.Degrees
-        If Not IsFinite(startAngle) OrElse Not IsFinite(endAngle) Then Return False
 
-        ' Check the same sweep convention used by GeoArc.
+        startAngle =
+        If(rotation.IsMirror,
+           -arc.StartAngle,
+           arc.StartAngle) + rotation.Degrees
+
+        endAngle =
+        If(rotation.IsMirror,
+           -arc.EndAngle,
+           arc.EndAngle) + rotation.Degrees
+
+        If Not IsFinite(startAngle) OrElse
+       Not IsFinite(endAngle) Then Return False
+
+        Dim clockwise As Boolean =
+        arc.IsClockwise Xor rotation.IsMirror
+
         Dim radians As Double = Math.PI / 180.0R
-        Dim newSweep As Double = ToolShapes.Geometry2D.GetDirectedArcSweep(
-            startAngle * Math.PI / 180.0R, endAngle * Math.PI / 180.0R, arc.IsClockwise) / radians
 
-        Return IsFinite(newSweep) AndAlso Math.Abs(newSweep - originalSweep) <= 0.0000001R
+        Dim newSweep As Double =
+        ToolShapes.Geometry2D.GetDirectedArcSweep(
+            startAngle * radians,
+            endAngle * radians,
+            clockwise) / radians
+
+        Return IsFinite(newSweep) AndAlso
+           Math.Abs(newSweep - originalSweep) <= 0.0000001R
+
     End Function
 
     Private Function NormalizeRotationAngle(angle As Double) As Double
@@ -5210,6 +6165,1490 @@ Public Module modEdit
         Debug.WriteLine("Passed: " & passed.ToString())
         Debug.WriteLine("Failed: " & failed.ToString())
         Debug.WriteLine("====================================")
+    End Sub
+
+
+    ' Insert this entire region immediately before End Module in existing modEdit.vb.
+#Region "Scale Transaction and Undo/Redo"
+
+    Public Function ScaleGeometryWithUndo(
+        history As UndoRedoHistory,
+        geometry As List(Of GeoEntity),
+        profiles As List(Of GeoProfile),
+        manufacturingGeometry As List(Of MachiningFeature),
+        selection As IEnumerable(Of isSelectable),
+        referenceX As Double,
+        referenceY As Double,
+        factor As Double,
+        connectionTolerance As Double) As Boolean
+
+        If history Is Nothing OrElse history.IsBusy OrElse
+           geometry Is Nothing OrElse profiles Is Nothing OrElse
+           manufacturingGeometry Is Nothing OrElse selection Is Nothing Then Return False
+        If Not IsFinite(referenceX) OrElse Not IsFinite(referenceY) OrElse
+           Not IsFinite(factor) OrElse factor <= 0.0R OrElse factor = 1.0R OrElse
+           Not IsFinite(connectionTolerance) OrElse connectionTolerance < 0.0R Then Return False
+
+        Dim selected As List(Of isSelectable) = selection.ToList()
+        If selected.Count = 0 Then Return False
+        For Each item In selected
+            If TypeOf item Is GeoEntity OrElse TypeOf item Is GeoProfile Then Continue For
+            If item Is Nothing OrElse item.GetType() IsNot GetType(HoleFeature) Then Return False
+        Next
+
+        Dim scalePoint As Func(Of Double, Double, PointD) =
+            Function(x, y) New PointD(referenceX + (x - referenceX) * factor,
+                                     referenceY + (y - referenceY) * factor)
+
+        Dim entities As New HashSet(Of GeoEntity)(geometry.Where(Function(e) e IsNot Nothing))
+        Dim modelProfiles As New HashSet(Of GeoProfile)(profiles.Where(Function(p) p IsNot Nothing))
+        Dim features As New HashSet(Of MachiningFeature)(manufacturingGeometry)
+        For Each profile In modelProfiles
+            If profile.Entities IsNot Nothing Then
+                entities.UnionWith(profile.Entities.Where(Function(e) e IsNot Nothing))
+            End If
+        Next
+
+        Dim selectedEntities As New HashSet(Of GeoEntity)
+        Dim selectedHoles As New HashSet(Of HoleFeature)
+
+        For Each item In selected
+            If TypeOf item Is GeoEntity Then
+                Dim entity = DirectCast(item, GeoEntity)
+                If Not entities.Contains(entity) Then Return False
+                selectedEntities.Add(entity)
+            ElseIf TypeOf item Is GeoProfile Then
+                Dim profile = DirectCast(item, GeoProfile)
+                If Not modelProfiles.Contains(profile) OrElse
+                   profile.Entities Is Nothing OrElse profile.Entities.Count = 0 OrElse
+                   profile.Entities.Any(Function(e) e Is Nothing) Then Return False
+                selectedEntities.UnionWith(profile.Entities)
+            Else
+                Dim hole = DirectCast(item, HoleFeature)
+                If Not features.Contains(hole) Then Return False
+                selectedHoles.Add(hole)
+            End If
+        Next
+        If selectedEntities.Count = 0 AndAlso selectedHoles.Count = 0 Then Return False
+
+        Dim movePlan As New Dictionary(Of GeoEntity, HashSet(Of GeoPoint))
+        Dim arcRadii As New Dictionary(Of GeoArc, Double)
+        Dim circleRadii As New Dictionary(Of GeoCircle, Double)
+        For Each entity In selectedEntities
+            If Not HasValidGeometryPoints(entity) Then Return False
+            Dim arc = TryCast(entity, GeoArc)
+            If arc IsNot Nothing Then
+                Dim radius As Double = arc.Radius * factor
+                If Not IsFinite(radius) OrElse radius <= 0.0R OrElse
+                   Not IsFinite(arc.StartAngle) OrElse Not IsFinite(arc.EndAngle) Then Return False
+                arcRadii.Add(arc, radius)
+            End If
+            Dim circle = TryCast(entity, GeoCircle)
+            If circle IsNot Nothing Then
+                Dim radius As Double = circle.Radius * factor
+                If Not IsFinite(radius) OrElse radius <= 0.0R Then Return False
+                circleRadii.Add(circle, radius)
+            End If
+            For Each point In GetGeometryPoints(entity)
+                AddPointToMovePlan(movePlan, entity, point)
+            Next
+        Next
+
+        ' As with Move, existing chain junctions to unselected lines may
+        ' stretch. Unselected arcs, circles and unrelated points stay put.
+        For Each profile In modelProfiles
+            For Each entry In CollectConnectedLineEndPoints(profile, selectedEntities, connectionTolerance)
+                For Each point In entry.Value
+                    AddPointToMovePlan(movePlan, entry.Key, point)
+                Next
+            Next
+        Next
+
+        Dim pointsToScale As New HashSet(Of GeoPoint)
+        For Each entry In movePlan
+            If Not HasValidGeometryPoints(entry.Key) Then Return False
+            For Each point In entry.Value
+                Dim destination As PointD = scalePoint(point.X, point.Y)
+                If Not IsValidMovePoint(destination) Then Return False
+                ' An unchanged pivot needs no disassociation.
+                If destination.X <> point.X OrElse destination.Y <> point.Y Then
+                    pointsToScale.Add(point)
+                End If
+            Next
+        Next
+
+        Dim affectedProfiles As New List(Of GeoProfile)
+        For Each profile In modelProfiles
+            If profile.Entities IsNot Nothing AndAlso
+               profile.Entities.Any(Function(e) e IsNot Nothing AndAlso movePlan.ContainsKey(e)) Then
+                affectedProfiles.Add(profile)
+            End If
+        Next
+
+        Dim holeDestinations As New Dictionary(Of HoleFeature, PointD)
+        For Each hole In selectedHoles
+            If Not IsFinite(hole.X) OrElse Not IsFinite(hole.Y) Then Return False
+            Dim destination As PointD = scalePoint(hole.X, hole.Y)
+            If Not IsValidMovePoint(destination) Then Return False
+            holeDestinations.Add(hole, destination)
+        Next
+
+        Dim capturedEntities As IEnumerable(Of GeoEntity) =
+            If(selectedEntities.Count > 0,
+               DirectCast(entities, IEnumerable(Of GeoEntity)), Enumerable.Empty(Of GeoEntity)())
+        Dim capturedProfiles As IEnumerable(Of GeoProfile) =
+            If(selectedEntities.Count > 0,
+               DirectCast(modelProfiles, IEnumerable(Of GeoProfile)), Enumerable.Empty(Of GeoProfile)())
+
+        Dim before As Action = CaptureScaleState(capturedEntities, capturedProfiles, selectedHoles)
+        Dim committed As Boolean = False
+        Try
+            For Each point In PrepareSharedPoints(entities, movePlan, pointsToScale)
+                Dim destination As PointD = scalePoint(point.X, point.Y)
+                point.X = destination.X
+                point.Y = destination.Y
+            Next
+
+            For Each entry In arcRadii
+                entry.Key.Radius = entry.Value
+            Next
+            For Each entry In circleRadii
+                entry.Key.Radius = entry.Value
+            Next
+
+            For Each profile In affectedProfiles
+                ' Uniform positive scaling preserves winding and multiplies area by factor squared.
+                If profile.Entities.All(Function(e) selectedEntities.Contains(e)) Then
+                    If profile.IsClosed AndAlso
+                       Not IsProfileGeometricallyClosed(profile, connectionTolerance) Then Return False
+                    Dim area As Double = profile.SignedArea * factor * factor
+                    If Not IsFinite(area) Then Return False
+                    profile.SignedArea = area
+                Else
+                    UpdateProfileGeometry(profile, connectionTolerance)
+                    If Not IsFinite(profile.SignedArea) Then Return False
+                End If
+            Next
+
+            For Each entry In holeDestinations
+                entry.Key.X = entry.Value.X
+                entry.Key.Y = entry.Value.Y
+            Next
+
+            Dim after As Action = CaptureScaleState(capturedEntities, capturedProfiles, selectedHoles)
+            committed = history.RecordAppliedEdit("Scale",
+                Function()
+                    before.Invoke()
+                    Return True
+                End Function,
+                Function()
+                    after.Invoke()
+                    Return True
+                End Function)
+
+            Return committed
+        Finally
+            If Not committed Then before.Invoke()
+        End Try
+    End Function
+
+    Private Function CaptureScaleState(
+        entities As IEnumerable(Of GeoEntity),
+        profiles As IEnumerable(Of GeoProfile),
+        holes As IEnumerable(Of HoleFeature)) As Action
+
+        Dim restoreMove As Action = CaptureMoveState(
+            entities, profiles, holes.Cast(Of MachiningFeature)())
+        Dim radii As New List(Of Action)
+        For Each arc In entities.OfType(Of GeoArc)()
+            Dim current = arc
+            Dim radius = current.Radius
+            radii.Add(Sub() current.Radius = radius)
+        Next
+        For Each circle In entities.OfType(Of GeoCircle)()
+            Dim current = circle
+            Dim radius = current.Radius
+            radii.Add(Sub() current.Radius = radius)
+        Next
+        Return Sub()
+                   restoreMove.Invoke()
+                   For Each restore In radii
+                       restore.Invoke()
+                   Next
+               End Sub
+    End Function
+    Public Sub TestScaleUndoRedo()
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+        Dim check As Action(Of String, Boolean) =
+            Sub(label As String, condition As Boolean)
+                If condition Then
+                    passed += 1
+                    Debug.WriteLine("PASS | " & label)
+                Else
+                    failed += 1
+                    Debug.WriteLine("FAIL | " & label)
+                End If
+            End Sub
+        Dim near As Func(Of Double, Double, Boolean) =
+            Function(actual, expected) Math.Abs(actual - expected) <= 0.00000001R
+
+        Debug.WriteLine("===== SCALE UNDO REDO TEST =====")
+        Dim history As New UndoRedoHistory
+        Dim p1 As New GeoPoint With {.X = 2, .Y = 3}
+        Dim p2 As New GeoPoint With {.X = 6, .Y = 3}
+        Dim p3 As New GeoPoint With {.X = 6, .Y = 5}
+        Dim p4 As New GeoPoint With {.X = 2, .Y = 5}
+        Dim l1 As New GeoLine With {.StartPoint = p1, .EndPoint = p2, .Selected = True}
+        Dim l2 As New GeoLine With {.StartPoint = p2, .EndPoint = p3}
+        Dim l3 As New GeoLine With {.StartPoint = p3, .EndPoint = p4}
+        Dim l4 As New GeoLine With {.StartPoint = p4, .EndPoint = p1}
+        Dim profile As New GeoProfile With {.ID = 10, .IsClosed = True, .SignedArea = 8}
+        profile.Entities.AddRange(New GeoEntity() {l1, l2, l3, l4})
+        For Each entity In profile.Entities
+            profile.Segments.Add(New GeoProfileSegment With {.Entity = entity})
+        Next
+        Dim circle As New GeoCircle With {
+            .Center = New GeoPoint With {.X = 4, .Y = 3}, .Radius = 0.25R, .IsClockwise = True}
+        Dim arc As New GeoArc With {
+            .Center = New GeoPoint With {.X = 8, .Y = 3},
+            .StartPoint = New GeoPoint With {.X = 9, .Y = 3},
+            .EndPoint = New GeoPoint With {.X = 8, .Y = 2},
+            .StartAngle = 0, .EndAngle = 270, .Radius = 1, .IsClockwise = True}
+        Dim fixedHole As New HoleFeature With {
+            .ID = 100, .X = 4, .Y = 3, .Angle = 90,
+            .ToolSetupMemberID = 1, .IsSelected = True, .SourceGeometryID = circle.ID}
+        Dim autoHole As New HoleFeature With {
+            .ID = 101, .X = 6, .Y = 3, .Angle = 350, .ToolSetupMemberID = 2}
+        autoHole.Parameters.CannedCycle = True
+        Dim geometry As New List(Of GeoEntity) From {l1, l2, l3, l4, circle, arc}
+        Dim profiles As New List(Of GeoProfile) From {profile}
+        Dim features As New List(Of MachiningFeature) From {fixedHole, autoHole}
+        Dim assignments As New List(Of MM3WorkZoneAssignment) From {
+            New MM3WorkZoneAssignment With {.Entity = profile, .WorkZoneIndex = 1},
+            New MM3WorkZoneAssignment With {.Entity = fixedHole, .WorkZoneIndex = 2}}
+        Dim all As isSelectable() = {profile, l1, circle, arc, fixedHole, autoHole}
+        Dim originalSweep As Double = arc.SweepAngle
+
+
+        Dim run As Func(Of Double, Double, Double, Boolean) =
+            Function(x, y, factor) ScaleGeometryWithUndo(history, geometry, profiles,
+                features, all, x, y, factor, 0.000001R)
+
+        Dim ok = run(2, 3, 2)
+        check("Scale mixed selection", ok)
+        If ok Then
+            check("Pivot stationary", p1.X = 2 AndAlso p1.Y = 3)
+            check("Shared endpoints scaled once", p2.X = 10 AndAlso p2.Y = 3 AndAlso l2.StartPoint Is p2)
+            check("Profile closure and area", profile.IsClosed AndAlso profile.SignedArea = 32)
+            check("Circle center and radius", circle.Center.X = 6 AndAlso circle.Center.Y = 3 AndAlso circle.Radius = 0.5R AndAlso circle.IsClockwise)
+            check("Arc geometry", arc.Center.X = 14 AndAlso arc.StartPoint.X = 16 AndAlso arc.EndPoint.Y = 1 AndAlso arc.Radius = 2)
+            check("Arc angles and direction", arc.StartAngle = 0 AndAlso arc.EndAngle = 270 AndAlso arc.IsClockwise AndAlso near(arc.SweepAngle, originalSweep))
+            check("Hole locations", fixedHole.X = 6 AndAlso fixedHole.Y = 3 AndAlso autoHole.X = 10 AndAlso autoHole.Y = 3)
+            check("Hole orientations and tool assignments", fixedHole.Angle = 90 AndAlso autoHole.Angle = 350 AndAlso fixedHole.ToolSetupMemberID = 1 AndAlso autoHole.ToolSetupMemberID = 2)
+            check("Hole identities and parameters", fixedHole.ID = 100 AndAlso autoHole.ID = 101 AndAlso autoHole.Parameters.CannedCycle AndAlso fixedHole.SourceGeometryID = circle.ID)
+            check("Selection retained", l1.Selected AndAlso fixedHole.IsSelected AndAlso Not l2.Selected)
+            check("Assignments retained", assignments.Count = 2 AndAlso assignments(0).Entity Is profile AndAlso assignments(1).Entity Is fixedHole)
+            check("Single history entry", history.UndoCount = 1 AndAlso history.UndoDescription = "Scale")
+            check("Undo", history.Undo())
+            check("Undo restores positions and radii", p2.X = 6 AndAlso circle.Radius = 0.25R AndAlso arc.Radius = 1 AndAlso profile.SignedArea = 8 AndAlso fixedHole.X = 4)
+            check("Redo", history.Redo())
+            check("Redo restores positions and radii", p2.X = 10 AndAlso circle.Radius = 0.5R AndAlso arc.Radius = 2 AndAlso profile.SignedArea = 32 AndAlso fixedHole.X = 6)
+            check("Reduction accepted", run(2, 3, 0.5R))
+            check("Reduction restores original size", p2.X = 6 AndAlso circle.Radius = 0.25R AndAlso arc.Radius = 1 AndAlso profile.SignedArea = 8)
+        End If
+        Dim count = history.UndoCount
+        Dim unsupported As New AreaClearFeature()
+        check("Unsupported mixed selection rejected",
+              Not ScaleGeometryWithUndo(history, geometry, profiles, features,
+                  New isSelectable() {l1, unsupported}, 0, 0, 2, 0.000001R))
+        check("Empty selection rejected",
+              Not ScaleGeometryWithUndo(history, geometry, profiles, features,
+                  New isSelectable() {}, 0, 0, 2, 0.000001R))
+        check("Zero factor rejected", Not run(0, 0, 0))
+        check("Negative factor rejected", Not run(0, 0, -1))
+        check("Unit factor no-op", Not run(0, 0, 1))
+        check("NaN rejected", Not run(0, 0, Double.NaN))
+        check("Infinity rejected", Not run(0, 0, Double.PositiveInfinity))
+        check("Invalid pivot rejected", Not run(Double.NaN, 0, 2))
+        check("Overflow rejected", Not run(0, 0, Double.MaxValue))
+        check("Rejected operations leave history unchanged", history.UndoCount = count)
+
+        Dim partialHistory As New UndoRedoHistory
+        Dim partialOK = ScaleGeometryWithUndo(partialHistory, geometry, profiles, features,
+            New isSelectable() {l1}, 2, 3, 2, 0.000001R)
+        check("Partial profile scaling accepted", partialOK)
+        If partialOK Then
+            check("Connected line stretches without scaling entire profile",
+                  p2.X = 10 AndAlso p3.X = 6 AndAlso l2.StartPoint Is p2)
+            check("Unselected radii and holes unchanged",
+                  circle.Radius = 0.25R AndAlso arc.Radius = 1 AndAlso fixedHole.X = 4)
+            check("Partial undo restores geometry", partialHistory.Undo() AndAlso p2.X = 6 AndAlso profile.SignedArea = 8)
+        End If
+        Debug.WriteLine("Passed: " & passed.ToString())
+        Debug.WriteLine("Failed: " & failed.ToString())
+        Debug.WriteLine("====================================")
+    End Sub
+
+#End Region
+
+#Region "Geometry Creation Transaction"
+
+    Public Function CreateGeometryWithUndo(Of T As Class)(
+        history As UndoRedoHistory,
+        collection As List(Of T),
+        newEntity As T,
+        historyLabel As String) As Boolean
+
+        If history Is Nothing OrElse
+           history.IsBusy OrElse
+           collection Is Nothing OrElse
+           newEntity Is Nothing Then Return False
+
+        'Reject an object already present in the model.
+        If collection.Any(
+            Function(item) Object.ReferenceEquals(
+                item, newEntity)) Then Return False
+
+        'Capture the original collection.
+        Dim originalItems As List(Of T) =
+            collection.ToList()
+
+        Dim committed As Boolean = False
+
+        Try
+
+            'Insert the new object.
+            collection.Add(newEntity)
+
+            'Capture the resulting collection.
+            Dim resultingItems As List(Of T) =
+                collection.ToList()
+
+            committed = history.RecordAppliedEdit(
+                historyLabel,
+                Function()
+                    collection.Clear()
+                    collection.AddRange(originalItems)
+                    Return True
+                End Function,
+                Function()
+                    collection.Clear()
+                    collection.AddRange(resultingItems)
+                    Return True
+                End Function)
+
+            Return committed
+
+        Finally
+
+            'Restore the original collection if the
+            'transaction could not be recorded.
+            If Not committed Then
+
+                collection.Clear()
+                collection.AddRange(originalItems)
+
+            End If
+
+        End Try
+
+    End Function
+
+#End Region
+
+    Private Function CaptureWorkZoneRemovalState(
+    sheet As JobSheet) As Func(Of Boolean)
+
+        Dim part As Part = sheet.Parts(0)
+        Dim mm As MM3 = sheet.ManufacturingModel
+
+        ' Preserve the actual collection references.
+        Dim zones = sheet.WorkZones
+        Dim geometry = part.Geometry
+        Dim profiles = part.GeoProfiles
+        Dim manufacturing = mm.ManufacturingGeometry
+        Dim partFeatures = part.Features
+        Dim instances = mm.PatternInstances
+        Dim assignments = mm.WorkZoneAssignments
+
+        ' Capture collection membership and ordering.
+        Dim savedZones = zones.ToList()
+        Dim savedGeometry = geometry.ToList()
+        Dim savedProfiles = profiles.ToList()
+        Dim savedManufacturing = manufacturing.ToList()
+        Dim savedInstances = instances.ToList()
+        Dim savedAssignments = assignments.ToList()
+
+        Dim savedPartFeatures =
+            If(partFeatures Is Nothing,
+               Nothing,
+               partFeatures.ToList())
+
+        Dim restoreActions As New List(Of Action)
+
+        '====================================================
+        ' Capture WorkZone indices.
+        '====================================================
+
+        For Each zone As WorkZone In savedZones
+
+            Dim savedZone As WorkZone = zone
+            Dim savedIndex As Integer = zone.Index
+
+            restoreActions.Add(
+                Sub()
+                    savedZone.Index = savedIndex
+                End Sub)
+
+        Next
+
+        '====================================================
+        ' Capture WorkZone assignment indices.
+        '====================================================
+
+        For Each assignment As MM3WorkZoneAssignment In savedAssignments
+
+            Dim savedAssignment As MM3WorkZoneAssignment = assignment
+            Dim savedIndex As Integer? = assignment.WorkZoneIndex
+
+            restoreActions.Add(
+                Sub()
+                    savedAssignment.WorkZoneIndex = savedIndex
+                End Sub)
+
+        Next
+
+        '====================================================
+        ' Capture GeoProfile membership and topology.
+        '====================================================
+
+        For Each profile As GeoProfile In savedProfiles
+
+            Dim savedProfile As GeoProfile = profile
+
+            Dim profileEntities = profile.Entities
+            Dim profileSegments = profile.Segments
+
+            Dim savedEntities = profileEntities.ToList()
+            Dim savedSegments = profileSegments.ToList()
+
+            Dim savedIsClosed As Boolean = profile.IsClosed
+            Dim savedSignedArea As Double = profile.SignedArea
+
+            restoreActions.Add(
+                Sub()
+
+                    profileEntities.Clear()
+                    profileEntities.AddRange(savedEntities)
+
+                    profileSegments.Clear()
+                    profileSegments.AddRange(savedSegments)
+
+                    savedProfile.IsClosed = savedIsClosed
+                    savedProfile.SignedArea = savedSignedArea
+
+                End Sub)
+
+        Next
+
+        '====================================================
+        ' Return the restoration function.
+        '====================================================
+
+        Return Function()
+
+                   zones.Clear()
+                   zones.AddRange(savedZones)
+
+                   geometry.Clear()
+                   geometry.AddRange(savedGeometry)
+
+                   profiles.Clear()
+                   profiles.AddRange(savedProfiles)
+
+                   manufacturing.Clear()
+                   manufacturing.AddRange(savedManufacturing)
+
+                   If partFeatures IsNot Nothing AndAlso
+                      Not Object.ReferenceEquals(
+                          partFeatures, manufacturing) Then
+
+                       partFeatures.Clear()
+                       partFeatures.AddRange(savedPartFeatures)
+
+                   End If
+
+                   instances.Clear()
+                   instances.AddRange(savedInstances)
+
+                   assignments.Clear()
+                   assignments.AddRange(savedAssignments)
+
+                   For Each restoreAction As Action In restoreActions
+                       restoreAction.Invoke()
+                   Next
+
+                   Return True
+
+               End Function
+
+    End Function
+
+    Public Function RemoveWorkZoneWithUndo(
+    history As UndoRedoHistory,
+    sheet As JobSheet,
+    zone As WorkZone) As Boolean
+
+        '====================================================
+        ' Validate the production model.
+        '====================================================
+
+        If history Is Nothing OrElse
+           history.IsBusy OrElse
+           sheet Is Nothing OrElse
+           zone Is Nothing Then Return False
+
+        If sheet.Parts Is Nothing OrElse
+           sheet.Parts.Count <> 1 OrElse
+           sheet.Parts(0) Is Nothing OrElse
+           sheet.ManufacturingModel Is Nothing Then Return False
+
+        Dim part As Part = sheet.Parts(0)
+        Dim mm As MM3 = sheet.ManufacturingModel
+
+        If sheet.WorkZones Is Nothing OrElse
+           part.Geometry Is Nothing OrElse
+           part.GeoProfiles Is Nothing OrElse
+           mm.ManufacturingGeometry Is Nothing OrElse
+           mm.PatternInstances Is Nothing OrElse
+           mm.WorkZoneAssignments Is Nothing Then Return False
+
+        ' WorkZones must use the shared collection.
+        If Not Object.ReferenceEquals(
+            sheet.WorkZones, mm.WorkZones) Then Return False
+
+        Dim zones = sheet.WorkZones
+
+        If Not zones.Any(
+            Function(z) Object.ReferenceEquals(z, zone)) Then
+
+            Return False
+
+        End If
+
+        '====================================================
+        ' Validate WorkZone indices.
+        '====================================================
+
+        Dim existingIndices As New HashSet(Of Integer)
+
+        For Each existingZone As WorkZone In zones
+
+            If existingZone Is Nothing Then Return False
+
+            If Not existingIndices.Add(existingZone.Index) Then
+                Return False
+            End If
+
+        Next
+
+        ' Validate assignments before modifying anything.
+        For Each assignment As MM3WorkZoneAssignment In mm.WorkZoneAssignments
+
+            If assignment Is Nothing OrElse
+               assignment.Entity Is Nothing Then Return False
+
+            If assignment.WorkZoneIndex.HasValue Then
+
+                If Not existingIndices.Contains(
+                    assignment.WorkZoneIndex.Value) Then Return False
+
+            End If
+
+        Next
+
+        ' Validate profile collections.
+        For Each profile As GeoProfile In part.GeoProfiles
+
+            If profile Is Nothing OrElse
+               profile.Entities Is Nothing OrElse
+               profile.Segments Is Nothing Then Return False
+
+        Next
+
+        Dim removedZoneIndex As Integer = zone.Index
+
+        '====================================================
+        ' Identify objects assigned to the removed WorkZone.
+        '====================================================
+
+        Dim removedGeometry As New HashSet(Of GeoEntity)
+        Dim removedProfiles As New HashSet(Of GeoProfile)
+        Dim removedFeatures As New HashSet(Of MachiningFeature)
+        Dim removedInstances As New HashSet(Of PatternInstance)
+
+        For Each assignment As MM3WorkZoneAssignment In mm.WorkZoneAssignments
+
+            If Not assignment.WorkZoneIndex.HasValue Then Continue For
+
+            If assignment.WorkZoneIndex.Value <>
+               removedZoneIndex Then Continue For
+
+            If TypeOf assignment.Entity Is GeoEntity Then
+
+                removedGeometry.Add(
+                    DirectCast(assignment.Entity, GeoEntity))
+
+            ElseIf TypeOf assignment.Entity Is GeoProfile Then
+
+                removedProfiles.Add(
+                    DirectCast(assignment.Entity, GeoProfile))
+
+            ElseIf TypeOf assignment.Entity Is MachiningFeature Then
+
+                removedFeatures.Add(
+                    DirectCast(assignment.Entity, MachiningFeature))
+
+            ElseIf TypeOf assignment.Entity Is PatternInstance Then
+
+                removedInstances.Add(
+                    DirectCast(assignment.Entity, PatternInstance))
+
+            Else
+
+                ' Unsupported assignment type.
+                ' Do not perform a partial removal.
+                Return False
+
+            End If
+
+        Next
+
+        '====================================================
+        ' Expand assigned profiles into constituent geometry.
+        '====================================================
+
+        For Each profile As GeoProfile In removedProfiles
+
+            If Not part.GeoProfiles.Contains(profile) Then
+                Return False
+            End If
+
+            For Each entity As GeoEntity In profile.Entities
+
+                If entity Is Nothing Then Return False
+
+                removedGeometry.Add(entity)
+
+            Next
+
+            For Each segment As GeoProfileSegment In profile.Segments
+
+                If segment Is Nothing OrElse
+                   segment.Entity Is Nothing Then Return False
+
+                removedGeometry.Add(segment.Entity)
+
+            Next
+
+        Next
+
+        '====================================================
+        ' Validate ownership of objects being removed.
+        '====================================================
+
+        For Each entity As GeoEntity In removedGeometry
+
+            If Not part.Geometry.Contains(entity) Then
+                Return False
+            End If
+
+        Next
+
+        For Each feature As MachiningFeature In removedFeatures
+
+            If Not mm.ManufacturingGeometry.Contains(feature) Then
+                Return False
+            End If
+
+        Next
+
+        For Each instance As PatternInstance In removedInstances
+
+            If Not mm.PatternInstances.Contains(instance) Then
+                Return False
+            End If
+
+        Next
+
+        '====================================================
+        ' Identify all objects whose assignments must be removed.
+        '====================================================
+
+        Dim removedObjects As New HashSet(Of isSelectable)
+
+        For Each entity As GeoEntity In removedGeometry
+            removedObjects.Add(entity)
+        Next
+
+        For Each profile As GeoProfile In removedProfiles
+            removedObjects.Add(profile)
+        Next
+
+        For Each feature As MachiningFeature In removedFeatures
+            removedObjects.Add(feature)
+        Next
+
+        For Each instance As PatternInstance In removedInstances
+            removedObjects.Add(instance)
+        Next
+
+        '====================================================
+        ' Protect objects assigned to other WorkZones.
+        '====================================================
+
+        For Each assignment As MM3WorkZoneAssignment In mm.WorkZoneAssignments
+
+            If Not assignment.WorkZoneIndex.HasValue Then Continue For
+
+            If assignment.WorkZoneIndex.Value =
+       removedZoneIndex Then Continue For
+
+            ' An object scheduled for removal is explicitly
+            ' assigned to another WorkZone.
+
+            If removedObjects.Contains(assignment.Entity) Then
+                Return False
+            End If
+
+            ' A surviving profile assigned to another WorkZone
+            ' must not lose any of its constituent geometry.
+
+            If TypeOf assignment.Entity Is GeoProfile Then
+
+                Dim assignedProfile As GeoProfile =
+            DirectCast(assignment.Entity, GeoProfile)
+
+                If Not part.GeoProfiles.Contains(assignedProfile) Then
+                    Return False
+                End If
+
+                If assignedProfile.Entities.Any(
+            Function(entity) removedGeometry.Contains(entity)) Then
+
+                    Return False
+
+                End If
+
+                If assignedProfile.Segments.Any(
+            Function(segment)
+
+                Return segment IsNot Nothing AndAlso
+                       removedGeometry.Contains(segment.Entity)
+
+            End Function) Then
+
+                    Return False
+
+                End If
+
+            End If
+
+        Next
+
+        '====================================================
+        ' Capture the original model state.
+        '====================================================
+
+        Dim restoreOriginal As Func(Of Boolean) =
+            CaptureWorkZoneRemovalState(sheet)
+
+        Dim committed As Boolean = False
+
+        Try
+
+            '================================================
+            ' Remove assigned PartGeo and profiles.
+            '================================================
+
+            part.Geometry.RemoveAll(
+                Function(entity) removedGeometry.Contains(entity))
+
+            part.GeoProfiles.RemoveAll(
+                Function(profile) removedProfiles.Contains(profile))
+
+            '================================================
+            ' Repair remaining profiles affected by deletion.
+            '================================================
+
+            For Each profile As GeoProfile In part.GeoProfiles
+
+                Dim removedEntityCount As Integer =
+                    profile.Entities.RemoveAll(
+                        Function(entity)
+                            Return removedGeometry.Contains(entity)
+                        End Function)
+
+                Dim removedSegmentCount As Integer =
+                    profile.Segments.RemoveAll(
+                        Function(segment)
+
+                            Return segment IsNot Nothing AndAlso
+                                   removedGeometry.Contains(segment.Entity)
+
+                        End Function)
+
+                If removedEntityCount > 0 OrElse
+                   removedSegmentCount > 0 Then
+
+                    profile.IsClosed = False
+                    profile.SignedArea = 0
+
+                End If
+
+            Next
+
+            '================================================
+            ' Remove assigned ManufacturingGeo.
+            '================================================
+
+            mm.ManufacturingGeometry.RemoveAll(
+                Function(feature) removedFeatures.Contains(feature))
+
+            If part.Features IsNot Nothing AndAlso
+               Not Object.ReferenceEquals(
+                   part.Features, mm.ManufacturingGeometry) Then
+
+                part.Features.RemoveAll(
+                    Function(feature) removedFeatures.Contains(feature))
+
+            End If
+
+            '================================================
+            ' Remove assigned PatternInstances.
+            '
+            ' Pattern definitions are deliberately untouched.
+            '================================================
+
+            mm.PatternInstances.RemoveAll(
+                Function(instance) removedInstances.Contains(instance))
+
+            '================================================
+            ' Remove obsolete WorkZone assignments.
+            '================================================
+
+            mm.WorkZoneAssignments.RemoveAll(
+                Function(assignment)
+
+                    Return removedObjects.Contains(assignment.Entity) OrElse
+                           (assignment.WorkZoneIndex.HasValue AndAlso
+                            assignment.WorkZoneIndex.Value = removedZoneIndex)
+
+                End Function)
+
+            '================================================
+            ' Remove the WorkZone.
+            '================================================
+
+            zones.Remove(zone)
+
+            '================================================
+            ' Build the old-to-new WorkZone index mapping.
+            '================================================
+
+            Dim indexMap As New Dictionary(Of Integer, Integer)
+
+            For i As Integer = 0 To zones.Count - 1
+
+                indexMap.Add(zones(i).Index, i)
+
+            Next
+
+            '================================================
+            ' Renumber remaining WorkZones.
+            '================================================
+
+            For i As Integer = 0 To zones.Count - 1
+
+                zones(i).Index = i
+
+            Next
+
+            '================================================
+            ' Remap surviving assignments.
+            '================================================
+
+            For Each assignment As MM3WorkZoneAssignment In mm.WorkZoneAssignments
+
+                If Not assignment.WorkZoneIndex.HasValue Then Continue For
+
+                Dim newIndex As Integer
+
+                If Not indexMap.TryGetValue(
+                    assignment.WorkZoneIndex.Value,
+                    newIndex) Then Return False
+
+                assignment.WorkZoneIndex = newIndex
+
+            Next
+
+            '================================================
+            ' Capture the resulting model state.
+            '================================================
+
+            Dim restoreResult As Func(Of Boolean) =
+                CaptureWorkZoneRemovalState(sheet)
+
+            '================================================
+            ' Register one Undo/Redo transaction.
+            '================================================
+
+            committed = history.RecordAppliedEdit(
+                $"Remove WorkZone {removedZoneIndex + 1}",
+                restoreOriginal,
+                restoreResult)
+
+            Return committed
+
+        Finally
+
+            If Not committed Then
+
+                restoreOriginal.Invoke()
+
+            End If
+
+        End Try
+
+    End Function
+
+    Public Sub TestRemoveWorkZoneEdgeCases()
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Dim check As Action(Of String, Boolean) =
+            Sub(description As String, condition As Boolean)
+
+                If condition Then
+                    passed += 1
+                    Debug.WriteLine("PASS | " & description)
+                Else
+                    failed += 1
+                    Debug.WriteLine("FAIL | " & description)
+                End If
+
+            End Sub
+
+        Debug.WriteLine(
+            "===== REMOVE WORKZONE EDGE CASE TEST =====")
+
+        '====================================================
+        ' Create independent test model.
+        '====================================================
+
+        Dim history As New UndoRedoHistory
+        Dim sheet As New JobSheet
+        Dim part As New Part
+        Dim mm As MM3 = sheet.ManufacturingModel
+
+        sheet.Parts.Add(part)
+
+        Dim zone1 As New WorkZone With {.Index = 0}
+        Dim zone2 As New WorkZone With {.Index = 1}
+
+        sheet.WorkZones.Add(zone1)
+        sheet.WorkZones.Add(zone2)
+
+        mm.WorkZones = sheet.WorkZones
+
+        Dim p1 As New GeoPoint With {.X = 0, .Y = 0}
+        Dim p2 As New GeoPoint With {.X = 4, .Y = 0}
+        Dim p3 As New GeoPoint With {.X = 4, .Y = 4}
+        Dim p4 As New GeoPoint With {.X = 0, .Y = 4}
+
+        Dim l1 As New GeoLine With {
+            .StartPoint = p1,
+            .EndPoint = p2
+        }
+
+        Dim l2 As New GeoLine With {
+            .StartPoint = p2,
+            .EndPoint = p3
+        }
+
+        Dim l3 As New GeoLine With {
+            .StartPoint = p4,
+            .EndPoint = p3
+        }
+
+        Dim l4 As New GeoLine With {
+            .StartPoint = p4,
+            .EndPoint = p1
+        }
+
+        part.Geometry.AddRange(
+            New GeoEntity() {l1, l2, l3, l4})
+
+        Dim s1 As New GeoProfileSegment With {
+            .Entity = l1,
+            .Reversed = False
+        }
+
+        Dim s2 As New GeoProfileSegment With {
+            .Entity = l2,
+            .Reversed = False
+        }
+
+        Dim s3 As New GeoProfileSegment With {
+            .Entity = l3,
+            .Reversed = True
+        }
+
+        Dim s4 As New GeoProfileSegment With {
+            .Entity = l4,
+            .Reversed = False
+        }
+
+        Dim profile As New GeoProfile With {
+            .ID = 100,
+            .IsClosed = True,
+            .SignedArea = 16
+        }
+
+        profile.Entities.AddRange(
+            New GeoEntity() {l1, l2, l3, l4})
+
+        profile.Segments.AddRange(
+            New GeoProfileSegment() {s1, s2, s3, s4})
+
+        part.GeoProfiles.Add(profile)
+
+        Dim lineAssignment As New MM3WorkZoneAssignment With {
+            .Entity = l1,
+            .WorkZoneIndex = 0
+        }
+
+        mm.WorkZoneAssignments.Add(lineAssignment)
+
+        Dim originalGeometry = part.Geometry
+        Dim originalProfiles = part.GeoProfiles
+        Dim originalEntities = profile.Entities
+        Dim originalSegments = profile.Segments
+        Dim originalAssignments = mm.WorkZoneAssignments
+        Dim originalZones = sheet.WorkZones
+
+        '====================================================
+        ' TEST 1
+        ' Surviving unassigned profile.
+        '====================================================
+
+        Debug.WriteLine("--- Surviving GeoProfile ---")
+
+        check("Removal accepted",
+              RemoveWorkZoneWithUndo(history, sheet, zone1))
+
+        check("Assigned line removed",
+              Not part.Geometry.Contains(l1))
+
+        check("Remaining geometry preserved",
+              part.Geometry.SequenceEqual(
+                  New GeoEntity() {l2, l3, l4}))
+
+        check("Original profile retained",
+              part.GeoProfiles.Count = 1 AndAlso
+              Object.ReferenceEquals(
+                  part.GeoProfiles(0), profile))
+
+        check("Profile ID retained",
+              profile.ID = 100)
+
+        check("Profile becomes open",
+              Not profile.IsClosed)
+
+        check("Profile signed area cleared",
+              profile.SignedArea = 0)
+
+        check("Remaining profile entities correct",
+              profile.Entities.SequenceEqual(
+                  New GeoEntity() {l2, l3, l4}))
+
+        check("Remaining profile segments correct",
+              profile.Segments.SequenceEqual(
+                  New GeoProfileSegment() {s2, s3, s4}))
+
+        check("Remaining traversal direction retained",
+              s3.Reversed)
+
+        check("Profile collection references retained",
+              Object.ReferenceEquals(
+                  profile.Entities, originalEntities) AndAlso
+              Object.ReferenceEquals(
+                  profile.Segments, originalSegments))
+
+        check("Undo accepted", history.Undo())
+
+        check("Original geometry restored",
+              part.Geometry.SequenceEqual(
+                  New GeoEntity() {l1, l2, l3, l4}))
+
+        check("Original profile entities restored",
+              profile.Entities.SequenceEqual(
+                  New GeoEntity() {l1, l2, l3, l4}))
+
+        check("Original profile segments restored",
+              profile.Segments.SequenceEqual(
+                  New GeoProfileSegment() {s1, s2, s3, s4}))
+
+        check("Original closure and area restored",
+              profile.IsClosed AndAlso
+              profile.SignedArea = 16)
+
+        check("Original assignment restored",
+              mm.WorkZoneAssignments.Count = 1 AndAlso
+              mm.WorkZoneAssignments.Contains(lineAssignment) AndAlso
+              lineAssignment.WorkZoneIndex.HasValue AndAlso
+              lineAssignment.WorkZoneIndex.Value = 0)
+
+        check("Redo accepted", history.Redo())
+
+        check("Redo restores open profile",
+              Not profile.IsClosed AndAlso
+              profile.SignedArea = 0 AndAlso
+              profile.Entities.Count = 3 AndAlso
+              profile.Segments.Count = 3)
+
+        check("Final Undo accepted", history.Undo())
+
+        '====================================================
+        ' TEST 2
+        ' Rejected removal with both history stacks populated.
+        '====================================================
+
+        Debug.WriteLine("--- Preserve Undo and Redo ---")
+
+        history.Clear()
+
+        Dim marker As Integer = 1
+
+        check("First history entry recorded",
+              history.RecordAppliedEdit(
+                  "Test Edit 1",
+                  Function()
+                      marker = 0
+                      Return True
+                  End Function,
+                  Function()
+                      marker = 1
+                      Return True
+                  End Function))
+
+        marker = 2
+
+        check("Second history entry recorded",
+              history.RecordAppliedEdit(
+                  "Test Edit 2",
+                  Function()
+                      marker = 1
+                      Return True
+                  End Function,
+                  Function()
+                      marker = 2
+                      Return True
+                  End Function))
+
+        check("Prepare populated Redo stack",
+              history.Undo())
+
+        check("Both history stacks populated",
+              history.UndoCount = 1 AndAlso
+              history.RedoCount = 1)
+
+        Dim undoDescription As String =
+            history.UndoDescription
+
+        Dim redoDescription As String =
+            history.RedoDescription
+
+        Dim foreignZone As New WorkZone With {
+            .Index = 99
+        }
+
+        check("Foreign WorkZone rejected",
+              Not RemoveWorkZoneWithUndo(
+                  history, sheet, foreignZone))
+
+        check("Both history counts preserved",
+              history.UndoCount = 1 AndAlso
+              history.RedoCount = 1)
+
+        check("History descriptions preserved",
+              history.UndoDescription = undoDescription AndAlso
+              history.RedoDescription = redoDescription)
+
+        check("Rejected removal preserves model",
+              sheet.WorkZones.Count = 2 AndAlso
+              part.Geometry.Count = 4 AndAlso
+              profile.IsClosed AndAlso
+              profile.SignedArea = 16)
+
+        check("Existing Undo remains functional",
+              history.Undo() AndAlso marker = 0)
+
+        check("Existing first Redo remains functional",
+              history.Redo() AndAlso marker = 1)
+
+        check("Existing second Redo remains functional",
+              history.Redo() AndAlso marker = 2)
+
+        '====================================================
+        ' TEST 3
+        ' Shared manufacturing collection ownership.
+        '====================================================
+
+        Debug.WriteLine("--- Shared Manufacturing Collection ---")
+
+        Dim sharedHistory As New UndoRedoHistory
+        Dim sharedSheet As New JobSheet
+        Dim sharedPart As New Part
+        Dim sharedMM As MM3 = sharedSheet.ManufacturingModel
+
+        sharedSheet.Parts.Add(sharedPart)
+
+        Dim sharedZone1 As New WorkZone With {.Index = 0}
+        Dim sharedZone2 As New WorkZone With {.Index = 1}
+
+        sharedSheet.WorkZones.Add(sharedZone1)
+        sharedSheet.WorkZones.Add(sharedZone2)
+
+        sharedMM.WorkZones = sharedSheet.WorkZones
+
+        sharedPart.Features = sharedMM.ManufacturingGeometry
+
+        Dim hole1 As New HoleFeature With {.ID = 201}
+        Dim hole2 As New HoleFeature With {.ID = 202}
+
+        sharedMM.ManufacturingGeometry.Add(hole1)
+        sharedMM.ManufacturingGeometry.Add(hole2)
+
+        Dim sharedAssignment1 As New MM3WorkZoneAssignment With {
+            .Entity = hole1,
+            .WorkZoneIndex = 0
+        }
+
+        Dim sharedAssignment2 As New MM3WorkZoneAssignment With {
+            .Entity = hole2,
+            .WorkZoneIndex = 1
+        }
+
+        sharedMM.WorkZoneAssignments.Add(sharedAssignment1)
+        sharedMM.WorkZoneAssignments.Add(sharedAssignment2)
+
+        Dim originalFeatures =
+            sharedMM.ManufacturingGeometry
+
+        check("Shared collection removal accepted",
+              RemoveWorkZoneWithUndo(
+                  sharedHistory, sharedSheet, sharedZone1))
+
+        check("Assigned feature removed exactly once",
+              sharedMM.ManufacturingGeometry.Count = 1 AndAlso
+              sharedMM.ManufacturingGeometry.Contains(hole2))
+
+        check("Shared collection identity preserved",
+              Object.ReferenceEquals(
+                  sharedPart.Features, originalFeatures) AndAlso
+              Object.ReferenceEquals(
+                  sharedMM.ManufacturingGeometry, originalFeatures))
+
+        check("Remaining assignment remapped",
+              sharedAssignment2.WorkZoneIndex.HasValue AndAlso
+              sharedAssignment2.WorkZoneIndex.Value = 0)
+
+        check("Shared collection Undo accepted",
+              sharedHistory.Undo())
+
+        check("Both features restored without duplication",
+              sharedMM.ManufacturingGeometry.SequenceEqual(
+                  New MachiningFeature() {hole1, hole2}))
+
+        check("Shared ownership preserved after Undo",
+              Object.ReferenceEquals(
+                  sharedPart.Features, originalFeatures) AndAlso
+              Object.ReferenceEquals(
+                  sharedMM.ManufacturingGeometry, originalFeatures))
+
+        check("Shared collection Redo accepted",
+              sharedHistory.Redo())
+
+        check("Redo preserves shared ownership and membership",
+              Object.ReferenceEquals(
+                  sharedPart.Features, originalFeatures) AndAlso
+              Object.ReferenceEquals(
+                  sharedMM.ManufacturingGeometry, originalFeatures) AndAlso
+              sharedMM.ManufacturingGeometry.Count = 1 AndAlso
+              sharedMM.ManufacturingGeometry.Contains(hole2))
+
+        '====================================================
+        ' TEST 4
+        ' Conflicting WorkZone assignments.
+        '====================================================
+
+        Debug.WriteLine("--- Conflicting WorkZone Assignments ---")
+
+        check("Prepare both history stacks",
+              history.Undo())
+
+        Dim profileAssignment As New MM3WorkZoneAssignment With {
+            .Entity = profile,
+            .WorkZoneIndex = 1
+        }
+
+        mm.WorkZoneAssignments.Add(profileAssignment)
+
+        Dim conflictStatePreserved As Func(Of Boolean) =
+            Function()
+
+                Return sheet.WorkZones.SequenceEqual(
+                           New WorkZone() {zone1, zone2}) AndAlso
+                       zone1.Index = 0 AndAlso
+                       zone2.Index = 1 AndAlso
+                       part.Geometry.SequenceEqual(
+                           New GeoEntity() {l1, l2, l3, l4}) AndAlso
+                       part.GeoProfiles.Count = 1 AndAlso
+                       part.GeoProfiles.Contains(profile) AndAlso
+                       profile.Entities.SequenceEqual(
+                           New GeoEntity() {l1, l2, l3, l4}) AndAlso
+                       profile.Segments.SequenceEqual(
+                           New GeoProfileSegment() {s1, s2, s3, s4}) AndAlso
+                       profile.IsClosed AndAlso
+                       profile.SignedArea = 16 AndAlso
+                       s3.Reversed AndAlso
+                       Object.ReferenceEquals(
+                           part.Geometry, originalGeometry) AndAlso
+                       Object.ReferenceEquals(
+                           part.GeoProfiles, originalProfiles) AndAlso
+                       Object.ReferenceEquals(
+                           profile.Entities, originalEntities) AndAlso
+                       Object.ReferenceEquals(
+                           profile.Segments, originalSegments) AndAlso
+                       Object.ReferenceEquals(
+                           mm.WorkZoneAssignments, originalAssignments) AndAlso
+                       Object.ReferenceEquals(
+                           sheet.WorkZones, originalZones) AndAlso
+                       Object.ReferenceEquals(
+                           mm.WorkZones, originalZones) AndAlso
+                       history.UndoCount = 1 AndAlso
+                       history.RedoCount = 1
+
+            End Function
+
+        ' Remove the profile's zone while a constituent
+        ' is assigned to another zone.
+
+        check("Conflicting profile removal rejected",
+              Not RemoveWorkZoneWithUndo(
+                  history, sheet, zone2))
+
+        check("Profile conflict preserves complete model",
+              conflictStatePreserved())
+
+        check("Profile conflict preserves assignments",
+              mm.WorkZoneAssignments.SequenceEqual(
+                  New MM3WorkZoneAssignment() {
+                      lineAssignment, profileAssignment
+                  }) AndAlso
+              lineAssignment.WorkZoneIndex.GetValueOrDefault(-1) = 0 AndAlso
+              profileAssignment.WorkZoneIndex.GetValueOrDefault(-1) = 1)
+
+        ' Remove the constituent's zone while its profile
+        ' is assigned to another zone.
+
+        check("Conflicting constituent removal rejected",
+              Not RemoveWorkZoneWithUndo(
+                  history, sheet, zone1))
+
+        check("Constituent conflict preserves complete model",
+              conflictStatePreserved())
+
+        check("Constituent conflict preserves assignments",
+              mm.WorkZoneAssignments.SequenceEqual(
+                  New MM3WorkZoneAssignment() {
+                      lineAssignment, profileAssignment
+                  }) AndAlso
+              lineAssignment.WorkZoneIndex.GetValueOrDefault(-1) = 0 AndAlso
+              profileAssignment.WorkZoneIndex.GetValueOrDefault(-1) = 1)
+
+        ' Same object explicitly assigned to different zones.
+
+        mm.WorkZoneAssignments.Remove(profileAssignment)
+
+        Dim duplicateAssignment As New MM3WorkZoneAssignment With {
+            .Entity = l1,
+            .WorkZoneIndex = 1
+        }
+
+        mm.WorkZoneAssignments.Add(duplicateAssignment)
+
+        check("Duplicate conflicting assignment rejected",
+              Not RemoveWorkZoneWithUndo(
+                  history, sheet, zone1))
+
+        check("Duplicate conflict preserves complete model",
+              conflictStatePreserved())
+
+        check("Duplicate conflict preserves assignments",
+              mm.WorkZoneAssignments.SequenceEqual(
+                  New MM3WorkZoneAssignment() {
+                      lineAssignment, duplicateAssignment
+                  }) AndAlso
+              lineAssignment.WorkZoneIndex.GetValueOrDefault(-1) = 0 AndAlso
+              duplicateAssignment.WorkZoneIndex.GetValueOrDefault(-1) = 1)
+
+        ' Resolve conflict by assigning the profile and
+        ' constituent to the same WorkZone.
+
+        mm.WorkZoneAssignments.Remove(duplicateAssignment)
+
+        profileAssignment.WorkZoneIndex = 0
+
+        mm.WorkZoneAssignments.Add(profileAssignment)
+
+        check("Resolved conflict permits removal",
+              RemoveWorkZoneWithUndo(
+                  history, sheet, zone1))
+
+        check("Resolved profile and constituents removed",
+              part.Geometry.Count = 0 AndAlso
+              part.GeoProfiles.Count = 0)
+
+        check("Resolved removal clears obsolete assignments",
+              mm.WorkZoneAssignments.Count = 0)
+
+        check("Successful removal clears previous Redo stack",
+              history.UndoCount = 2 AndAlso
+              history.RedoCount = 0)
+
+        check("Undo resolved removal accepted",
+              history.Undo())
+
+        check("Undo restores resolved model",
+              conflictStatePreserved())
+
+        check("Undo restores same-zone assignments",
+              mm.WorkZoneAssignments.SequenceEqual(
+                  New MM3WorkZoneAssignment() {
+                      lineAssignment, profileAssignment
+                  }) AndAlso
+              lineAssignment.WorkZoneIndex.GetValueOrDefault(-1) = 0 AndAlso
+              profileAssignment.WorkZoneIndex.GetValueOrDefault(-1) = 0)
+
+        Debug.WriteLine("------------------------------------")
+        Debug.WriteLine($"Passed: {passed}")
+        Debug.WriteLine($"Failed: {failed}")
+        Debug.WriteLine("====================================")
+
     End Sub
 
 End Module

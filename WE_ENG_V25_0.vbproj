@@ -473,6 +473,18 @@
     <Compile Include="Forms\frmAssignLayerToolSetups.vb">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="Forms\frmChamfer.Designer.vb">
+      <DependentUpon>frmChamfer.vb</DependentUpon>
+    </Compile>
+    <Compile Include="Forms\frmChamfer.vb">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\frmCircleResize.Designer.vb">
+      <DependentUpon>frmCircleResize.vb</DependentUpon>
+    </Compile>
+    <Compile Include="Forms\frmCircleResize.vb">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="Forms\frmConvertCMDB.designer.vb">
       <DependentUpon>frmConvertCMDB.vb</DependentUpon>
     </Compile>
@@ -537,6 +549,12 @@
       <DependentUpon>frmOpenProject.vb</DependentUpon>
     </Compile>
     <Compile Include="Forms\frmOpenProject.vb">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\frmProfileBlend.Designer.vb">
+      <DependentUpon>frmProfileBlend.vb</DependentUpon>
+    </Compile>
+    <Compile Include="Forms\frmProfileBlend.vb">
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="Forms\frmRotate.Designer.vb">
@@ -746,6 +764,12 @@
     <EmbeddedResource Include="Forms\frmAssignLayerToolSetups.resx">
       <DependentUpon>frmAssignLayerToolSetups.vb</DependentUpon>
     </EmbeddedResource>
+    <EmbeddedResource Include="Forms\frmChamfer.resx">
+      <DependentUpon>frmChamfer.vb</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Forms\frmCircleResize.resx">
+      <DependentUpon>frmCircleResize.vb</DependentUpon>
+    </EmbeddedResource>
     <EmbeddedResource Include="Forms\frmConvertCMDB.resx">
       <DependentUpon>frmConvertCMDB.vb</DependentUpon>
     </EmbeddedResource>
@@ -779,6 +803,9 @@
     </EmbeddedResource>
     <EmbeddedResource Include="Forms\frmOpenProject.resx">
       <DependentUpon>frmOpenProject.vb</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Forms\frmProfileBlend.resx">
+      <DependentUpon>frmProfileBlend.vb</DependentUpon>
     </EmbeddedResource>
     <EmbeddedResource Include="Forms\frmRotate.resx">
       <DependentUpon>frmRotate.vb</DependentUpon>

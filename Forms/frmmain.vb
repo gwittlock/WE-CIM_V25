@@ -188,6 +188,8 @@ Public Class frmMain
     Private _showInstanceText As Boolean = True
     Private _showHandles As Boolean = True
 
+    Private _currentWorkZone As WorkZone = Nothing
+
     Private ReadOnly _workZoneAssignFlash As New HashSet(Of isSelectable)
     Private Declare Function LockWindowUpdate Lib "user32.dll" (ByVal hWndLock As IntPtr) As Boolean
 
@@ -360,18 +362,29 @@ Public Class frmMain
         ConfigurationManagerForm.MaterialDisplayColor = _materialDisplayColor
         ConfigurationManagerForm.Show(Me)
     End Sub
-    Private Sub iOpen_ItemClick(sender As Object, e As ItemClickEventArgs) Handles iOpen.ItemClick
+    Private Sub iOpen_ItemClick(
+    sender As Object,
+    e As ItemClickEventArgs
+) Handles iOpen.ItemClick
 
         Dim previousJob As Object = CurrentProductionJob
 
         Try
-            FileOpen()
-        Finally
-            If Not Object.ReferenceEquals(previousJob, CurrentProductionJob) Then
-                InvalidateModelEditHistory()
-            End If
-        End Try
 
+            FileOpen()
+
+        Finally
+
+            If Not Object.ReferenceEquals(
+            previousJob, CurrentProductionJob) Then
+
+                HandleClearCurrentWorkZoneRequested()
+
+                InvalidateModelEditHistory()
+
+            End If
+
+        End Try
 
     End Sub
 
@@ -6723,6 +6736,9 @@ Public Class frmMain
         modEdit.TestRotateUndoRedo()
         modEdit.TestMirrorUndoRedo()
         modEdit.TestScaleUndoRedo()
+        modEdit.TestRemoveWorkZoneUndoRedo()
+        modEdit.TestRemoveWorkZoneUndoRedo()
+        modEdit.TestRemoveWorkZoneEdgeCases()
 
     End Sub
 
@@ -9993,11 +10009,10 @@ Public Class frmMain
         End Try
 
     End Sub
-
     Public Sub InitializeWorkZonesPanel()
 
         If _workZonesForm IsNot Nothing AndAlso
-            Not _workZonesForm.IsDisposed Then
+        Not _workZonesForm.IsDisposed Then
 
             _workZonesForm.FillWorkZones()
 
@@ -10007,13 +10022,22 @@ Public Class frmMain
 
         _workZonesForm = New frmWorkZones()
 
-        AddHandler _workZonesForm.WorkZoneChanged, AddressOf HandleWorkZoneChanged
-        AddHandler _workZonesForm.AssignWorkZoneRequested, AddressOf HandleAssignWorkZoneRequested
+        AddHandler _workZonesForm.WorkZoneChanged,
+        AddressOf HandleWorkZoneChanged
 
+        AddHandler _workZonesForm.AssignWorkZoneRequested,
+        AddressOf HandleAssignWorkZoneRequested
+
+        AddHandler _workZonesForm.SetCurrentWorkZoneRequested,
+        AddressOf HandleSetCurrentWorkZoneRequested
+
+        AddHandler _workZonesForm.ClearCurrentWorkZoneRequested,
+        AddressOf HandleClearCurrentWorkZoneRequested
+
+        AddHandler _workZonesForm.RemoveWorkZoneRequested,
+        AddressOf HandleRemoveWorkZoneRequested
 
         matWidth = modMaterial.matWidth
-        '_workZonesForm.MaterialWidth = matWidth
-
 
         With _workZonesForm
             .TopLevel = False
@@ -10024,6 +10048,119 @@ Public Class frmMain
         End With
 
     End Sub
+
+    Private Sub HandleRemoveWorkZoneRequested(zone As WorkZone)
+
+        If _modelEditHistory.IsBusy Then Return
+
+        If zone Is Nothing OrElse
+        CurrentJob Is Nothing Then Return
+
+        Dim sheet As JobSheet = GetCurrentJobSheet()
+
+        If sheet Is Nothing Then Return
+
+        If sheet.WorkZones Is Nothing Then Return
+
+        If Not Object.ReferenceEquals(
+        CurrentJob.WorkZones, sheet.WorkZones) Then
+
+            MessageBox.Show(Me,
+            "The WorkZone collections are inconsistent.",
+            "Remove WorkZone",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
+
+            Return
+
+        End If
+
+        If Not sheet.WorkZones.Contains(zone) Then Return
+
+        Dim zoneNumber As Integer = zone.Index + 1
+
+        Dim result As DialogResult =
+        MessageBox.Show(Me,
+            $"Remove WorkZone {zoneNumber}?" &
+            Environment.NewLine &
+            Environment.NewLine &
+            "All geometry and pattern instances assigned " &
+            "to this WorkZone will also be removed." &
+            Environment.NewLine &
+            Environment.NewLine &
+            "Pattern definitions will be retained." &
+            Environment.NewLine &
+            Environment.NewLine &
+            "Do you wish to continue?",
+            "Remove WorkZone",
+            MessageBoxButtons.YesNo,
+            MessageBoxIcon.Warning,
+            MessageBoxDefaultButton.Button2)
+
+        If result <> DialogResult.Yes Then Return
+
+        Dim removalRecorded As Boolean = False
+
+        Try
+
+            If Not CheckModelHistoryState() Then
+
+                MessageBox.Show(Me,
+                "The production model changed outside the " &
+                "edit history. Undo/Redo history has been reset.",
+                "Remove WorkZone",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information)
+
+                Return
+
+            End If
+
+            If Not modEdit.RemoveWorkZoneWithUndo(
+            _modelEditHistory, sheet, zone) Then
+
+                MessageBox.Show(Me,
+                "The WorkZone could not be removed. " &
+                "Check the model and WorkZone assignments " &
+                "for inconsistencies or conflicts.",
+                "Remove WorkZone",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
+
+                Return
+
+            End If
+
+            RememberModelHistoryState()
+
+            removalRecorded = _expectedEditState IsNot Nothing
+
+            RefreshAfterModelEdit()
+
+        Catch ex As Exception
+
+            If Not removalRecorded Then
+                InvalidateModelEditHistory()
+            End If
+
+            MessageBox.Show(Me,
+            ex.Message,
+            "Remove WorkZone",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Error)
+
+        Finally
+
+            UpdateModelHistoryButtons()
+
+        End Try
+
+    End Sub
+
+
+
+
+
     Private Sub bbModZonesManage_ItemClick(
     sender As Object,
     e As ItemClickEventArgs
@@ -11314,6 +11451,9 @@ Public Class frmMain
             If Not CreateNewProductionJob() Then
                 Return
             End If
+
+            ' Reset the Current WorkZone for the new model.
+            HandleClearCurrentWorkZoneRequested()
 
             InvalidateModelEditHistory()
 
@@ -13258,8 +13398,16 @@ Public Class frmMain
         _selectionManager.ClearHover()
 
         _refreshingModelEdit = True
-
         Try
+
+            ValidateCurrentWorkZone()
+
+            If _workZonesForm IsNot Nothing AndAlso
+        Not _workZonesForm.IsDisposed Then
+
+                _workZonesForm.RefreshWorkZones()
+
+            End If
 
             BuildDrawables()
 
@@ -13506,8 +13654,93 @@ Public Class frmMain
             Next
         End If
 
-        state.Add(If(mm.Patterns Is Nothing, -1, mm.Patterns.Count))
-        state.Add(If(mm.PatternInstances Is Nothing, -1, mm.PatternInstances.Count))
+        '====================================================
+        ' WorkZone collection ownership.
+        '====================================================
+
+        state.Add(sheet.WorkZones)
+        state.Add(mm.WorkZones)
+
+        If CurrentJob IsNot Nothing Then
+            state.Add(CurrentJob.WorkZones)
+        Else
+            state.Add(Nothing)
+        End If
+
+        '====================================================
+        ' WorkZone membership, order and properties.
+        '====================================================
+
+        state.Add(If(sheet.WorkZones Is Nothing,
+             -1, sheet.WorkZones.Count))
+
+        If sheet.WorkZones IsNot Nothing Then
+
+            For Each zone As WorkZone In sheet.WorkZones
+
+                state.Add(zone)
+
+                If zone Is Nothing Then Continue For
+
+                state.Add(zone.Index)
+                state.Add(zone.RepositionDistanceX)
+
+                state.Add(zone.XMin)
+                state.Add(zone.XMax)
+                state.Add(zone.YMin)
+                state.Add(zone.YMax)
+
+                state.Add(zone.MaterialWidth)
+
+                state.Add(zone.HoldX)
+                state.Add(zone.HoldY)
+
+                state.Add(zone.RepositionOffsetX)
+                state.Add(zone.IsActive)
+
+            Next
+
+        End If
+
+        '====================================================
+        ' Pattern definition membership.
+        '====================================================
+
+        state.Add(If(mm.Patterns Is Nothing,
+             -1, mm.Patterns.Count))
+
+        If mm.Patterns IsNot Nothing Then
+
+            For Each pattern As Pattern In mm.Patterns
+                state.Add(pattern)
+            Next
+
+        End If
+
+        '====================================================
+        ' PatternInstance membership and placement.
+        '====================================================
+
+        state.Add(If(mm.PatternInstances Is Nothing,
+             -1, mm.PatternInstances.Count))
+
+        If mm.PatternInstances IsNot Nothing Then
+
+            For Each instance As PatternInstance In mm.PatternInstances
+
+                state.Add(instance)
+
+                If instance Is Nothing Then Continue For
+
+                state.Add(instance.ID)
+                state.Add(instance.PatternID)
+                state.Add(instance.X)
+                state.Add(instance.Y)
+                state.Add(instance.Angle)
+
+            Next
+
+        End If
 
         Return state
 
@@ -14616,6 +14849,44 @@ Public Class frmMain
     End Sub
 
     Private Sub bbModTrimExtend_ItemClick(sender As Object, e As ItemClickEventArgs) Handles bbModTrimExtend.ItemClick
+
+
+
+
+        If _moveForm IsNot Nothing AndAlso
+       Not _moveForm.IsDisposed Then
+            _moveForm.Hide()
+        End If
+
+        If _copyForm IsNot Nothing AndAlso
+       Not _copyForm.IsDisposed Then
+            _copyForm.Hide()
+        End If
+
+        InitializeRotatePanel()
+
+        ' Preserve the existing selection while picking the pivot.
+        tbSelect_Enable.Checked = False
+        _selectionEnabled = False
+        _selectionMode = Nothing
+        _currentTool = "None"
+        _windowSelecting = False
+        _selectWindowActive = False
+        _activeCreateOperation = ""
+
+        UpdateSelectionIcons()
+
+        HideMirrorPanel()
+
+        dpModify.Text = "Rotate Selected Entities"
+        dpModify.Show()
+        _rotateForm.Show()
+        _rotateForm.BringToFront()
+
+        pnlPicmodeler.Invalidate()
+
+
+
         frmTrimExtend.ShowDialog(Me)
 
     End Sub
@@ -14887,6 +15158,72 @@ Public Class frmMain
     Private Sub tbUndo_Redo_Click(sender As Object, e As EventArgs) Handles tbUndo_Redo.Click
         ApplyModelHistory(True)
     End Sub
+    Private Sub HandleSetCurrentWorkZoneRequested(zone As WorkZone)
+
+        If zone Is Nothing Then Return
+
+        If CurrentJob Is Nothing Then Return
+
+        If Not CurrentJob.WorkZones.Contains(zone) Then Return
+
+        _currentWorkZone = zone
+
+        UpdateCurrentWorkZoneStatus()
+
+    End Sub
+    Private Sub HandleClearCurrentWorkZoneRequested()
+
+        _currentWorkZone = Nothing
+
+        UpdateCurrentWorkZoneStatus()
+
+    End Sub
+
+    Private Sub ValidateCurrentWorkZone()
+
+        If _currentWorkZone IsNot Nothing Then
+
+            Dim sheet As JobSheet = GetCurrentJobSheet()
+
+            If sheet Is Nothing OrElse
+            sheet.WorkZones Is Nothing Then
+
+                _currentWorkZone = Nothing
+
+            ElseIf Not sheet.WorkZones.Any(
+            Function(zone) Object.ReferenceEquals(
+                zone, _currentWorkZone)) Then
+
+                _currentWorkZone = Nothing
+
+            End If
+
+        End If
+
+        UpdateCurrentWorkZoneStatus()
+
+    End Sub
+
+
+
+
+    Private Sub UpdateCurrentWorkZoneStatus()
+
+        If _currentWorkZone Is Nothing Then
+
+            statusWorkZone.Caption = "WorkZone: None"
+
+        Else
+
+            statusWorkZone.Caption =
+                $"WorkZone: {_currentWorkZone.Index + 1}"
+
+        End If
+
+    End Sub
+
+
+
 End Class
 
 

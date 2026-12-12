@@ -32,7 +32,8 @@ Partial Class frmWorkZones
         Me.cmdRemove = New DevExpress.XtraEditors.SimpleButton()
         Me.cmdAssign = New DevExpress.XtraEditors.SimpleButton()
         Me.cmdAdd = New DevExpress.XtraEditors.SimpleButton()
-        Me.SimpleButton1 = New DevExpress.XtraEditors.SimpleButton()
+        Me.sbSetCurrent = New DevExpress.XtraEditors.SimpleButton()
+        Me.sbClearCurrent = New DevExpress.XtraEditors.SimpleButton()
         CType(Me.grdWorkZones, System.ComponentModel.ISupportInitialize).BeginInit()
         CType(Me.grdWorkZonesView, System.ComponentModel.ISupportInitialize).BeginInit()
         Me.SuspendLayout()
@@ -146,20 +147,29 @@ Partial Class frmWorkZones
         Me.cmdAdd.TabIndex = 18
         Me.cmdAdd.Text = "Add"
         '
-        'SimpleButton1
+        'sbSetCurrent
         '
-        Me.SimpleButton1.Location = New System.Drawing.Point(312, 217)
-        Me.SimpleButton1.Name = "SimpleButton1"
-        Me.SimpleButton1.Size = New System.Drawing.Size(101, 23)
-        Me.SimpleButton1.TabIndex = 23
-        Me.SimpleButton1.Text = "Set Current"
+        Me.sbSetCurrent.Location = New System.Drawing.Point(12, 272)
+        Me.sbSetCurrent.Name = "sbSetCurrent"
+        Me.sbSetCurrent.Size = New System.Drawing.Size(101, 23)
+        Me.sbSetCurrent.TabIndex = 23
+        Me.sbSetCurrent.Text = "Set Current"
+        '
+        'sbClearCurrent
+        '
+        Me.sbClearCurrent.Location = New System.Drawing.Point(116, 272)
+        Me.sbClearCurrent.Name = "sbClearCurrent"
+        Me.sbClearCurrent.Size = New System.Drawing.Size(101, 23)
+        Me.sbClearCurrent.TabIndex = 24
+        Me.sbClearCurrent.Text = "Clear Current"
         '
         'frmWorkZones
         '
         Me.AutoScaleDimensions = New System.Drawing.SizeF(6.0!, 13.0!)
         Me.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font
         Me.ClientSize = New System.Drawing.Size(455, 344)
-        Me.Controls.Add(Me.SimpleButton1)
+        Me.Controls.Add(Me.sbClearCurrent)
+        Me.Controls.Add(Me.sbSetCurrent)
         Me.Controls.Add(Me.cmdCancel)
         Me.Controls.Add(Me.cmdHold)
         Me.Controls.Add(Me.cmdRemove)
@@ -187,5 +197,6 @@ Partial Class frmWorkZones
     Friend WithEvents cmdAssign As SimpleButton
     Friend WithEvents cmdAdd As SimpleButton
     Friend WithEvents colZone As DevExpress.XtraGrid.Columns.GridColumn
-    Friend WithEvents SimpleButton1 As SimpleButton
+    Friend WithEvents sbSetCurrent As SimpleButton
+    Friend WithEvents sbClearCurrent As SimpleButton
 End Class

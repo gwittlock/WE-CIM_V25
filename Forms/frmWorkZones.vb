@@ -17,8 +17,10 @@ Public Class frmWorkZones
         ' Add any initialization after the InitializeComponent() call.
 
     End Sub
-
     Public Event AssignWorkZoneRequested(zone As WorkZone)
+    Public Event SetCurrentWorkZoneRequested(zone As WorkZone)
+    Public Event ClearCurrentWorkZoneRequested()
+    Public Event RemoveWorkZoneRequested(zone As WorkZone)
 
     Private Sub frmWorkZones_Load(
     sender As Object,
@@ -53,6 +55,17 @@ Public Class frmWorkZones
         grdWorkZones.DataSource = _workZoneBindingSource
 
     End Sub
+
+    Public Sub RefreshWorkZones()
+
+        If IsDisposed Then Return
+
+        _workZoneBindingSource.ResetBindings(False)
+
+        grdWorkZonesView.RefreshData()
+
+    End Sub
+
 
     Private Function GetSelectedWorkZone() As WorkZone
 
@@ -116,8 +129,9 @@ Public Class frmWorkZones
         e.DisplayText = (zoneIndex + 1).ToString()
 
     End Sub
-
-    Private Sub cmdRemove_Click(sender As Object, e As EventArgs) Handles cmdRemove.Click
+    Private Sub cmdRemove_Click(
+    sender As Object,
+    e As EventArgs) Handles cmdRemove.Click
 
         If CurrentJob Is Nothing Then Return
 
@@ -125,36 +139,12 @@ Public Class frmWorkZones
 
         If zone Is Nothing Then Return
 
-        Dim selectedIndex As Integer =
-            CurrentJob.WorkZones.IndexOf(zone)
+        If Not CurrentJob.WorkZones.Contains(zone) Then Return
 
-        If selectedIndex < 0 Then Return
-
-        ' Remove the selected WorkZone.
-        CurrentJob.WorkZones.Remove(zone)
-
-        ' Renumber the remaining WorkZones.
-        For i As Integer = 0 To CurrentJob.WorkZones.Count - 1
-            CurrentJob.WorkZones(i).Index = i
-        Next
-
-        ' Refresh the grid.
-        _workZoneBindingSource.ResetBindings(False)
-
-        ' Select the next available WorkZone.
-        If CurrentJob.WorkZones.Count > 0 Then
-
-            Dim nextIndex As Integer =
-                Math.Min(selectedIndex, CurrentJob.WorkZones.Count - 1)
-
-            grdWorkZonesView.FocusedRowHandle = nextIndex
-
-        End If
-
-        ' Refresh the drawing.
-        RaiseEvent WorkZoneChanged()
+        RaiseEvent RemoveWorkZoneRequested(zone)
 
     End Sub
+
     Private Sub cmdAssign_Click(sender As Object, e As EventArgs) Handles cmdAssign.Click
 
         Dim selectedZone As WorkZone = GetSelectedWorkZone()
@@ -162,6 +152,29 @@ Public Class frmWorkZones
         If selectedZone Is Nothing Then Return
 
         RaiseEvent AssignWorkZoneRequested(selectedZone)
+
+    End Sub
+
+    Private Sub cmdCancel_Click(sender As Object, e As EventArgs) Handles cmdCancel.Click
+        Me.Dispose()
+        Me.Close()
+        frmMain.dockPanelWorkZones.Close()
+    End Sub
+
+    Private Sub sbSetCurrent_Click(sender As Object, e As EventArgs) Handles sbSetCurrent.Click
+
+        Dim selectedZone As WorkZone = GetSelectedWorkZone()
+
+        If selectedZone Is Nothing Then Return
+
+        RaiseEvent SetCurrentWorkZoneRequested(selectedZone)
+
+
+    End Sub
+
+    Private Sub sbClearCurrent_Click(sender As Object, e As EventArgs) Handles sbClearCurrent.Click
+
+        RaiseEvent ClearCurrentWorkZoneRequested()
 
     End Sub
 End Class
