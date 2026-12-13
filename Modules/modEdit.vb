@@ -4186,13 +4186,13 @@ Public Module modEdit
         End Try
 
     End Function
-
-
     Public Function CreateMultipleGeometryWithUndo(Of T As Class)(
     history As UndoRedoHistory,
     collection As List(Of T),
     newEntities As IEnumerable(Of T),
-    historyLabel As String) As Boolean
+    historyLabel As String,
+    Optional workZoneAssignments As List(Of MM3WorkZoneAssignment) = Nothing,
+    Optional workZoneIndex As Integer? = Nothing) As Boolean
 
         If history Is Nothing OrElse
        history.IsBusy OrElse
@@ -4203,18 +4203,31 @@ Public Module modEdit
 
         End If
 
+        If workZoneIndex.HasValue Then
+
+            If workZoneAssignments Is Nothing OrElse
+           workZoneIndex.Value < 0 Then
+
+                Return False
+
+            End If
+
+        End If
+
         Dim itemsToAdd As List(Of T) = newEntities.ToList()
 
         If itemsToAdd.Count = 0 Then Return False
 
-        ' Validate all objects before modifying the collection.
+        Dim assignmentsToAdd As New List(Of MM3WorkZoneAssignment)
+
+        'Validate all objects before modifying the model.
         For i As Integer = 0 To itemsToAdd.Count - 1
 
             Dim item As T = itemsToAdd(i)
 
             If item Is Nothing Then Return False
 
-            ' Reject objects already in the collection.
+            'Reject objects already in the collection.
             If collection.Any(
             Function(existing)
                 Return Object.ReferenceEquals(existing, item)
@@ -4224,7 +4237,7 @@ Public Module modEdit
 
             End If
 
-            ' Reject duplicate objects within the new collection.
+            'Reject duplicate objects within the new collection.
             For j As Integer = 0 To i - 1
 
                 If Object.ReferenceEquals(itemsToAdd(j), item) Then
@@ -4233,17 +4246,72 @@ Public Module modEdit
 
             Next
 
+            If workZoneAssignments IsNot Nothing Then
+
+                'Reject an object that already has an assignment.
+                If workZoneAssignments.Any(
+                Function(assignment)
+                    Return assignment IsNot Nothing AndAlso
+                        Object.ReferenceEquals(
+                            assignment.Entity, item)
+                End Function) Then
+
+                    Return False
+
+                End If
+
+            End If
+
+            If workZoneIndex.HasValue Then
+
+                Dim selectableEntity As isSelectable =
+                TryCast(item, isSelectable)
+
+                If selectableEntity Is Nothing Then Return False
+
+                assignmentsToAdd.Add(
+                New MM3WorkZoneAssignment With {
+                    .Entity = selectableEntity,
+                    .WorkZoneIndex = workZoneIndex.Value
+                })
+
+            End If
+
         Next
 
-        Dim originalItems As List(Of T) = collection.ToList()
+        'Capture the original model state.
+        Dim originalItems As List(Of T) =
+        collection.ToList()
+
+        Dim originalAssignments As List(Of MM3WorkZoneAssignment) =
+        Nothing
+
+        If workZoneAssignments IsNot Nothing Then
+            originalAssignments = workZoneAssignments.ToList()
+        End If
 
         Dim committed As Boolean = False
 
         Try
 
+            'Insert the new geometry.
             collection.AddRange(itemsToAdd)
 
-            Dim resultingItems As List(Of T) = collection.ToList()
+            'Insert the corresponding WorkZone assignments.
+            If workZoneAssignments IsNot Nothing Then
+                workZoneAssignments.AddRange(assignmentsToAdd)
+            End If
+
+            'Capture the resulting model state.
+            Dim resultingItems As List(Of T) =
+            collection.ToList()
+
+            Dim resultingAssignments As List(Of MM3WorkZoneAssignment) =
+            Nothing
+
+            If workZoneAssignments IsNot Nothing Then
+                resultingAssignments = workZoneAssignments.ToList()
+            End If
 
             committed = history.RecordAppliedEdit(
             historyLabel,
@@ -4251,6 +4319,13 @@ Public Module modEdit
 
                 collection.Clear()
                 collection.AddRange(originalItems)
+
+                If workZoneAssignments IsNot Nothing Then
+
+                    workZoneAssignments.Clear()
+                    workZoneAssignments.AddRange(originalAssignments)
+
+                End If
 
                 Return True
 
@@ -4260,6 +4335,13 @@ Public Module modEdit
                 collection.Clear()
                 collection.AddRange(resultingItems)
 
+                If workZoneAssignments IsNot Nothing Then
+
+                    workZoneAssignments.Clear()
+                    workZoneAssignments.AddRange(resultingAssignments)
+
+                End If
+
                 Return True
 
             End Function)
@@ -4268,10 +4350,19 @@ Public Module modEdit
 
         Finally
 
+            'Restore the original model if the transaction
+            'could not be recorded.
             If Not committed Then
 
                 collection.Clear()
                 collection.AddRange(originalItems)
+
+                If workZoneAssignments IsNot Nothing Then
+
+                    workZoneAssignments.Clear()
+                    workZoneAssignments.AddRange(originalAssignments)
+
+                End If
 
             End If
 
@@ -6493,65 +6584,23 @@ Public Module modEdit
 #End Region
 
 #Region "Geometry Creation Transaction"
-
     Public Function CreateGeometryWithUndo(Of T As Class)(
-        history As UndoRedoHistory,
-        collection As List(Of T),
-        newEntity As T,
-        historyLabel As String) As Boolean
+    history As UndoRedoHistory,
+    collection As List(Of T),
+    newEntity As T,
+    historyLabel As String,
+    Optional workZoneAssignments As List(Of MM3WorkZoneAssignment) = Nothing,
+    Optional workZoneIndex As Integer? = Nothing) As Boolean
 
-        If history Is Nothing OrElse
-           history.IsBusy OrElse
-           collection Is Nothing OrElse
-           newEntity Is Nothing Then Return False
+        If newEntity Is Nothing Then Return False
 
-        'Reject an object already present in the model.
-        If collection.Any(
-            Function(item) Object.ReferenceEquals(
-                item, newEntity)) Then Return False
-
-        'Capture the original collection.
-        Dim originalItems As List(Of T) =
-            collection.ToList()
-
-        Dim committed As Boolean = False
-
-        Try
-
-            'Insert the new object.
-            collection.Add(newEntity)
-
-            'Capture the resulting collection.
-            Dim resultingItems As List(Of T) =
-                collection.ToList()
-
-            committed = history.RecordAppliedEdit(
-                historyLabel,
-                Function()
-                    collection.Clear()
-                    collection.AddRange(originalItems)
-                    Return True
-                End Function,
-                Function()
-                    collection.Clear()
-                    collection.AddRange(resultingItems)
-                    Return True
-                End Function)
-
-            Return committed
-
-        Finally
-
-            'Restore the original collection if the
-            'transaction could not be recorded.
-            If Not committed Then
-
-                collection.Clear()
-                collection.AddRange(originalItems)
-
-            End If
-
-        End Try
+        Return CreateMultipleGeometryWithUndo(Of T)(
+        history,
+        collection,
+        New T() {newEntity},
+        historyLabel,
+        workZoneAssignments,
+        workZoneIndex)
 
     End Function
 

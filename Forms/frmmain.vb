@@ -191,6 +191,7 @@ Public Class frmMain
     Private _currentWorkZone As WorkZone = Nothing
 
     Private ReadOnly _workZoneAssignFlash As New HashSet(Of isSelectable)
+    Private ReadOnly _entityListHover As New HashSet(Of isSelectable)
     Private Declare Function LockWindowUpdate Lib "user32.dll" (ByVal hWndLock As IntPtr) As Boolean
 
     Public Sub New()
@@ -1017,7 +1018,7 @@ Public Class frmMain
             drawColor = System.Drawing.Color.Red
             drawWidth = 1.0F
 
-        ElseIf l.IsHovered OrElse IsEntityInHoveredProfile(l) Then
+        ElseIf l.IsHovered OrElse IsEntityInHoveredProfile(l) OrElse _entityListHover.Contains(l) Then
 
             drawColor = System.Drawing.Color.Red
             drawWidth = 2.0F
@@ -1124,7 +1125,7 @@ Public Class frmMain
             drawColor = System.Drawing.Color.Red
             drawWidth = 1.0F
 
-        ElseIf a.IsHovered OrElse IsEntityInHoveredProfile(a) Then
+        ElseIf a.IsHovered OrElse IsEntityInHoveredProfile(a) OrElse _entityListHover.Contains(a) Then
 
             drawColor = System.Drawing.Color.Red
             drawWidth = 2.0F
@@ -1199,7 +1200,7 @@ Public Class frmMain
             drawColor = System.Drawing.Color.Red
             drawWidth = 1.0F
 
-        ElseIf c.IsHovered OrElse IsEntityInHoveredProfile(c) Then
+        ElseIf c.IsHovered OrElse IsEntityInHoveredProfile(c) OrElse _entityListHover.Contains(c) Then
 
             drawColor = System.Drawing.Color.Red
             drawWidth = 2.0F
@@ -1653,7 +1654,7 @@ Public Class frmMain
             drawColor = System.Drawing.Color.Red
             drawWidth = 1.0F
 
-        ElseIf pt.IsHovered Then
+        ElseIf pt.IsHovered OrElse _entityListHover.Contains(pt) Then
 
             drawColor = System.Drawing.Color.Red
             drawWidth = 2.0F
@@ -5172,7 +5173,8 @@ Public Class frmMain
     hole As HoleFeature,
     g As Graphics,
     vt As ViewTransform,
-    panelHeight As Integer)
+    panelHeight As Integer,
+    Optional forceFlash As Boolean = False)
 
         If hole Is Nothing Then Exit Sub
 
@@ -5193,7 +5195,7 @@ Public Class frmMain
         Dim drawStyle As Drawing2D.DashStyle =
     Drawing2D.DashStyle.Dash
 
-        If _workZoneAssignFlash.Contains(hole) Then
+        If forceFlash OrElse _workZoneAssignFlash.Contains(hole) Then
 
             drawColor = Color.White
 
@@ -5201,7 +5203,7 @@ Public Class frmMain
 
             drawColor = Color.Red
 
-        ElseIf hole.IsHovered Then
+        ElseIf hole.IsHovered OrElse _entityListHover.Contains(hole) Then
 
             drawColor = Color.Red
             drawStyle = Drawing2D.DashStyle.Dash
@@ -5268,7 +5270,7 @@ Public Class frmMain
 
             drawColor = Color.Red
 
-        ElseIf contour.IsHovered Then
+        ElseIf contour.IsHovered OrElse _entityListHover.Contains(contour) Then
 
             drawColor = Color.Red
 
@@ -5425,63 +5427,41 @@ Public Class frmMain
 
         If row Is Nothing Then Exit Sub
 
-        '    Debug.WriteLine(
-        '"LINE OF HOLES: ID=" & row.ID.ToString() &
-        '", IsSelected=" & row.IsSelected.ToString() &
-        '", InSelectionManager=" &
-        '_selectionManager.Selected.Contains(row).ToString())
+        Dim forceFlash As Boolean =
+        _workZoneAssignFlash.Contains(row)
 
-        '    Debug.WriteLine(
-        '    "Drawing LineOfHolesFeature ID = " & row.ID.ToString())
+        Dim displayHovered As Boolean =
+        row.IsHovered OrElse
+        _entityListHover.Contains(row)
 
-        Dim centers = HolePatternGeometry.GetArrangementPoints(row, sheetXExtent, sheetYExtent)
+        Dim centers =
+        HolePatternGeometry.GetArrangementPoints(
+            row,
+            sheetXExtent,
+            sheetYExtent)
+
         For hitIndex As Integer = 0 To centers.Count - 1
+
             Dim holeCenter As PointD = centers(hitIndex)
+
             Dim displayHole As New HoleFeature With {
             .X = holeCenter.X,
             .Y = holeCenter.Y,
-            .Angle = HolePatternGeometry.GetArrangementOrientation(row, hitIndex) Mod 360.0,
+            .Angle = HolePatternGeometry.GetArrangementOrientation(
+                row, hitIndex) Mod 360.0,
             .ToolSetupMemberID = row.ToolSetupMemberID,
             .IsSelected = row.IsSelected,
-            .IsHovered = row.IsHovered
+            .IsHovered = displayHovered
         }
 
-            DrawHoleFeature(displayHole, g, vt, panelHeight)
-
-            If _workZoneAssignFlash.Contains(row) Then
-                _workZoneAssignFlash.Add(displayHole)
-            End If
+            DrawHoleFeature(
+            displayHole,
+            g,
+            vt,
+            panelHeight,
+            forceFlash)
 
         Next
-
-    End Sub
-
-
-    Private Sub tbSelect_AddAllByFilter_Click(
-    sender As Object,
-    e As EventArgs) Handles tbSelect_AddAllByFilter.Click
-
-        '-----------------------------------------
-        ' Debug selection state
-        '-----------------------------------------
-        'Debug.WriteLine("ENTERED tbSelect_AddAllByFilter_Click")
-
-        'Debug.WriteLine(
-        '$"ProfileSelectionEnabled={_profileSelectionEnabled}, " &
-        '$"SelectionFilter={_selectionFilter}")
-
-        '-----------------------------------------
-        ' Select all native geometry by filter
-        '-----------------------------------------
-        _selectionManager.SelectAllByFilter(
-        Nothing,
-        CType(_selectionFilter, SelectionFilter),
-        _profileSelectionEnabled)
-
-        '-----------------------------------------
-        ' Refresh drawing
-        '-----------------------------------------
-        pnlPicmodeler.Invalidate()
 
     End Sub
     Private Sub UpdateEntityProperties()
@@ -5679,56 +5659,106 @@ Public Class frmMain
         End Try
 
     End Sub
-
     Public Sub RefreshEntityList()
 
         If Not _refreshingModelEdit Then CheckModelHistoryState()
 
         SetEntityListBG()
 
-        ' No production job loaded
         If CurrentProductionJob Is Nothing Then Exit Sub
 
-        ' No job sheets available
         If CurrentProductionJob.JobSheets Is Nothing OrElse
        CurrentProductionJob.JobSheets.Count = 0 Then Exit Sub
 
-        Debug.WriteLine("Entity List root count: " & tlEntityList.Nodes.Count)
-
-        If tlEntityList.Nodes.Count > 0 Then
-            Debug.WriteLine("First root child count: " &
-                    tlEntityList.Nodes(0).Nodes.Count)
-        End If
-
-
-        ' We will populate the TreeList here.
-        ' Make sure the root nodes exist
         If tlEntityList.Nodes.Count = 0 Then Exit Sub
 
-
-        '---------------------------------------------
-        ' Remove previously displayed Workzone nodes
-        ' while preserving the Pattern root.
-        '---------------------------------------------
-        For i As Integer = tlEntityList.Nodes.Count - 1 To 1 Step -1
-            tlEntityList.Nodes.RemoveAt(i)
-        Next
-
-
         Dim patternNode As DevExpress.XtraTreeList.Nodes.TreeListNode =
-    tlEntityList.Nodes(0)
+        tlEntityList.Nodes(0)
 
         If patternNode.Nodes.Count < 2 Then Exit Sub
 
         Dim partGeoNode As DevExpress.XtraTreeList.Nodes.TreeListNode =
-    patternNode.Nodes(0)
+        patternNode.Nodes(0)
 
         Dim manufacturingGeoNode As DevExpress.XtraTreeList.Nodes.TreeListNode =
-    patternNode.Nodes(1)
-        ' Clear existing entries while preserving the root nodes.
+        patternNode.Nodes(1)
+
+        '---------------------------------------------
+        ' Remove previous WorkZone root nodes.
+        ' Preserve the Pattern root and its categories.
+        '---------------------------------------------
+        For i As Integer = tlEntityList.Nodes.Count - 1 To 1 Step -1
+
+            tlEntityList.Nodes.RemoveAt(i)
+
+        Next
+
         partGeoNode.Nodes.Clear()
         manufacturingGeoNode.Nodes.Clear()
 
+        '---------------------------------------------
+        ' WorkZone node lookups.
+        '---------------------------------------------
+        Dim zoneNodes As New Dictionary(
+        Of Integer, DevExpress.XtraTreeList.Nodes.TreeListNode)
+
+        Dim zonePartGeoNodes As New Dictionary(
+        Of Integer, DevExpress.XtraTreeList.Nodes.TreeListNode)
+
+        Dim zoneManufacturingGeoNodes As New Dictionary(
+        Of Integer, DevExpress.XtraTreeList.Nodes.TreeListNode)
+
+        '---------------------------------------------
+        ' Create WorkZone roots and categories.
+        '---------------------------------------------
+        If CurrentJob IsNot Nothing AndAlso
+       CurrentJob.WorkZones IsNot Nothing Then
+
+            For Each zone As WorkZone In CurrentJob.WorkZones
+
+                If zone Is Nothing Then Continue For
+
+                If zoneNodes.ContainsKey(zone.Index) Then Continue For
+
+                Dim zoneText As String =
+                "WorkZone " & (zone.Index + 1).ToString()
+
+                Dim zoneNode =
+                tlEntityList.AppendNode(
+                    New Object() {zoneText},
+                    CType(Nothing,
+                          DevExpress.XtraTreeList.Nodes.TreeListNode))
+
+                zoneNode.Tag = zone
+
+                zoneNodes.Add(zone.Index, zoneNode)
+
+                Dim zonePartGeoNode =
+                tlEntityList.AppendNode(
+                    New Object() {"PartGeo"},
+                    zoneNode)
+
+                zonePartGeoNodes.Add(
+                zone.Index,
+                zonePartGeoNode)
+
+                Dim zoneManufacturingGeoNode =
+                tlEntityList.AppendNode(
+                    New Object() {"ManufacturingGeo"},
+                    zoneNode)
+
+                zoneManufacturingGeoNodes.Add(
+                zone.Index,
+                zoneManufacturingGeoNode)
+
+            Next
+
+        End If
+
+        '---------------------------------------------
+        ' Populate geometry from the actual model.
+        ' Each object is routed to its proper branch.
+        '---------------------------------------------
         For Each sheet As JobSheet In CurrentProductionJob.JobSheets
 
             If sheet Is Nothing Then Continue For
@@ -5737,192 +5767,145 @@ Public Class frmMain
 
             If mm Is Nothing Then Continue For
 
+            '-----------------------------------------
+            ' Populate PartGeo.
+            '-----------------------------------------
+            If sheet.Parts IsNot Nothing Then
 
+                For Each part As Part In sheet.Parts
 
-            '---------------------------------------------
-            ' Populate PartGeo profiles
-            '---------------------------------------------
-            For Each part As Part In sheet.Parts
+                    If part Is Nothing Then Continue For
 
-                If part Is Nothing Then Continue For
+                    Dim profiledEntities As New HashSet(Of GeoEntity)
 
-                Debug.WriteLine(
-    "ENTITY LIST: Part ID=" & part.ID &
-    " | Geometry=" &
-    If(part.Geometry Is Nothing, -1, part.Geometry.Count) &
-    " | Profiles=" &
-    If(part.GeoProfiles Is Nothing, -1, part.GeoProfiles.Count))
+                    '---------------------------------
+                    ' Populate profiles.
+                    '---------------------------------
+                    If part.GeoProfiles IsNot Nothing Then
 
-                ' Track entities already displayed inside profiles.
-                Dim profiledEntities As New HashSet(Of GeoEntity)()
+                        For Each profile As GeoProfile In part.GeoProfiles
 
-                If part.GeoProfiles IsNot Nothing Then
+                            If profile Is Nothing Then Continue For
 
-                    For Each profile As GeoProfile In part.GeoProfiles
-                        If profile Is Nothing OrElse profile.Entities Is Nothing Then
-                            Continue For
-                        End If
+                            ' Track profile constituents so they
+                            ' are not displayed independently.
+                            If profile.Entities IsNot Nothing Then
 
-                        For Each entity As GeoEntity In profile.Entities
-                            If entity IsNot Nothing Then
-                                profiledEntities.Add(entity)
+                                For Each entity As GeoEntity In profile.Entities
+
+                                    If entity IsNot Nothing Then
+                                        profiledEntities.Add(entity)
+                                    End If
+
+                                Next
+
                             End If
-                        Next
-                    Next
 
-                End If
+                            If profile.Segments IsNot Nothing Then
 
-                For Each profile As GeoProfile In part.GeoProfiles
+                                For Each segment As GeoProfileSegment In profile.Segments
 
-                    If profile Is Nothing Then Continue For
+                                    If segment IsNot Nothing AndAlso
+                                   segment.Entity IsNot Nothing Then
 
-                    Dim profileNode =
-            tlEntityList.AppendNode(
-                New Object() {"Profile " & profile.ID.ToString()},
-                partGeoNode)
+                                        profiledEntities.Add(segment.Entity)
 
-                    ' Reference the actual profile object
-                    profileNode.Tag = profile
+                                    End If
 
+                                Next
 
-                    '---------------------------------------------
-                    ' Add profile geometry in traversal order
-                    '---------------------------------------------
-                    If profile.Segments IsNot Nothing Then
+                            End If
 
-                        For Each segment As GeoProfileSegment In profile.Segments
+                            Dim parentNode As DevExpress.XtraTreeList.Nodes.TreeListNode =
+                            partGeoNode
 
-                            If segment Is Nothing OrElse
-                               segment.Entity Is Nothing Then Continue For
+                            Dim zoneIndex As Integer? =
+                            GetEntityWorkZoneIndex(mm, profile)
 
-                            Dim entity As GeoEntity = segment.Entity
+                            If zoneIndex.HasValue AndAlso
+                           zonePartGeoNodes.ContainsKey(zoneIndex.Value) Then
 
-                            Dim entityNode =
-                                tlEntityList.AppendNode(
-                                    New Object() {GetGeometryDisplayName(entity)},
-                                    profileNode)
+                                parentNode =
+                                zonePartGeoNodes(zoneIndex.Value)
 
-                            ' Retain the original geometry reference
-                            entityNode.Tag = entity
+                            End If
 
-                            '                        Debug.WriteLine(
-                            '"ADDED UNPROFILED ENTITY: " &
-                            'entity.GetType().Name &
-                            '" | PartGeo child count=" &
-                            'partGeoNode.Nodes.Count)
+                            AppendPartGeoProfileNode(
+                            parentNode,
+                            profile)
+
                         Next
 
                     End If
 
+                    '---------------------------------
+                    ' Populate independent PartGeo.
+                    '---------------------------------
+                    If part.Geometry IsNot Nothing Then
 
+                        For Each entity As GeoEntity In part.Geometry
+
+                            If entity Is Nothing Then Continue For
+
+                            If profiledEntities.Contains(entity) Then
+                                Continue For
+                            End If
+
+                            Dim parentNode As DevExpress.XtraTreeList.Nodes.TreeListNode =
+                            partGeoNode
+
+                            Dim zoneIndex As Integer? =
+                            GetEntityWorkZoneIndex(mm, entity)
+
+                            If zoneIndex.HasValue AndAlso
+                           zonePartGeoNodes.ContainsKey(zoneIndex.Value) Then
+
+                                parentNode =
+                                zonePartGeoNodes(zoneIndex.Value)
+
+                            End If
+
+                            Dim entityNode =
+                            tlEntityList.AppendNode(
+                                New Object() {GetGeometryDisplayName(entity)},
+                                parentNode)
+
+                            entityNode.Tag = entity
+
+                        Next
+
+                    End If
 
                 Next
 
+            End If
 
-
-                '---------------------------------------------
-                ' Display unprofiled Part Geometry
-                '---------------------------------------------
-                If part.Geometry IsNot Nothing Then
-
-                    For Each entity As GeoEntity In part.Geometry
-
-                        If entity Is Nothing Then Continue For
-
-                        If profiledEntities.Contains(entity) Then
-                            Continue For
-                        End If
-
-                        Dim entityNode =
-                            tlEntityList.AppendNode(
-                                New Object() {GetGeometryDisplayName(entity)},
-                                partGeoNode)
-
-                        entityNode.Tag = entity
-
-                        'Debug.WriteLine(
-                        '    "ADDED UNPROFILED ENTITY: " &
-                        '    entity.GetType().Name)
-
-                    Next
-
-                End If
-
-            Next
-
-
-            '---------------------------------------------
-            ' Populate ManufacturingGeo features
-            '---------------------------------------------
+            '-----------------------------------------
+            ' Populate ManufacturingGeo.
+            '-----------------------------------------
             If mm.ManufacturingGeometry IsNot Nothing Then
 
                 For Each feature As MachiningFeature In mm.ManufacturingGeometry
 
                     If feature Is Nothing Then Continue For
 
-                    Dim displayName As String = feature.FeatureType.ToString()
+                    Dim parentNode As DevExpress.XtraTreeList.Nodes.TreeListNode =
+                    manufacturingGeoNode
 
-                    Dim contour As ContourFeature = TryCast(feature, ContourFeature)
+                    Dim zoneIndex As Integer? =
+                    GetEntityWorkZoneIndex(mm, feature)
 
-                    If contour IsNot Nothing AndAlso contour.Path IsNot Nothing Then
+                    If zoneIndex.HasValue AndAlso
+                   zoneManufacturingGeoNodes.ContainsKey(zoneIndex.Value) Then
 
-                        Dim pathSegments = contour.Path.Segments.ToList()
-
-                        If pathSegments.Count = 1 AndAlso TypeOf pathSegments(0) Is ToolShapes.LineSegment2D Then
-
-                            displayName = "Line"
-
-                        End If
+                        parentNode =
+                        zoneManufacturingGeoNodes(zoneIndex.Value)
 
                     End If
 
-                    Select Case feature.FeatureType
-
-                        Case MachiningFeatureType.LineOfHolesAtAngleNormal
-                            displayName = "At Angle / Dist Normal"
-                        Case MachiningFeatureType.LineOfHolesAtAngleParallel
-                            displayName = "At Angle / Dist Parallel"
-                        Case MachiningFeatureType.BoltHoleCircle
-                            displayName = "Bolt Hole Circle"
-                        Case MachiningFeatureType.GridOfHoles
-                            displayName = "Grid"
-                        Case MachiningFeatureType.LineOfHoles
-                            Dim rowFeature = TryCast(feature, LineOfHolesFeature)
-                            If rowFeature IsNot Nothing Then
-                                displayName = If(rowFeature.Direction = HoleRepeatDirection.Y, "Row In Y", "Row In X")
-                            End If
-
-                    End Select
-
-                    Dim featureNode = AppendManufacturingFeatureNode(
-                        manufacturingGeoNode, displayName, feature)
-
-
-                    '---------------------------------------------
-                    ' Add ManufacturingGeo profile segments
-                    '---------------------------------------------
-                    'Dim contour As ContourFeature = TryCast(feature, ContourFeature)
-
-                    If contour IsNot Nothing AndAlso contour.Path IsNot Nothing Then
-
-                        For Each segment As IPathSegment In contour.Path.Segments
-
-                            If segment Is Nothing Then Continue For
-
-                            Dim segmentNode =
-            tlEntityList.AppendNode(
-                New Object() {segment.SegmentType.ToString()},
-                featureNode)
-
-                            ' Retain the actual manufacturing path segment.
-                            segmentNode.Tag = segment
-
-                        Next
-
-                    End If
-
-
-
+                    AppendManufacturingGeometryNode(
+                    parentNode,
+                    feature)
 
                 Next
 
@@ -5930,180 +5913,46 @@ Public Class frmMain
 
         Next
 
-
         '---------------------------------------------
-        ' Populate Workzone root nodes
+        ' Remove unused WorkZone categories.
+        ' Label empty WorkZones.
         '---------------------------------------------
-        '---------------------------------------------
-        ' Populate WorkZone hierarchy
-        '---------------------------------------------
-        If CurrentJob IsNot Nothing AndAlso
-   CurrentJob.WorkZones IsNot Nothing Then
+        For Each zoneEntry In zoneNodes
 
-            For Each zone As WorkZone In CurrentJob.WorkZones
+            Dim zoneIndex As Integer = zoneEntry.Key
 
-                Dim assignments As New List(Of MM3WorkZoneAssignment)
+            Dim zoneNode = zoneEntry.Value
 
-                ' Collect assignments for this WorkZone.
-                For Each sheet As JobSheet In CurrentProductionJob.JobSheets
+            Dim zonePartGeoNode =
+            zonePartGeoNodes(zoneIndex)
 
-                    If sheet Is Nothing OrElse
-               sheet.ManufacturingModel Is Nothing Then Continue For
+            Dim zoneManufacturingGeoNode =
+            zoneManufacturingGeoNodes(zoneIndex)
 
-                    Dim mm As MM3 = sheet.ManufacturingModel
+            If zonePartGeoNode.Nodes.Count = 0 Then
 
-                    If mm.WorkZoneAssignments Is Nothing Then Continue For
+                zoneNode.Nodes.Remove(zonePartGeoNode)
 
-                    For Each assignment As MM3WorkZoneAssignment In mm.WorkZoneAssignments
+            End If
 
-                        If assignment Is Nothing Then Continue For
+            If zoneManufacturingGeoNode.Nodes.Count = 0 Then
 
-                        If assignment.WorkZoneIndex.HasValue AndAlso
-                   assignment.WorkZoneIndex.Value = zone.Index AndAlso
-                   assignment.Entity IsNot Nothing Then
+                zoneNode.Nodes.Remove(zoneManufacturingGeoNode)
 
-                            assignments.Add(assignment)
+            End If
 
-                        End If
+            If zoneNode.Nodes.Count = 0 Then
 
-                    Next
-                Next
+                zoneNode.SetValue(
+                0,
+                "WorkZone " & (zoneIndex + 1).ToString() &
+                " (Empty)")
 
-                Dim zoneText As String =
-            "WorkZone " & (zone.Index + 1).ToString()
+            End If
 
-                If assignments.Count = 0 Then
-                    zoneText &= " (Empty)"
-                End If
-
-                Dim zoneNode =
-            tlEntityList.AppendNode(
-                New Object() {zoneText},
-                CType(Nothing, DevExpress.XtraTreeList.Nodes.TreeListNode))
-
-                zoneNode.Tag = zone
-
-                ' Empty WorkZones have no children.
-                If assignments.Count = 0 Then Continue For
-
-                Dim zonePartGeoNode =
-            tlEntityList.AppendNode(
-                New Object() {"PartGeo"}, zoneNode)
-
-                Dim zoneManufacturingGeoNode =
-            tlEntityList.AppendNode(
-                New Object() {"ManufacturingGeo"}, zoneNode)
-
-                For Each assignment As MM3WorkZoneAssignment In assignments
-
-                    Dim profile As GeoProfile =
-                TryCast(assignment.Entity, GeoProfile)
-
-                    If profile IsNot Nothing Then
-
-                        Dim profileNode =
-                    tlEntityList.AppendNode(
-                        New Object() {"Profile " & profile.ID.ToString()},
-                        zonePartGeoNode)
-
-                        profileNode.Tag = profile
-
-                        If profile.Segments IsNot Nothing Then
-
-                            For Each segment As GeoProfileSegment In profile.Segments
-
-                                If segment Is Nothing OrElse
-                           segment.Entity Is Nothing Then Continue For
-
-                                Dim entityNode =
-                            tlEntityList.AppendNode(
-                                New Object() {GetGeometryDisplayName(segment.Entity)},
-                                profileNode)
-
-                                entityNode.Tag = segment.Entity
-
-                            Next
-
-                        End If
-
-                        Continue For
-
-                    End If
-
-                    Dim entity As GeoEntity =
-                TryCast(assignment.Entity, GeoEntity)
-
-                    If entity IsNot Nothing Then
-
-                        Dim entityNode =
-                    tlEntityList.AppendNode(
-                        New Object() {GetGeometryDisplayName(entity)},
-                        zonePartGeoNode)
-
-                        entityNode.Tag = entity
-
-                        Continue For
-
-                    End If
-
-                    Dim feature As MachiningFeature =
-                TryCast(assignment.Entity, MachiningFeature)
-
-                    If feature IsNot Nothing Then
-
-                        Dim displayName As String = feature.FeatureType.ToString()
-                        Dim contour As ContourFeature = TryCast(feature, ContourFeature)
-
-                        If contour IsNot Nothing AndAlso contour.Path IsNot Nothing Then
-
-                            Dim pathSegments = contour.Path.Segments.ToList()
-
-                            If pathSegments.Count = 1 AndAlso TypeOf pathSegments(0) Is ToolShapes.LineSegment2D Then
-
-                                displayName = "Line"
-
-                            End If
-
-                        End If
-
-                        Select Case feature.FeatureType
-                            Case MachiningFeatureType.LineOfHolesAtAngleNormal
-                                displayName = "At Angle / Dist Normal"
-                            Case MachiningFeatureType.LineOfHolesAtAngleParallel
-                                displayName = "At Angle / Dist Parallel"
-                            Case MachiningFeatureType.BoltHoleCircle
-                                displayName = "Bolt Hole Circle"
-                            Case MachiningFeatureType.GridOfHoles
-                                displayName = "Grid"
-                            Case MachiningFeatureType.LineOfHoles
-                                Dim rowFeature = TryCast(feature, LineOfHolesFeature)
-                                If rowFeature IsNot Nothing Then
-                                    displayName = If(rowFeature.Direction = HoleRepeatDirection.Y, "Row In Y", "Row In X")
-                                End If
-                        End Select
-
-                        AppendManufacturingFeatureNode(
-                            zoneManufacturingGeoNode, displayName, feature)
-
-                    End If
-
-                Next
-
-
-                ' Do not show unused categories.
-                If zonePartGeoNode.Nodes.Count = 0 AndAlso
-                    zonePartGeoNode.ParentNode IsNot Nothing Then
-
-                    zonePartGeoNode.ParentNode.Nodes.Remove(zonePartGeoNode)
-
-                End If
-            Next
-
-        End If
-
+        Next
 
     End Sub
-
 
     ' Keep a single selectable manufacturing feature. Hit rows are generated
     ' on expansion and never registered or persisted as HoleFeature objects.
@@ -6362,33 +6211,73 @@ Public Class frmMain
         Return counted.Count
 
     End Function
-
     Private Sub tlEntityList_MouseMove(
-        sender As Object,
-        e As MouseEventArgs) Handles tlEntityList.MouseMove
+    sender As Object,
+    e As MouseEventArgs) Handles tlEntityList.MouseMove
 
         Dim hitInfo = tlEntityList.CalcHitInfo(e.Location)
 
         Dim hoveredObject As isSelectable = Nothing
 
-        If hitInfo IsNot Nothing AndAlso
-           hitInfo.Node IsNot Nothing Then
+        Dim newGroup As New HashSet(Of isSelectable)
 
-            hoveredObject =
-                TryCast(hitInfo.Node.Tag, isSelectable)
+        If hitInfo IsNot Nothing AndAlso
+       hitInfo.Node IsNot Nothing Then
+
+            Dim node = hitInfo.Node
+
+            If TypeOf node.Tag Is WorkZone OrElse (node.Tag Is Nothing AndAlso node.Nodes.Count > 0) Then
+
+                CollectEntityListHoverObjects(
+                node,
+                newGroup)
+
+            Else
+
+                hoveredObject =
+                TryCast(node.Tag, isSelectable)
+
+            End If
 
         End If
 
+        ' Update group highlighting only when membership changes.
+        Dim groupChanged As Boolean =
+        Not _entityListHover.SetEquals(newGroup)
+
+        If groupChanged Then
+
+            _entityListHover.Clear()
+            _entityListHover.UnionWith(newGroup)
+
+        End If
+
+        ' Preserve existing individual entity hover behavior.
         _selectionManager.SetHoveredObject(hoveredObject)
 
+        If groupChanged Then
+
+            pnlPicmodeler.Invalidate()
+
+        End If
+
     End Sub
-
-
     Private Sub tlEntityList_MouseLeave(
     sender As Object,
     e As EventArgs) Handles tlEntityList.MouseLeave
 
+        Dim groupChanged As Boolean =
+        _entityListHover.Count > 0
+
+        _entityListHover.Clear()
+
         _selectionManager.SetHoveredObject(Nothing)
+
+        If groupChanged Then
+
+            pnlPicmodeler.Invalidate()
+
+        End If
 
     End Sub
 
@@ -8079,34 +7968,31 @@ Public Class frmMain
 
                 newLine.Association = _activeAssociation
 
-                CheckModelHistoryState()
-
-                If Not modEdit.CreateGeometryWithUndo(
-                Of GeoEntity)(
-                    _modelEditHistory,
-                    targetPart.Geometry,
-                    newLine,
-                    "Create Line") Then
-
-                    MessageBox.Show(
-                    "Create Line could not be completed. No geometry was added.",
-                    "Create Line",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Warning)
+                If Not CommitCreatedPartGeometry(
+    targetPart,
+    newLine,
+    "Create Line") Then
 
                     Return
 
                 End If
 
+                creationRecorded = _expectedEditState IsNot Nothing
+
             End If
 
-            'Record the expected model state.
-            RememberModelHistoryState()
+            'ManufacturingGeo still uses the direct transaction.
+            'PartGeo is committed and refreshed by
+            'CommitCreatedPartGeometry().
+            If TypeOf _activeAssociation Is Tool Then
 
-            creationRecorded = _expectedEditState IsNot Nothing
+                RememberModelHistoryState()
 
-            'Refresh selection, snapping, entity list and display.
-            RefreshAfterModelEdit()
+                creationRecorded = _expectedEditState IsNot Nothing
+
+                RefreshAfterModelEdit()
+
+            End If
 
             'Preserve coordinates and return to Start Pt.
             Dim startPointRow = FindHoleGridRow("catHoleSection1")
@@ -12999,6 +12885,53 @@ Public Class frmMain
 
         End If
 
+        Dim sheet As JobSheet = GetCurrentJobSheet()
+
+        If sheet Is Nothing OrElse
+       sheet.Parts Is Nothing OrElse
+       sheet.ManufacturingModel Is Nothing Then
+
+            Return False
+
+        End If
+
+        If Not sheet.Parts.Any(
+        Function(p) Object.ReferenceEquals(p, targetPart)) Then
+
+            Return False
+
+        End If
+
+        Dim mm As MM3 = sheet.ManufacturingModel
+
+        If mm.WorkZoneAssignments Is Nothing Then Return False
+
+        Dim workZoneIndex As Integer? = Nothing
+
+        'Resolve the Current WorkZone.
+        If _currentWorkZone IsNot Nothing Then
+
+            If sheet.WorkZones Is Nothing OrElse
+           Not sheet.WorkZones.Any(
+               Function(zone)
+                   Return Object.ReferenceEquals(
+                       zone, _currentWorkZone)
+               End Function) Then
+
+                MessageBox.Show(
+                "The Current WorkZone is no longer valid.",
+                historyLabel,
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
+
+                Return False
+
+            End If
+
+            workZoneIndex = _currentWorkZone.Index
+
+        End If
+
         Dim creationRecorded As Boolean = False
 
         Try
@@ -13009,7 +12942,9 @@ Public Class frmMain
             _modelEditHistory,
             targetPart.Geometry,
             newEntity,
-            historyLabel) Then
+            historyLabel,
+            mm.WorkZoneAssignments,
+            workZoneIndex) Then
 
                 MessageBox.Show(
                 "Unable to record the geometry creation.",
@@ -13050,7 +12985,6 @@ Public Class frmMain
         End Try
 
     End Function
-
 
     Private Function CommitCreatedManufacturingGeometry(
     mm As MM3,
@@ -15222,7 +15156,205 @@ Public Class frmMain
 
     End Sub
 
+    Private Function GetEntityWorkZoneIndex(
+        mm As MM3,
+        entity As isSelectable) As Integer?
 
+        If mm Is Nothing OrElse
+           entity Is Nothing OrElse
+           mm.WorkZoneAssignments Is Nothing Then
+
+            Return Nothing
+
+        End If
+
+        Dim assignment As MM3WorkZoneAssignment =
+            mm.WorkZoneAssignments.FirstOrDefault(
+                Function(a) a IsNot Nothing AndAlso
+                            Object.ReferenceEquals(a.Entity, entity))
+
+        If assignment Is Nothing Then
+            Return Nothing
+        End If
+
+        Return assignment.WorkZoneIndex
+
+    End Function
+
+    Private Sub bbSequenceChain_ItemClick(sender As Object, e As ItemClickEventArgs) Handles bbSequenceChain.ItemClick
+
+    End Sub
+
+    Private Sub AppendPartGeoProfileNode(
+        parentNode As DevExpress.XtraTreeList.Nodes.TreeListNode,
+        profile As GeoProfile)
+
+        If parentNode Is Nothing OrElse
+           profile Is Nothing Then Return
+
+        Dim profileNode =
+            tlEntityList.AppendNode(
+                New Object() {"Profile " & profile.ID.ToString()},
+                parentNode)
+
+        profileNode.Tag = profile
+
+        If profile.Segments Is Nothing Then Return
+
+        For Each segment As GeoProfileSegment In profile.Segments
+
+            If segment Is Nothing OrElse
+               segment.Entity Is Nothing Then Continue For
+
+            Dim entityNode =
+                tlEntityList.AppendNode(
+                    New Object() {GetGeometryDisplayName(segment.Entity)},
+                    profileNode)
+
+            entityNode.Tag = segment.Entity
+
+        Next
+
+    End Sub
+
+    Private Sub AppendManufacturingGeometryNode(
+    parentNode As DevExpress.XtraTreeList.Nodes.TreeListNode,
+    feature As MachiningFeature)
+
+        If parentNode Is Nothing OrElse
+           feature Is Nothing Then Return
+
+        Dim displayName As String = feature.FeatureType.ToString()
+
+        Dim contour As ContourFeature =
+            TryCast(feature, ContourFeature)
+
+        If contour IsNot Nothing AndAlso
+           contour.Path IsNot Nothing Then
+
+            Dim pathSegments = contour.Path.Segments.ToList()
+
+            If pathSegments.Count = 1 AndAlso
+               TypeOf pathSegments(0) Is ToolShapes.LineSegment2D Then
+
+                displayName = "Line"
+
+            End If
+
+        End If
+
+        Select Case feature.FeatureType
+
+            Case MachiningFeatureType.LineOfHolesAtAngleNormal
+
+                displayName = "At Angle / Dist Normal"
+
+            Case MachiningFeatureType.LineOfHolesAtAngleParallel
+
+                displayName = "At Angle / Dist Parallel"
+
+            Case MachiningFeatureType.BoltHoleCircle
+
+                displayName = "Bolt Hole Circle"
+
+            Case MachiningFeatureType.GridOfHoles
+
+                displayName = "Grid"
+
+            Case MachiningFeatureType.LineOfHoles
+
+                Dim rowFeature As LineOfHolesFeature =
+                    TryCast(feature, LineOfHolesFeature)
+
+                If rowFeature IsNot Nothing Then
+
+                    displayName =
+                        If(rowFeature.Direction = HoleRepeatDirection.Y,
+                           "Row In Y",
+                           "Row In X")
+
+                End If
+
+        End Select
+
+        Dim featureNode =
+            AppendManufacturingFeatureNode(
+                parentNode,
+                displayName,
+                feature)
+
+        ' Add manufacturing contour segments.
+        If contour IsNot Nothing AndAlso
+           contour.Path IsNot Nothing Then
+
+            For Each segment As IPathSegment In contour.Path.Segments
+
+                If segment Is Nothing Then Continue For
+
+                Dim segmentNode =
+                    tlEntityList.AppendNode(
+                        New Object() {segment.SegmentType.ToString()},
+                        featureNode)
+
+                segmentNode.Tag = segment
+
+            Next
+
+        End If
+
+    End Sub
+
+    Private Sub CollectEntityListHoverObjects(
+        node As DevExpress.XtraTreeList.Nodes.TreeListNode,
+        target As HashSet(Of isSelectable))
+
+        If node Is Nothing OrElse
+           target Is Nothing Then Return
+
+        Dim profile As GeoProfile =
+            TryCast(node.Tag, GeoProfile)
+
+        If profile IsNot Nothing Then
+
+            If profile.Entities IsNot Nothing Then
+
+                For Each entity As GeoEntity In profile.Entities
+
+                    If entity IsNot Nothing Then
+                        target.Add(entity)
+                    End If
+
+                Next
+
+            End If
+
+        Else
+
+            Dim entity As isSelectable =
+                TryCast(node.Tag, isSelectable)
+
+            If entity IsNot Nothing Then
+
+                target.Add(entity)
+
+                ' Manufacturing features are complete selectable
+                ' objects. Do not traverse individual display hits.
+                If TypeOf entity Is MachiningFeature Then Return
+
+            End If
+
+        End If
+
+        ' Traverse child nodes regardless of expansion state.
+        For Each childNode As DevExpress.XtraTreeList.Nodes.TreeListNode In node.Nodes
+
+            CollectEntityListHoverObjects(
+                childNode,
+                target)
+
+        Next
+
+    End Sub
 
 End Class
 
