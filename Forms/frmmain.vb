@@ -7922,29 +7922,21 @@ Public Class frmMain
 
                 End Try
 
-                CheckModelHistoryState()
-
                 contour.ID = mm.GetNextFeatureID()
                 contour.ToolSetupMemberID = _activeToolSetupMemberID
                 contour.OverLap = _activeOverlap
                 contour.DOff = _activeDOff
 
-                If Not modEdit.CreateGeometryWithUndo(
-                Of MachiningFeature)(
-                    _modelEditHistory,
-                    mm.ManufacturingGeometry,
-                    contour,
-                    "Create Line") Then
-
-                    MessageBox.Show(
-                    "Create Line could not be completed. No geometry was added.",
-                    "Create Line",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Warning)
+                If Not CommitCreatedManufacturingGeometry(
+    mm,
+    New MachiningFeature() {contour},
+    "Create Line") Then
 
                     Return
 
                 End If
+
+                creationRecorded = _expectedEditState IsNot Nothing
 
             Else
 
@@ -7981,18 +7973,18 @@ Public Class frmMain
 
             End If
 
-            'ManufacturingGeo still uses the direct transaction.
-            'PartGeo is committed and refreshed by
-            'CommitCreatedPartGeometry().
-            If TypeOf _activeAssociation Is Tool Then
+            ''ManufacturingGeo still uses the direct transaction.
+            ''PartGeo is committed and refreshed by
+            ''CommitCreatedPartGeometry().
+            'If TypeOf _activeAssociation Is Tool Then
 
-                RememberModelHistoryState()
+            '    RememberModelHistoryState()
 
-                creationRecorded = _expectedEditState IsNot Nothing
+            '    creationRecorded = _expectedEditState IsNot Nothing
 
-                RefreshAfterModelEdit()
+            '    RefreshAfterModelEdit()
 
-            End If
+            'End If
 
             'Preserve coordinates and return to Start Pt.
             Dim startPointRow = FindHoleGridRow("catHoleSection1")
@@ -9098,6 +9090,8 @@ Public Class frmMain
 
         Dim focusedRow As DevExpress.XtraVerticalGrid.Rows.BaseRow =
         vgCreateHoles.FocusedRow
+
+        If focusedRow Is Nothing Then Return False
 
         'Handle graphical tangent entity selection.
         Dim tangentParameterName As String = Nothing
@@ -13001,6 +12995,52 @@ Public Class frmMain
 
         End If
 
+        Dim sheet As JobSheet = GetCurrentJobSheet()
+
+        If sheet Is Nothing OrElse
+       sheet.ManufacturingModel Is Nothing Then
+
+            Return False
+
+        End If
+
+        'Verify that the Manufacturing Model belongs
+        'to the current JobSheet.
+        If Not Object.ReferenceEquals(
+        sheet.ManufacturingModel, mm) Then
+
+            Return False
+
+        End If
+
+        If mm.WorkZoneAssignments Is Nothing Then Return False
+
+        Dim workZoneIndex As Integer? = Nothing
+
+        'Resolve the Current WorkZone.
+        If _currentWorkZone IsNot Nothing Then
+
+            If sheet.WorkZones Is Nothing OrElse
+           Not sheet.WorkZones.Any(
+               Function(zone)
+                   Return Object.ReferenceEquals(
+                       zone, _currentWorkZone)
+               End Function) Then
+
+                MessageBox.Show(
+                "The Current WorkZone is no longer valid.",
+                historyLabel,
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
+
+                Return False
+
+            End If
+
+            workZoneIndex = _currentWorkZone.Index
+
+        End If
+
         Dim creationRecorded As Boolean = False
 
         Try
@@ -13012,7 +13052,9 @@ Public Class frmMain
                 _modelEditHistory,
                 mm.ManufacturingGeometry,
                 newFeatures,
-                historyLabel) Then
+                historyLabel,
+                mm.WorkZoneAssignments,
+                workZoneIndex) Then
 
                 MessageBox.Show(
                 "Unable to record the manufacturing geometry creation.",
@@ -13053,7 +13095,6 @@ Public Class frmMain
         End Try
 
     End Function
-
 
 
 

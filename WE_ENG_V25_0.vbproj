@@ -503,6 +503,18 @@
     <Compile Include="Forms\frmCreatePattern.vb">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="Forms\frmCutBackLine.Designer.vb">
+      <DependentUpon>frmCutBackLine.vb</DependentUpon>
+    </Compile>
+    <Compile Include="Forms\frmCutBackLine.vb">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\frmDropStop.Designer.vb">
+      <DependentUpon>frmDropStop.vb</DependentUpon>
+    </Compile>
+    <Compile Include="Forms\frmDropStop.vb">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="Forms\frmEntityProperties.Designer.vb">
       <DependentUpon>frmEntityProperties.vb</DependentUpon>
     </Compile>
@@ -579,6 +591,12 @@
       <DependentUpon>frmSelectTool.vb</DependentUpon>
     </Compile>
     <Compile Include="Forms\frmSelectTool.vb">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\frmSetChainCut.Designer.vb">
+      <DependentUpon>frmSetChainCut.vb</DependentUpon>
+    </Compile>
+    <Compile Include="Forms\frmSetChainCut.vb">
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="Forms\frmSplit.Designer.vb">
@@ -779,6 +797,12 @@
     <EmbeddedResource Include="Forms\frmCreatePattern.resx">
       <DependentUpon>frmCreatePattern.vb</DependentUpon>
     </EmbeddedResource>
+    <EmbeddedResource Include="Forms\frmCutBackLine.resx">
+      <DependentUpon>frmCutBackLine.vb</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Forms\frmDropStop.resx">
+      <DependentUpon>frmDropStop.vb</DependentUpon>
+    </EmbeddedResource>
     <EmbeddedResource Include="Forms\frmEntityProperties.resx">
       <DependentUpon>frmEntityProperties.vb</DependentUpon>
     </EmbeddedResource>
@@ -818,6 +842,9 @@
     </EmbeddedResource>
     <EmbeddedResource Include="Forms\frmSelectTool.resx">
       <DependentUpon>frmSelectTool.vb</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Forms\frmSetChainCut.resx">
+      <DependentUpon>frmSetChainCut.vb</DependentUpon>
     </EmbeddedResource>
     <EmbeddedResource Include="Forms\frmSplit.resx">
       <DependentUpon>frmSplit.vb</DependentUpon>

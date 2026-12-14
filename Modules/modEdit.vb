@@ -7700,4 +7700,132 @@ Public Module modEdit
 
     End Sub
 
+    Public Function AssignWorkZoneWithUndo(
+    history As UndoRedoHistory,
+    workZoneAssignments As List(Of MM3WorkZoneAssignment),
+    entities As IEnumerable(Of isSelectable),
+    workZoneIndex As Integer) As Boolean
+
+        If history Is Nothing OrElse history.IsBusy Then Return False
+        If workZoneAssignments Is Nothing Then Return False
+        If entities Is Nothing Then Return False
+        If workZoneIndex < 0 Then Return False
+
+        '====================================================
+        ' Capture the original assignment collection.
+        '====================================================
+
+        Dim beforeAssignments As New List(Of MM3WorkZoneAssignment)(
+            workZoneAssignments)
+
+        Dim afterAssignments As New List(Of MM3WorkZoneAssignment)(
+            beforeAssignments)
+
+        Dim processedEntities As New List(Of isSelectable)
+
+        Dim changed As Boolean = False
+
+        '====================================================
+        ' Prepare the requested assignments.
+        '====================================================
+
+        For Each entity As isSelectable In entities
+
+            If entity Is Nothing Then Continue For
+
+            ' Process each resolved entity only once.
+            If processedEntities.Any(
+                Function(e) Object.ReferenceEquals(e, entity)) Then
+
+                Continue For
+
+            End If
+
+            processedEntities.Add(entity)
+
+            Dim assignmentIndex As Integer =
+                afterAssignments.FindIndex(
+                    Function(a) a IsNot Nothing AndAlso
+                        Object.ReferenceEquals(a.Entity, entity))
+
+            If assignmentIndex < 0 Then
+
+                ' Create a new assignment.
+                afterAssignments.Add(
+                    New MM3WorkZoneAssignment With {
+                        .Entity = entity,
+                        .WorkZoneIndex = workZoneIndex
+                    })
+
+                changed = True
+
+            Else
+
+                Dim existingAssignment As MM3WorkZoneAssignment =
+                    afterAssignments(assignmentIndex)
+
+                ' Already assigned to the requested WorkZone.
+                If existingAssignment.WorkZoneIndex = workZoneIndex Then
+                    Continue For
+                End If
+
+                ' Replace rather than modify the existing object.
+                ' Previous history snapshots may reference it.
+                afterAssignments(assignmentIndex) =
+                    New MM3WorkZoneAssignment With {
+                        .Entity = entity,
+                        .WorkZoneIndex = workZoneIndex
+                    }
+
+                changed = True
+
+            End If
+
+        Next
+
+        ' Do not create an empty history transaction.
+        If Not changed Then Return False
+
+        '====================================================
+        ' Apply and record the assignment transaction.
+        '====================================================
+
+        Dim committed As Boolean = False
+
+        Try
+
+            workZoneAssignments.Clear()
+            workZoneAssignments.AddRange(afterAssignments)
+            history.RecordAppliedEdit(
+                        "Assign WorkZone",
+                        Function()
+                            workZoneAssignments.Clear()
+                            workZoneAssignments.AddRange(beforeAssignments)
+                            Return True
+                        End Function,
+                        Function()
+                            workZoneAssignments.Clear()
+                            workZoneAssignments.AddRange(afterAssignments)
+                            Return True
+                        End Function)
+
+            committed = True
+
+            Return True
+
+        Finally
+
+            If Not committed Then
+
+                workZoneAssignments.Clear()
+                workZoneAssignments.AddRange(beforeAssignments)
+
+            End If
+
+        End Try
+
+    End Function
+
+
+
 End Module
