@@ -4560,7 +4560,2102 @@ Namespace ToolShapes
 
         End Sub
 
+        Public Shared Function GetSupportingLineCircleIntersections(
+    lineStartX As Double,
+    lineStartY As Double,
+    lineEndX As Double,
+    lineEndY As Double,
+    centerX As Double,
+    centerY As Double,
+    radius As Double) As List(Of (X As Double, Y As Double))
+
+            Dim result As New List(Of (X As Double, Y As Double))
+
+            If radius <= 0.0 OrElse
+               Double.IsNaN(radius) OrElse
+               Double.IsInfinity(radius) Then
+
+                Return result
+
+            End If
+
+            Const minimumLength As Double = 0.000000000001
+
+            Dim dx As Double = lineEndX - lineStartX
+            Dim dy As Double = lineEndY - lineStartY
+
+            Dim length As Double =
+                Math.Sqrt(dx * dx + dy * dy)
+
+            If length <= minimumLength OrElse
+               Double.IsNaN(length) OrElse
+               Double.IsInfinity(length) Then
+
+                Return result
+
+            End If
+
+            ' Unit vector along the supporting line.
+            Dim ux As Double = dx / length
+            Dim uy As Double = dy / length
+
+            ' Vector from line origin to circle center.
+            Dim cx As Double = centerX - lineStartX
+            Dim cy As Double = centerY - lineStartY
+
+            ' Project the circle center onto the line.
+            Dim projection As Double =
+                cx * ux + cy * uy
+
+            If Double.IsNaN(projection) OrElse
+               Double.IsInfinity(projection) Then
+
+                Return result
+
+            End If
+
+            Dim closestX As Double =
+                lineStartX + projection * ux
+
+            Dim closestY As Double =
+                lineStartY + projection * uy
+
+            ' Perpendicular distance to the supporting line.
+            Dim distance As Double =
+                Math.Abs(cx * uy - cy * ux)
+
+            If Double.IsNaN(distance) OrElse
+               Double.IsInfinity(distance) Then
+
+                Return result
+
+            End If
+
+            ' Do not manufacture an intersection when
+            ' the supporting line lies outside the circle.
+            If distance > radius Then
+                Return result
+            End If
+
+            ' Distance from the projection to either
+            ' theoretical intersection.
+            Dim offsetSquared As Double =
+                (radius - distance) *
+                (radius + distance)
+
+            If Double.IsNaN(offsetSquared) OrElse
+               Double.IsInfinity(offsetSquared) OrElse
+               offsetSquared < 0.0 Then
+
+                Return result
+
+            End If
+
+            Dim offset As Double =
+                Math.Sqrt(offsetSquared)
+
+            ' First intersection.
+            Dim x1 As Double = closestX + offset * ux
+            Dim y1 As Double = closestY + offset * uy
+
+            If Double.IsNaN(x1) OrElse
+               Double.IsNaN(y1) OrElse
+               Double.IsInfinity(x1) OrElse
+               Double.IsInfinity(y1) Then
+
+                Return result
+
+            End If
+
+            result.Add((x1, y1))
+
+            ' A tangent produces only one intersection.
+            ' Preserve distinct intersections for
+            ' subsequent solution generation.
+            If offset > 0.0 Then
+
+                Dim x2 As Double = closestX - offset * ux
+                Dim y2 As Double = closestY - offset * uy
+
+                If Double.IsNaN(x2) OrElse
+                   Double.IsNaN(y2) OrElse
+                   Double.IsInfinity(x2) OrElse
+                   Double.IsInfinity(y2) Then
+
+                    result.Clear()
+                    Return result
+
+                End If
+
+                ' Avoid duplicate coordinates caused
+                ' by floating-point representation.
+                If x2 <> x1 OrElse y2 <> y1 Then
+
+                    result.Add((x2, y2))
+
+                End If
+
+            End If
+
+            Return result
+
+        End Function
+
+        Public Shared Function GetSupportingCircleIntersections(
+            centerAX As Double,
+            centerAY As Double,
+            radiusA As Double,
+            centerBX As Double,
+            centerBY As Double,
+            radiusB As Double) As List(Of (X As Double, Y As Double))
+
+            Dim result As New List(Of (X As Double, Y As Double))
+
+            If radiusA <= 0.0 OrElse
+               radiusB <= 0.0 OrElse
+               Double.IsNaN(radiusA) OrElse
+               Double.IsNaN(radiusB) OrElse
+               Double.IsInfinity(radiusA) OrElse
+               Double.IsInfinity(radiusB) Then
+
+                Return result
+
+            End If
+
+            Const minimumDistance As Double = 0.000000000001
+
+            Dim dx As Double = centerBX - centerAX
+            Dim dy As Double = centerBY - centerAY
+
+            Dim distance As Double =
+                Math.Sqrt(dx * dx + dy * dy)
+
+            If distance <= minimumDistance OrElse
+               Double.IsNaN(distance) OrElse
+               Double.IsInfinity(distance) Then
+
+                Return result
+
+            End If
+
+            ' Circles are externally separated.
+            If distance > radiusA + radiusB Then
+                Return result
+            End If
+
+            ' One circle is completely inside the other.
+            If distance < Math.Abs(radiusA - radiusB) Then
+                Return result
+            End If
+
+            ' Unit vector from center A toward center B.
+            Dim ux As Double = dx / distance
+            Dim uy As Double = dy / distance
+
+            ' Distance from center A to the common chord.
+            Dim a As Double =
+                ((radiusA - radiusB) *
+                 (radiusA + radiusB) +
+                 distance * distance) /
+                (2.0 * distance)
+
+            If Double.IsNaN(a) OrElse
+               Double.IsInfinity(a) Then
+
+                Return result
+
+            End If
+
+            ' Squared half-length of the common chord.
+            Dim hSquared As Double =
+                (radiusA - a) * (radiusA + a)
+
+            If hSquared < 0.0 OrElse
+               Double.IsNaN(hSquared) OrElse
+               Double.IsInfinity(hSquared) Then
+
+                Return result
+
+            End If
+
+            Dim h As Double = Math.Sqrt(hSquared)
+
+            ' Midpoint of the common chord.
+            Dim chordX As Double = centerAX + a * ux
+            Dim chordY As Double = centerAY + a * uy
+
+            ' First intersection.
+            Dim x1 As Double = chordX - h * uy
+            Dim y1 As Double = chordY + h * ux
+
+            If Double.IsNaN(x1) OrElse
+               Double.IsNaN(y1) OrElse
+               Double.IsInfinity(x1) OrElse
+               Double.IsInfinity(y1) Then
+
+                Return result
+
+            End If
+
+            result.Add((x1, y1))
+
+            ' Tangent circles produce one intersection.
+            If h > 0.0 Then
+
+                Dim x2 As Double = chordX + h * uy
+                Dim y2 As Double = chordY - h * ux
+
+                If Double.IsNaN(x2) OrElse
+                   Double.IsNaN(y2) OrElse
+                   Double.IsInfinity(x2) OrElse
+                   Double.IsInfinity(y2) Then
+
+                    result.Clear()
+                    Return result
+
+                End If
+
+                If x2 <> x1 OrElse y2 <> y1 Then
+                    result.Add((x2, y2))
+                End If
+
+            End If
+
+            Return result
+
+        End Function
+
+        Public Shared Sub TestSupportingIntersections()
+
+            Debug.WriteLine(
+                "===== SUPPORTING INTERSECTION TEST =====")
+
+            Dim passed As Integer = 0
+            Dim failed As Integer = 0
+
+            Const tolerance As Double = 0.000000001
+
+            Dim check As Action(Of String, Boolean) =
+                Sub(description, success)
+
+                    If success Then
+                        passed += 1
+                    Else
+                        failed += 1
+                    End If
+
+                    Debug.WriteLine(
+                        $"{If(success, "PASS", "FAIL")} | {description}")
+
+                End Sub
+
+            Dim containsPoint As Func(
+                Of List(Of (X As Double, Y As Double)),
+                Double, Double, Boolean) =
+                Function(points, x, y)
+
+                    Return points.Any(
+                        Function(p)
+                            Return Math.Abs(p.X - x) <= tolerance AndAlso
+                                   Math.Abs(p.Y - y) <= tolerance
+                        End Function)
+
+                End Function
+
+            Dim hits As List(Of (X As Double, Y As Double))
+
+            '========================================
+            ' LINE / CIRCLE
+            '========================================
+
+            hits = GetSupportingLineCircleIntersections(
+                -10, 0, 10, 0, 0, 0, 5)
+
+            check("Line/Circle - Two intersections",
+                  hits.Count = 2)
+
+            check("Line/Circle - Correct coordinates",
+                  containsPoint(hits, -5, 0) AndAlso
+                  containsPoint(hits, 5, 0))
+
+            hits = GetSupportingLineCircleIntersections(
+                0, -10, 0, 10, 0, 0, 5)
+
+            check("Line/Circle - Vertical line",
+                  hits.Count = 2 AndAlso
+                  containsPoint(hits, 0, -5) AndAlso
+                  containsPoint(hits, 0, 5))
+
+            hits = GetSupportingLineCircleIntersections(
+                -10, 5, 10, 5, 0, 0, 5)
+
+            check("Line/Circle - Tangent",
+                  hits.Count = 1 AndAlso
+                  containsPoint(hits, 0, 5))
+
+            hits = GetSupportingLineCircleIntersections(
+                -10, 6, 10, 6, 0, 0, 5)
+
+            check("Line/Circle - No intersection",
+                  hits.Count = 0)
+
+            hits = GetSupportingLineCircleIntersections(
+                10, 0, 20, 0, 0, 0, 5)
+
+            check("Line/Circle - Supporting line extension",
+                  hits.Count = 2 AndAlso
+                  containsPoint(hits, -5, 0) AndAlso
+                  containsPoint(hits, 5, 0))
+
+            hits = GetSupportingLineCircleIntersections(
+                10, 0, -10, 0, 0, 0, 5)
+
+            check("Line/Circle - Reversed line",
+                  hits.Count = 2 AndAlso
+                  containsPoint(hits, -5, 0) AndAlso
+                  containsPoint(hits, 5, 0))
+
+            hits = GetSupportingLineCircleIntersections(
+                0, 0, 0, 0, 0, 0, 5)
+
+            check("Line/Circle - Zero-length line rejected",
+                  hits.Count = 0)
+
+            hits = GetSupportingLineCircleIntersections(
+                -10, 0, 10, 0, 0, 0, 0)
+
+            check("Line/Circle - Zero radius rejected",
+                  hits.Count = 0)
+
+            hits = GetSupportingLineCircleIntersections(
+                -10, 0, 10, 0, 0, 0, -5)
+
+            check("Line/Circle - Negative radius rejected",
+                  hits.Count = 0)
+
+            hits = GetSupportingLineCircleIntersections(
+                Double.NaN, 0, 10, 0, 0, 0, 5)
+
+            check("Line/Circle - Invalid coordinate rejected",
+                  hits.Count = 0)
+
+            hits = GetSupportingLineCircleIntersections(
+                -10, 5.0000001, 10, 5.0000001, 0, 0, 5)
+
+            check("Line/Circle - Near tangent outside rejected",
+                  hits.Count = 0)
+
+            hits = GetSupportingLineCircleIntersections(
+                999990, 1000000,
+                1000010, 1000000,
+                1000000, 1000000, 5)
+
+            check("Line/Circle - Translated coordinates",
+                  hits.Count = 2 AndAlso
+                  containsPoint(hits, 999995, 1000000) AndAlso
+                  containsPoint(hits, 1000005, 1000000))
+
+            '========================================
+            ' CIRCLE / CIRCLE
+            '========================================
+
+            hits = GetSupportingCircleIntersections(
+                0, 0, 5, 6, 0, 5)
+
+            check("Circle/Circle - Two intersections",
+                  hits.Count = 2)
+
+            check("Circle/Circle - Correct coordinates",
+                  containsPoint(hits, 3, -4) AndAlso
+                  containsPoint(hits, 3, 4))
+
+            hits = GetSupportingCircleIntersections(
+                0, 0, 5, 10, 0, 5)
+
+            check("Circle/Circle - External tangent",
+                  hits.Count = 1 AndAlso
+                  containsPoint(hits, 5, 0))
+
+            hits = GetSupportingCircleIntersections(
+                0, 0, 5, 3, 0, 2)
+
+            check("Circle/Circle - Internal tangent",
+                  hits.Count = 1 AndAlso
+                  containsPoint(hits, 5, 0))
+
+            hits = GetSupportingCircleIntersections(
+                0, 0, 5, 11, 0, 5)
+
+            check("Circle/Circle - Separated circles",
+                  hits.Count = 0)
+
+            hits = GetSupportingCircleIntersections(
+                0, 0, 5, 1, 0, 2)
+
+            check("Circle/Circle - Contained circle",
+                  hits.Count = 0)
+
+            hits = GetSupportingCircleIntersections(
+                0, 0, 5, 0, 0, 2)
+
+            check("Circle/Circle - Concentric circles",
+                  hits.Count = 0)
+
+            hits = GetSupportingCircleIntersections(
+                0, 0, 5, 0, 0, 5)
+
+            check("Circle/Circle - Coincident circles",
+                  hits.Count = 0)
+
+            hits = GetSupportingCircleIntersections(
+                6, 0, 5, 0, 0, 5)
+
+            check("Circle/Circle - Reversed input order",
+                  hits.Count = 2 AndAlso
+                  containsPoint(hits, 3, -4) AndAlso
+                  containsPoint(hits, 3, 4))
+
+            hits = GetSupportingCircleIntersections(
+                0, 0, 0, 6, 0, 5)
+
+            check("Circle/Circle - Zero radius rejected",
+                  hits.Count = 0)
+
+            hits = GetSupportingCircleIntersections(
+                0, 0, 5, 6, 0, -5)
+
+            check("Circle/Circle - Negative radius rejected",
+                  hits.Count = 0)
+
+            hits = GetSupportingCircleIntersections(
+                0, 0, 5, Double.PositiveInfinity, 0, 5)
+
+            check("Circle/Circle - Invalid coordinate rejected",
+                  hits.Count = 0)
+
+            hits = GetSupportingCircleIntersections(
+                0, 0, 5, 10.0000001, 0, 5)
+
+            check("Circle/Circle - Near tangent outside rejected",
+                  hits.Count = 0)
+
+            hits = GetSupportingCircleIntersections(
+                1000000, 1000000, 5,
+                1000006, 1000000, 5)
+
+            check("Circle/Circle - Translated coordinates",
+                  hits.Count = 2 AndAlso
+                  containsPoint(hits, 1000003, 999996) AndAlso
+                  containsPoint(hits, 1000003, 1000004))
+
+            Debug.WriteLine("------------------------------------")
+            Debug.WriteLine($"Passed: {passed}")
+            Debug.WriteLine($"Failed: {failed}")
+            Debug.WriteLine("====================================")
+
+        End Sub
+
+        Public Shared Sub TestTrimExtendLineEndpoint()
+
+            Debug.WriteLine(
+        "===== TRIM EXTEND LINE ENDPOINT TEST =====")
+
+            Dim passed As Integer = 0
+            Dim failed As Integer = 0
+
+            Dim check As Action(Of String, Boolean) =
+        Sub(description, success)
+
+            If success Then
+                passed += 1
+            Else
+                failed += 1
+            End If
+
+            Debug.WriteLine(
+                $"{If(success, "PASS", "FAIL")} | {description}")
+
+        End Sub
+
+            '========================================
+            ' HORIZONTAL LINE
+            '========================================
+
+            check("Horizontal - Trim start",
+          CanTrimExtendLineEndpoint(
+              0, 0, 10, 0, 3, 0, True))
+
+            check("Horizontal - Trim end",
+          CanTrimExtendLineEndpoint(
+              0, 0, 10, 0, 7, 0, False))
+
+            check("Horizontal - Extend start",
+          CanTrimExtendLineEndpoint(
+              0, 0, 10, 0, -5, 0, True))
+
+            check("Horizontal - Extend end",
+          CanTrimExtendLineEndpoint(
+              0, 0, 10, 0, 15, 0, False))
+
+            '========================================
+            ' VERTICAL LINE
+            '========================================
+
+            check("Vertical - Trim start",
+          CanTrimExtendLineEndpoint(
+              0, 0, 0, 10, 0, 3, True))
+
+            check("Vertical - Trim end",
+          CanTrimExtendLineEndpoint(
+              0, 0, 0, 10, 0, 7, False))
+
+            check("Vertical - Extend start",
+          CanTrimExtendLineEndpoint(
+              0, 0, 0, 10, 0, -5, True))
+
+            check("Vertical - Extend end",
+          CanTrimExtendLineEndpoint(
+              0, 0, 0, 10, 0, 15, False))
+
+            '========================================
+            ' ANGLED LINE
+            '========================================
+
+            check("Angled - Trim start",
+          CanTrimExtendLineEndpoint(
+              0, 0, 10, 10, 3, 3, True))
+
+            check("Angled - Trim end",
+          CanTrimExtendLineEndpoint(
+              0, 0, 10, 10, 7, 7, False))
+
+            check("Angled - Extend start",
+          CanTrimExtendLineEndpoint(
+              0, 0, 10, 10, -5, -5, True))
+
+            check("Angled - Extend end",
+          CanTrimExtendLineEndpoint(
+              0, 0, 10, 10, 15, 15, False))
+
+            '========================================
+            ' REVERSED LINE
+            '========================================
+
+            check("Reversed - Trim start",
+          CanTrimExtendLineEndpoint(
+              10, 0, 0, 0, 7, 0, True))
+
+            check("Reversed - Trim end",
+          CanTrimExtendLineEndpoint(
+              10, 0, 0, 0, 3, 0, False))
+
+            check("Reversed - Extend start",
+          CanTrimExtendLineEndpoint(
+              10, 0, 0, 0, 15, 0, True))
+
+            check("Reversed - Extend end",
+          CanTrimExtendLineEndpoint(
+              10, 0, 0, 0, -5, 0, False))
+
+            '========================================
+            ' INVALID SOLUTIONS
+            '========================================
+
+            check("Collapse start rejected",
+          Not CanTrimExtendLineEndpoint(
+              0, 0, 10, 0, 10, 0, True))
+
+            check("Collapse end rejected",
+          Not CanTrimExtendLineEndpoint(
+              0, 0, 10, 0, 0, 0, False))
+
+            check("Reverse start rejected",
+          Not CanTrimExtendLineEndpoint(
+              0, 0, 10, 0, 15, 0, True))
+
+            check("Reverse end rejected",
+          Not CanTrimExtendLineEndpoint(
+              0, 0, 10, 0, -5, 0, False))
+
+            check("Start angle change rejected",
+          Not CanTrimExtendLineEndpoint(
+              0, 0, 10, 0, 3, 1, True))
+
+            check("End angle change rejected",
+          Not CanTrimExtendLineEndpoint(
+              0, 0, 10, 0, 7, 1, False))
+
+            check("Original zero-length line rejected",
+          Not CanTrimExtendLineEndpoint(
+              0, 0, 0, 0, 10, 0, False))
+
+            check("NaN coordinate rejected",
+          Not CanTrimExtendLineEndpoint(
+              0, 0, 10, 0, Double.NaN, 0, False))
+
+            check("Infinite coordinate rejected",
+          Not CanTrimExtendLineEndpoint(
+              0, 0, 10, 0,
+              Double.PositiveInfinity, 0, False))
+
+            '========================================
+            ' ADDITIONAL VALID SOLUTIONS
+            '========================================
+
+            check("Large extension permitted",
+          CanTrimExtendLineEndpoint(
+              0, 0, 10, 0, 10000, 0, False))
+
+            check("Translated coordinates preserved",
+          CanTrimExtendLineEndpoint(
+              1000000, 1000000,
+              1000010, 1000010,
+              1000020, 1000020, False))
+
+            check("Unchanged start geometrically valid",
+          CanTrimExtendLineEndpoint(
+              0, 0, 10, 0, 0, 0, True))
+
+            check("Unchanged end geometrically valid",
+          CanTrimExtendLineEndpoint(
+              0, 0, 10, 0, 10, 0, False))
+
+            Debug.WriteLine("------------------------------------")
+            Debug.WriteLine($"Passed: {passed}")
+            Debug.WriteLine($"Failed: {failed}")
+            Debug.WriteLine("====================================")
+
+        End Sub
+
+        Public Shared Sub TestTrimExtendArcEndpoint()
+
+            Debug.WriteLine(
+        "===== TRIM EXTEND ARC ENDPOINT TEST =====")
+
+            Dim passed As Integer = 0
+            Dim failed As Integer = 0
+
+            Const tolerance As Double = 0.000000001
+
+            Dim rad As Double = Math.PI / 180.0
+
+            Dim check As Action(Of String, Boolean) =
+        Sub(description, success)
+
+            If success Then
+                passed += 1
+            Else
+                failed += 1
+            End If
+
+            Debug.WriteLine(
+                $"{If(success, "PASS", "FAIL")} | {description}")
+
+        End Sub
+
+            Dim checkArc As Action(
+        Of String, Double, Double, Boolean,
+        Double, Boolean, Double) =
+        Sub(description, startDeg, endDeg,
+            clockwise, targetDeg, moveStart,
+            expectedSweepDeg)
+
+            Dim proposedAngle As Double
+
+            Dim targetX As Double =
+                5.0 * Math.Cos(targetDeg * rad)
+
+            Dim targetY As Double =
+                5.0 * Math.Sin(targetDeg * rad)
+
+            Dim success As Boolean =
+                TryGetTrimExtendArcEndpointAngle(
+                    0, 0, 5,
+                    startDeg * rad,
+                    endDeg * rad,
+                    clockwise,
+                    targetX, targetY,
+                    moveStart,
+                    proposedAngle)
+
+            If success Then
+
+                Dim actualSweep As Double =
+                    GetDirectedArcSweep(
+                        If(moveStart,
+                           proposedAngle,
+                           startDeg * rad),
+                        If(moveStart,
+                           endDeg * rad,
+                           proposedAngle),
+                        clockwise)
+
+                Dim actualX As Double =
+                    5.0 * Math.Cos(proposedAngle)
+
+                Dim actualY As Double =
+                    5.0 * Math.Sin(proposedAngle)
+
+                success =
+                    Math.Abs(actualSweep -
+                             expectedSweepDeg * rad) <= tolerance AndAlso
+                    Math.Abs(actualX - targetX) <= tolerance AndAlso
+                    Math.Abs(actualY - targetY) <= tolerance
+
+            End If
+
+            check(description, success)
+
+        End Sub
+
+            '========================================
+            ' COUNTERCLOCKWISE ARCS
+            '========================================
+
+            checkArc("CCW - Trim start",
+             0, 90, False, 30, True, 60)
+
+            checkArc("CCW - Trim end",
+             0, 90, False, 60, False, 60)
+
+            checkArc("CCW - Extend start",
+             0, 90, False, -45, True, 135)
+
+            checkArc("CCW - Extend end",
+             0, 90, False, 135, False, 135)
+
+            checkArc("CCW - Extend start beyond 180",
+             0, 90, False, -180, True, 270)
+
+            checkArc("CCW - Extend end beyond 180",
+             0, 90, False, 270, False, 270)
+
+            '========================================
+            ' CLOCKWISE ARCS
+            '========================================
+
+            checkArc("CW - Trim start",
+             90, 0, True, 60, True, 60)
+
+            checkArc("CW - Trim end",
+             90, 0, True, 30, False, 60)
+
+            checkArc("CW - Extend start",
+             90, 0, True, 135, True, 135)
+
+            checkArc("CW - Extend end",
+             90, 0, True, -45, False, 135)
+
+            checkArc("CW - Extend start beyond 180",
+             90, 0, True, 270, True, 270)
+
+            checkArc("CW - Extend end beyond 180",
+             90, 0, True, -180, False, 270)
+
+            '========================================
+            ' ZERO-DEGREE CROSSINGS
+            '========================================
+
+            checkArc("CCW - Wraparound trim start",
+             350, 30, False, 10, True, 20)
+
+            checkArc("CCW - Wraparound extend end",
+             350, 30, False, 60, False, 70)
+
+            checkArc("CW - Wraparound trim start",
+             30, 350, True, 10, True, 20)
+
+            checkArc("CW - Wraparound extend end",
+             30, 350, True, 320, False, 70)
+
+            '========================================
+            ' EXISTING ANGLE REPRESENTATIONS
+            '========================================
+
+            checkArc("CCW - Negative start angle",
+             -30, 60, False, -60, True, 120)
+
+            checkArc("CW - Negative end angle",
+             60, -30, True, -60, False, 120)
+
+            checkArc("CCW - Angles above 360",
+             360, 450, False, 480, False, 120)
+
+            checkArc("CW - Angles above 360",
+             450, 360, True, 480, True, 120)
+
+            checkArc("CCW - Unchanged start",
+             0, 90, False, 0, True, 90)
+
+            checkArc("CCW - Unchanged end",
+             0, 90, False, 90, False, 90)
+
+            '========================================
+            ' INVALID SOLUTIONS
+            '========================================
+
+            Dim angle As Double
+
+            check("CCW - Collapse start rejected",
+          Not TryGetTrimExtendArcEndpointAngle(
+              0, 0, 5, 0, Math.PI / 2,
+              False, 0, 5, True, angle))
+
+            check("CCW - Collapse end rejected",
+          Not TryGetTrimExtendArcEndpointAngle(
+              0, 0, 5, 0, Math.PI / 2,
+              False, 5, 0, False, angle))
+
+            check("CW - Collapse start rejected",
+          Not TryGetTrimExtendArcEndpointAngle(
+              0, 0, 5, Math.PI / 2, 0,
+              True, 5, 0, True, angle))
+
+            check("CW - Collapse end rejected",
+          Not TryGetTrimExtendArcEndpointAngle(
+              0, 0, 5, Math.PI / 2, 0,
+              True, 0, 5, False, angle))
+
+            check("Target outside supporting circle rejected",
+          Not TryGetTrimExtendArcEndpointAngle(
+              0, 0, 5, 0, Math.PI / 2,
+              False, 6, 0, False, angle))
+
+            check("Target inside supporting circle rejected",
+          Not TryGetTrimExtendArcEndpointAngle(
+              0, 0, 5, 0, Math.PI / 2,
+              False, 4, 0, False, angle))
+
+            check("Target at center rejected",
+          Not TryGetTrimExtendArcEndpointAngle(
+              0, 0, 5, 0, Math.PI / 2,
+              False, 0, 0, False, angle))
+
+            check("Zero radius rejected",
+          Not TryGetTrimExtendArcEndpointAngle(
+              0, 0, 0, 0, Math.PI / 2,
+              False, 0, 5, False, angle))
+
+            check("Negative radius rejected",
+          Not TryGetTrimExtendArcEndpointAngle(
+              0, 0, -5, 0, Math.PI / 2,
+              False, 0, 5, False, angle))
+
+            check("Original zero-sweep arc rejected",
+          Not TryGetTrimExtendArcEndpointAngle(
+              0, 0, 5, 0, 0,
+              False, 0, 5, False, angle))
+
+            check("Original full-circle arc rejected",
+          Not TryGetTrimExtendArcEndpointAngle(
+              0, 0, 5, 0, 2 * Math.PI,
+              False, 0, 5, False, angle))
+
+            check("NaN coordinate rejected",
+          Not TryGetTrimExtendArcEndpointAngle(
+              0, 0, 5, 0, Math.PI / 2,
+              False, Double.NaN, 5, False, angle))
+
+            check("Infinite coordinate rejected",
+          Not TryGetTrimExtendArcEndpointAngle(
+              0, 0, 5, 0, Math.PI / 2,
+              False, Double.PositiveInfinity,
+              5, False, angle))
+
+            '========================================
+            ' TRANSLATED GEOMETRY
+            '========================================
+
+            Dim translatedSuccess As Boolean =
+        TryGetTrimExtendArcEndpointAngle(
+            1000000, 1000000, 5,
+            0, Math.PI / 2,
+            False,
+            999995, 1000000,
+            False, angle)
+
+            check("Translated arc - Extend end",
+          translatedSuccess AndAlso
+          Math.Abs(angle - Math.PI) <= tolerance)
+
+            Debug.WriteLine("------------------------------------")
+            Debug.WriteLine($"Passed: {passed}")
+            Debug.WriteLine($"Failed: {failed}")
+            Debug.WriteLine("====================================")
+
+        End Sub
+
+        Public Shared Sub TestTrimExtendLineSolutions()
+
+            Debug.WriteLine(
+        "===== TRIM EXTEND LINE SOLUTIONS TEST =====")
+
+            Dim passed As Integer = 0
+            Dim failed As Integer = 0
+
+            Const tolerance As Double = 0.000000001
+
+            Dim check As Action(Of String, Boolean) =
+        Sub(description, success)
+
+            If success Then
+                passed += 1
+            Else
+                failed += 1
+            End If
+
+            Debug.WriteLine(
+                $"{If(success, "PASS", "FAIL")} | {description}")
+
+        End Sub
+
+            Dim solutions As List(
+        Of (StartX As Double,
+            StartY As Double,
+            EndX As Double,
+            EndY As Double))
+
+            Dim hits As New List(Of (X As Double, Y As Double))
+
+            '========================================
+            ' NO INTERSECTIONS
+            '========================================
+
+            solutions =
+        GetTrimExtendLineSolutions(
+            0, 0, 10, 0, Nothing)
+
+            check("Missing intersections - One solution",
+          solutions.Count = 1)
+
+            solutions =
+        GetTrimExtendLineSolutions(
+            0, 0, 10, 0, hits)
+
+            check("Empty intersections - One solution",
+          solutions.Count = 1)
+
+            '========================================
+            ' SINGLE INTERIOR INTERSECTION
+            '========================================
+
+            hits.Clear()
+            hits.Add((4.0, 0.0))
+
+            solutions =
+        GetTrimExtendLineSolutions(
+            0, 0, 10, 0, hits)
+
+            check("Interior intersection - Three solutions",
+          solutions.Count = 3)
+
+            check("Original geometry is first solution",
+          solutions.Count >= 1 AndAlso
+          solutions(0).StartX = 0 AndAlso
+          solutions(0).StartY = 0 AndAlso
+          solutions(0).EndX = 10 AndAlso
+          solutions(0).EndY = 0)
+
+            check("Trim start coordinates",
+          solutions.Count >= 2 AndAlso
+          solutions(1).StartX = 4 AndAlso
+          solutions(1).StartY = 0 AndAlso
+          solutions(1).EndX = 10 AndAlso
+          solutions(1).EndY = 0)
+
+            check("Trim end coordinates",
+          solutions.Count >= 3 AndAlso
+          solutions(2).StartX = 0 AndAlso
+          solutions(2).StartY = 0 AndAlso
+          solutions(2).EndX = 4 AndAlso
+          solutions(2).EndY = 0)
+
+            '========================================
+            ' EXTERIOR INTERSECTIONS
+            '========================================
+
+            hits.Clear()
+            hits.Add((-5.0, 0.0))
+
+            solutions =
+        GetTrimExtendLineSolutions(
+            0, 0, 10, 0, hits)
+
+            check("Exterior before start - Two solutions",
+          solutions.Count = 2)
+
+            check("Extend start coordinates",
+          solutions.Count >= 2 AndAlso
+          solutions(1).StartX = -5 AndAlso
+          solutions(1).EndX = 10)
+
+            hits.Clear()
+            hits.Add((15.0, 0.0))
+
+            solutions =
+        GetTrimExtendLineSolutions(
+            0, 0, 10, 0, hits)
+
+            check("Exterior beyond end - Two solutions",
+          solutions.Count = 2)
+
+            check("Extend end coordinates",
+          solutions.Count >= 2 AndAlso
+          solutions(1).StartX = 0 AndAlso
+          solutions(1).EndX = 15)
+
+            '========================================
+            ' EXISTING ENDPOINTS
+            '========================================
+
+            hits.Clear()
+            hits.Add((0.0, 0.0))
+
+            solutions =
+        GetTrimExtendLineSolutions(
+            0, 0, 10, 0, hits)
+
+            check("Existing start - No duplicate or collapse",
+          solutions.Count = 1)
+
+            hits.Clear()
+            hits.Add((10.0, 0.0))
+
+            solutions =
+        GetTrimExtendLineSolutions(
+            0, 0, 10, 0, hits)
+
+            check("Existing end - No duplicate or collapse",
+          solutions.Count = 1)
+
+            '========================================
+            ' TWO INTERIOR INTERSECTIONS
+            '========================================
+
+            hits.Clear()
+            hits.Add((3.0, 0.0))
+            hits.Add((7.0, 0.0))
+
+            solutions =
+        GetTrimExtendLineSolutions(
+            0, 0, 10, 0, hits)
+
+            check("Two interior intersections - Five solutions",
+          solutions.Count = 5)
+
+            check("First intersection - Trim start",
+          solutions.Count >= 2 AndAlso
+          solutions(1).StartX = 3 AndAlso
+          solutions(1).EndX = 10)
+
+            check("First intersection - Trim end",
+          solutions.Count >= 3 AndAlso
+          solutions(2).StartX = 0 AndAlso
+          solutions(2).EndX = 3)
+
+            check("Second intersection - Trim start",
+          solutions.Count >= 4 AndAlso
+          solutions(3).StartX = 7 AndAlso
+          solutions(3).EndX = 10)
+
+            check("Second intersection - Trim end",
+          solutions.Count >= 5 AndAlso
+          solutions(4).StartX = 0 AndAlso
+          solutions(4).EndX = 7)
+
+            check("All solutions retain an original endpoint",
+          solutions.All(
+              Function(s)
+                  Return (s.StartX = 0 AndAlso
+                          s.StartY = 0) OrElse
+                         (s.EndX = 10 AndAlso
+                          s.EndY = 0)
+              End Function))
+
+            '========================================
+            ' DUPLICATE INTERSECTIONS
+            '========================================
+
+            hits.Clear()
+            hits.Add((4.0, 0.0))
+            hits.Add((4.0, 0.0))
+            hits.Add((4.0 + tolerance / 2.0, 0.0))
+
+            solutions =
+        GetTrimExtendLineSolutions(
+            0, 0, 10, 0, hits)
+
+            check("Duplicate intersections eliminated",
+          solutions.Count = 3)
+
+            '========================================
+            ' INVALID INTERSECTIONS
+            '========================================
+
+            hits.Clear()
+            hits.Add((4.0, 1.0))
+            hits.Add((Double.NaN, 0.0))
+            hits.Add((Double.PositiveInfinity, 0.0))
+
+            solutions =
+        GetTrimExtendLineSolutions(
+            0, 0, 10, 0, hits)
+
+            check("Invalid intersections rejected",
+          solutions.Count = 1)
+
+            hits.Add((4.0, 0.0))
+
+            solutions =
+        GetTrimExtendLineSolutions(
+            0, 0, 10, 0, hits)
+
+            check("Valid intersection survives invalid candidates",
+          solutions.Count = 3)
+
+            '========================================
+            ' REVERSED LINE
+            '========================================
+
+            hits.Clear()
+            hits.Add((4.0, 0.0))
+
+            solutions =
+        GetTrimExtendLineSolutions(
+            10, 0, 0, 0, hits)
+
+            check("Reversed line - Three solutions",
+          solutions.Count = 3)
+
+            check("Reversed line - Direction preserved",
+          solutions.All(
+              Function(s) s.StartX > s.EndX))
+
+            '========================================
+            ' VERTICAL LINE
+            '========================================
+
+            hits.Clear()
+            hits.Add((0.0, 4.0))
+
+            solutions =
+        GetTrimExtendLineSolutions(
+            0, 0, 0, 10, hits)
+
+            check("Vertical line - Three solutions",
+          solutions.Count = 3)
+
+            check("Vertical line - Direction preserved",
+          solutions.All(
+              Function(s)
+                  Return s.StartX = 0 AndAlso
+                         s.EndX = 0 AndAlso
+                         s.EndY > s.StartY
+              End Function))
+
+            '========================================
+            ' TRANSLATED GEOMETRY
+            '========================================
+
+            hits.Clear()
+            hits.Add((1000004.0, 1000004.0))
+
+            solutions =
+        GetTrimExtendLineSolutions(
+            1000000, 1000000,
+            1000010, 1000010,
+            hits)
+
+            check("Translated line - Three solutions",
+          solutions.Count = 3)
+
+            check("Translated line - Precision preserved",
+          solutions.Count >= 3 AndAlso
+          solutions(1).StartX = 1000004 AndAlso
+          solutions(1).StartY = 1000004 AndAlso
+          solutions(2).EndX = 1000004 AndAlso
+          solutions(2).EndY = 1000004)
+
+            Debug.WriteLine("------------------------------------")
+            Debug.WriteLine($"Passed: {passed}")
+            Debug.WriteLine($"Failed: {failed}")
+            Debug.WriteLine("====================================")
+
+        End Sub
+
+        Public Shared Sub TestTrimExtendArcSolutions()
+
+            Debug.WriteLine(
+        "===== TRIM EXTEND ARC SOLUTIONS TEST =====")
+
+            Dim passed As Integer = 0
+            Dim failed As Integer = 0
+
+            Const tolerance As Double = 0.000000001
+
+            Dim rad As Double = Math.PI / 180.0
+
+            Dim check As Action(Of String, Boolean) =
+        Sub(description, success)
+
+            If success Then
+                passed += 1
+            Else
+                failed += 1
+            End If
+
+            Debug.WriteLine(
+                $"{If(success, "PASS", "FAIL")} | {description}")
+
+        End Sub
+
+            Dim pointAt As Func(
+        Of Double, (X As Double, Y As Double)) =
+        Function(degrees)
+            Return (5.0 * Math.Cos(degrees * rad),
+                    5.0 * Math.Sin(degrees * rad))
+        End Function
+
+            Dim solutions As List(
+        Of (StartAngle As Double,
+            EndAngle As Double))
+
+            Dim hits As New List(Of (X As Double, Y As Double))
+
+            '========================================
+            ' NO INTERSECTIONS
+            '========================================
+
+            solutions =
+        GetTrimExtendArcSolutions(
+            0, 0, 5, 0, 90 * rad,
+            False, Nothing)
+
+            check("Missing intersections - One solution",
+          solutions.Count = 1)
+
+            solutions =
+        GetTrimExtendArcSolutions(
+            0, 0, 5, 0, 90 * rad,
+            False, hits)
+
+            check("Empty intersections - One solution",
+          solutions.Count = 1)
+
+            '========================================
+            ' CCW INTERIOR INTERSECTION
+            '========================================
+
+            hits.Clear()
+            hits.Add(pointAt(30))
+
+            solutions =
+        GetTrimExtendArcSolutions(
+            0, 0, 5, 0, 90 * rad,
+            False, hits)
+
+            check("CCW interior - Three solutions",
+          solutions.Count = 3)
+
+            check("Original arc is first solution",
+          solutions.Count >= 1 AndAlso
+          solutions(0).StartAngle = 0 AndAlso
+          solutions(0).EndAngle = 90 * rad)
+
+            check("CCW trim start",
+          solutions.Count >= 2 AndAlso
+          Math.Abs(solutions(1).StartAngle -
+                   30 * rad) <= tolerance AndAlso
+          solutions(1).EndAngle = 90 * rad)
+
+            check("CCW trim end",
+          solutions.Count >= 3 AndAlso
+          solutions(2).StartAngle = 0 AndAlso
+          Math.Abs(solutions(2).EndAngle -
+                   30 * rad) <= tolerance)
+
+            '========================================
+            ' CW INTERIOR INTERSECTION
+            '========================================
+
+            solutions =
+        GetTrimExtendArcSolutions(
+            0, 0, 5, 90 * rad, 0,
+            True, hits)
+
+            check("CW interior - Three solutions",
+          solutions.Count = 3)
+
+            check("CW trim start",
+          solutions.Count >= 2 AndAlso
+          Math.Abs(solutions(1).StartAngle -
+                   30 * rad) <= tolerance AndAlso
+          solutions(1).EndAngle = 0)
+
+            check("CW trim end",
+          solutions.Count >= 3 AndAlso
+          solutions(2).StartAngle = 90 * rad AndAlso
+          Math.Abs(solutions(2).EndAngle -
+                   30 * rad) <= tolerance)
+
+            '========================================
+            ' EXTERIOR INTERSECTION
+            '========================================
+
+            hits.Clear()
+            hits.Add(pointAt(180))
+
+            solutions =
+        GetTrimExtendArcSolutions(
+            0, 0, 5, 0, 90 * rad,
+            False, hits)
+
+            check("CCW exterior - Three solutions",
+          solutions.Count = 3)
+
+            check("CCW exterior - Start extension sweep",
+          solutions.Count >= 2 AndAlso
+          Math.Abs(
+              GetDirectedArcSweep(
+                  solutions(1).StartAngle,
+                  solutions(1).EndAngle,
+                  False) - 270 * rad) <= tolerance)
+
+            check("CCW exterior - End extension sweep",
+          solutions.Count >= 3 AndAlso
+          Math.Abs(
+              GetDirectedArcSweep(
+                  solutions(2).StartAngle,
+                  solutions(2).EndAngle,
+                  False) - 180 * rad) <= tolerance)
+
+            solutions =
+        GetTrimExtendArcSolutions(
+            0, 0, 5, 90 * rad, 0,
+            True, hits)
+
+            check("CW exterior - Three solutions",
+          solutions.Count = 3)
+
+            check("CW exterior - Start extension sweep",
+          solutions.Count >= 2 AndAlso
+          Math.Abs(
+              GetDirectedArcSweep(
+                  solutions(1).StartAngle,
+                  solutions(1).EndAngle,
+                  True) - 180 * rad) <= tolerance)
+
+            check("CW exterior - End extension sweep",
+          solutions.Count >= 3 AndAlso
+          Math.Abs(
+              GetDirectedArcSweep(
+                  solutions(2).StartAngle,
+                  solutions(2).EndAngle,
+                  True) - 270 * rad) <= tolerance)
+
+            '========================================
+            ' EXISTING ENDPOINTS
+            '========================================
+
+            hits.Clear()
+            hits.Add(pointAt(0))
+
+            solutions =
+        GetTrimExtendArcSolutions(
+            0, 0, 5, 0, 90 * rad,
+            False, hits)
+
+            check("Existing start - One solution",
+          solutions.Count = 1)
+
+            hits.Clear()
+            hits.Add(pointAt(90))
+
+            solutions =
+        GetTrimExtendArcSolutions(
+            0, 0, 5, 0, 90 * rad,
+            False, hits)
+
+            check("Existing end - One solution",
+          solutions.Count = 1)
+
+            '========================================
+            ' TWO INTERSECTIONS
+            '========================================
+
+            hits.Clear()
+            hits.Add(pointAt(30))
+            hits.Add(pointAt(60))
+
+            solutions =
+        GetTrimExtendArcSolutions(
+            0, 0, 5, 0, 90 * rad,
+            False, hits)
+
+            check("Two intersections - Five solutions",
+          solutions.Count = 5)
+
+            check("First intersection - Trim start",
+          solutions.Count >= 2 AndAlso
+          Math.Abs(solutions(1).StartAngle -
+                   30 * rad) <= tolerance)
+
+            check("First intersection - Trim end",
+          solutions.Count >= 3 AndAlso
+          Math.Abs(solutions(2).EndAngle -
+                   30 * rad) <= tolerance)
+
+            check("Second intersection - Trim start",
+          solutions.Count >= 4 AndAlso
+          Math.Abs(solutions(3).StartAngle -
+                   60 * rad) <= tolerance)
+
+            check("Second intersection - Trim end",
+          solutions.Count >= 5 AndAlso
+          Math.Abs(solutions(4).EndAngle -
+                   60 * rad) <= tolerance)
+
+            check("All solutions retain an original endpoint",
+          solutions.All(
+              Function(s)
+                  Return s.StartAngle = 0 OrElse
+                         s.EndAngle = 90 * rad
+              End Function))
+
+            '========================================
+            ' DUPLICATE INTERSECTIONS
+            '========================================
+
+            hits.Clear()
+            hits.Add(pointAt(30))
+            hits.Add(pointAt(30))
+            hits.Add(pointAt(390))
+            hits.Add(pointAt(-330))
+
+            solutions =
+        GetTrimExtendArcSolutions(
+            0, 0, 5, 0, 90 * rad,
+            False, hits)
+
+            check("Equivalent angular intersections eliminated",
+          solutions.Count = 3)
+
+            '========================================
+            ' ZERO-DEGREE CROSSINGS
+            '========================================
+
+            hits.Clear()
+            hits.Add(pointAt(0))
+
+            solutions =
+        GetTrimExtendArcSolutions(
+            0, 0, 5, 350 * rad, 30 * rad,
+            False, hits)
+
+            check("CCW wraparound - Three solutions",
+          solutions.Count = 3)
+
+            check("CCW wraparound - Trim start sweep",
+          solutions.Count >= 2 AndAlso
+          Math.Abs(
+              GetDirectedArcSweep(
+                  solutions(1).StartAngle,
+                  solutions(1).EndAngle,
+                  False) - 30 * rad) <= tolerance)
+
+            check("CCW wraparound - Trim end sweep",
+          solutions.Count >= 3 AndAlso
+          Math.Abs(
+              GetDirectedArcSweep(
+                  solutions(2).StartAngle,
+                  solutions(2).EndAngle,
+                  False) - 10 * rad) <= tolerance)
+
+            solutions =
+        GetTrimExtendArcSolutions(
+            0, 0, 5, 30 * rad, 350 * rad,
+            True, hits)
+
+            check("CW wraparound - Three solutions",
+          solutions.Count = 3)
+
+            check("CW wraparound - Trim start sweep",
+          solutions.Count >= 2 AndAlso
+          Math.Abs(
+              GetDirectedArcSweep(
+                  solutions(1).StartAngle,
+                  solutions(1).EndAngle,
+                  True) - 10 * rad) <= tolerance)
+
+            check("CW wraparound - Trim end sweep",
+          solutions.Count >= 3 AndAlso
+          Math.Abs(
+              GetDirectedArcSweep(
+                  solutions(2).StartAngle,
+                  solutions(2).EndAngle,
+                  True) - 30 * rad) <= tolerance)
+
+            '========================================
+            ' INVALID INTERSECTIONS
+            '========================================
+
+            hits.Clear()
+            hits.Add((6.0, 0.0))
+            hits.Add((4.0, 0.0))
+            hits.Add((0.0, 0.0))
+            hits.Add((Double.NaN, 0.0))
+            hits.Add((Double.PositiveInfinity, 0.0))
+
+            solutions =
+        GetTrimExtendArcSolutions(
+            0, 0, 5, 0, 90 * rad,
+            False, hits)
+
+            check("Invalid intersections rejected",
+          solutions.Count = 1)
+
+            hits.Add(pointAt(45))
+
+            solutions =
+        GetTrimExtendArcSolutions(
+            0, 0, 5, 0, 90 * rad,
+            False, hits)
+
+            check("Valid intersection survives invalid candidates",
+          solutions.Count = 3)
+
+            '========================================
+            ' SHIFTED ANGLE REPRESENTATION
+            '========================================
+
+            hits.Clear()
+            hits.Add(pointAt(0))
+
+            solutions =
+        GetTrimExtendArcSolutions(
+            0, 0, 5, 360 * rad, 450 * rad,
+            False, hits)
+
+            check("Shifted original endpoint - One solution",
+          solutions.Count = 1)
+
+            check("Original angle representation preserved",
+          solutions.Count >= 1 AndAlso
+          solutions(0).StartAngle = 360 * rad AndAlso
+          solutions(0).EndAngle = 450 * rad)
+
+            '========================================
+            ' TRANSLATED GEOMETRY
+            '========================================
+
+            hits.Clear()
+            hits.Add((999995.0, 1000000.0))
+
+            solutions =
+        GetTrimExtendArcSolutions(
+            1000000, 1000000, 5,
+            0, 90 * rad,
+            False, hits)
+
+            check("Translated arc - Three solutions",
+          solutions.Count = 3)
+
+            check("Translated arc - Start extension sweep",
+          solutions.Count >= 2 AndAlso
+          Math.Abs(
+              GetDirectedArcSweep(
+                  solutions(1).StartAngle,
+                  solutions(1).EndAngle,
+                  False) - 270 * rad) <= tolerance)
+
+            check("Translated arc - End extension sweep",
+          solutions.Count >= 3 AndAlso
+          Math.Abs(
+              GetDirectedArcSweep(
+                  solutions(2).StartAngle,
+                  solutions(2).EndAngle,
+                  False) - 180 * rad) <= tolerance)
+
+            Debug.WriteLine("------------------------------------")
+            Debug.WriteLine($"Passed: {passed}")
+            Debug.WriteLine($"Failed: {failed}")
+            Debug.WriteLine("====================================")
+
+        End Sub
+
+        Public Shared Function CanTrimExtendLineEndpoint(
+    startX As Double,
+    startY As Double,
+    endX As Double,
+    endY As Double,
+    targetX As Double,
+    targetY As Double,
+    moveStart As Boolean) As Boolean
+
+            Const minimumLength As Double = 0.000000000001
+            Const angularTolerance As Double = 0.000000000001
+
+            Dim coordinates As Double() = {
+                startX, startY,
+                endX, endY,
+                targetX, targetY
+            }
+
+            For Each value As Double In coordinates
+
+                If Double.IsNaN(value) OrElse
+                   Double.IsInfinity(value) Then
+
+                    Return False
+
+                End If
+
+            Next
+
+            ' Original line direction.
+            Dim oldDX As Double = endX - startX
+            Dim oldDY As Double = endY - startY
+
+            Dim oldLength As Double =
+                Math.Sqrt(oldDX * oldDX + oldDY * oldDY)
+
+            If oldLength <= minimumLength OrElse
+               Double.IsNaN(oldLength) OrElse
+               Double.IsInfinity(oldLength) Then
+
+                Return False
+
+            End If
+
+            ' Proposed line direction.
+            Dim newDX As Double
+            Dim newDY As Double
+
+            If moveStart Then
+
+                newDX = endX - targetX
+                newDY = endY - targetY
+
+            Else
+
+                newDX = targetX - startX
+                newDY = targetY - startY
+
+            End If
+
+            Dim newLength As Double =
+                Math.Sqrt(newDX * newDX + newDY * newDY)
+
+            ' Do not allow the line to collapse.
+            If newLength <= minimumLength OrElse
+               Double.IsNaN(newLength) OrElse
+               Double.IsInfinity(newLength) Then
+
+                Return False
+
+            End If
+
+            ' Normalize both direction vectors.
+            Dim oldUX As Double = oldDX / oldLength
+            Dim oldUY As Double = oldDY / oldLength
+
+            Dim newUX As Double = newDX / newLength
+            Dim newUY As Double = newDY / newLength
+
+            Dim dot As Double =
+                oldUX * newUX + oldUY * newUY
+
+            Dim cross As Double =
+                oldUX * newUY - oldUY * newUX
+
+            ' Do not allow the line direction to reverse.
+            If dot <= 0.0 Then
+                Return False
+            End If
+
+            ' Preserve the original line angle.
+            If Math.Abs(cross) > angularTolerance Then
+                Return False
+            End If
+
+            Return True
+
+        End Function
+
+        Public Shared Function GetTrimExtendLineSolutions(
+    startX As Double,
+    startY As Double,
+    endX As Double,
+    endY As Double,
+    intersections As IEnumerable(Of (X As Double, Y As Double))) _
+    As List(Of (StartX As Double,
+                StartY As Double,
+                EndX As Double,
+                EndY As Double))
+
+            Const tolerance As Double = 0.000000001
+
+            Dim solutions As New List(
+        Of (StartX As Double,
+            StartY As Double,
+            EndX As Double,
+            EndY As Double))
+
+            ' Solution 1 is always the original geometry.
+            solutions.Add((startX, startY, endX, endY))
+
+            If intersections Is Nothing Then
+                Return solutions
+            End If
+
+            For Each hit In intersections
+
+                '====================================
+                ' MOVE START ENDPOINT
+                '====================================
+
+                If CanTrimExtendLineEndpoint(
+            startX, startY,
+            endX, endY,
+            hit.X, hit.Y,
+            True) Then
+
+                    Dim duplicate As Boolean =
+                solutions.Any(
+                    Function(s)
+                        Return Math.Abs(s.StartX - hit.X) <= tolerance AndAlso
+                               Math.Abs(s.StartY - hit.Y) <= tolerance AndAlso
+                               Math.Abs(s.EndX - endX) <= tolerance AndAlso
+                               Math.Abs(s.EndY - endY) <= tolerance
+                    End Function)
+
+                    If Not duplicate Then
+
+                        solutions.Add(
+                    (hit.X, hit.Y, endX, endY))
+
+                    End If
+
+                End If
+
+                '====================================
+                ' MOVE END ENDPOINT
+                '====================================
+
+                If CanTrimExtendLineEndpoint(
+            startX, startY,
+            endX, endY,
+            hit.X, hit.Y,
+            False) Then
+
+                    Dim duplicate As Boolean =
+                solutions.Any(
+                    Function(s)
+                        Return Math.Abs(s.StartX - startX) <= tolerance AndAlso
+                               Math.Abs(s.StartY - startY) <= tolerance AndAlso
+                               Math.Abs(s.EndX - hit.X) <= tolerance AndAlso
+                               Math.Abs(s.EndY - hit.Y) <= tolerance
+                    End Function)
+
+                    If Not duplicate Then
+
+                        solutions.Add(
+                    (startX, startY, hit.X, hit.Y))
+
+                    End If
+
+                End If
+
+            Next
+
+            Return solutions
+
+        End Function
+
+        Public Shared Function GetTrimExtendArcSolutions(
+    centerX As Double,
+    centerY As Double,
+    radius As Double,
+    startAngle As Double,
+    endAngle As Double,
+    isClockwise As Boolean,
+    intersections As IEnumerable(Of (X As Double, Y As Double))) _
+    As List(Of (StartAngle As Double,
+                EndAngle As Double))
+
+            Const tolerance As Double = 0.000000000001
+
+            Dim solutions As New List(
+        Of (StartAngle As Double,
+            EndAngle As Double))
+
+            ' Solution 1 is always the original geometry.
+            solutions.Add((startAngle, endAngle))
+
+            If intersections Is Nothing Then
+                Return solutions
+            End If
+
+            Dim fullCircle As Double = 2.0 * Math.PI
+
+            ' Compare geometrically equivalent angles.
+            Dim sameAngle As Func(Of Double, Double, Boolean) =
+        Function(a, b)
+
+            Dim delta As Double =
+                (a - b) Mod fullCircle
+
+            If delta > Math.PI Then
+                delta -= fullCircle
+            ElseIf delta < -Math.PI Then
+                delta += fullCircle
+            End If
+
+            Return Math.Abs(delta) <= tolerance
+
+        End Function
+
+            For Each hit In intersections
+
+                Dim proposedAngle As Double
+
+                '====================================
+                ' MOVE START ENDPOINT
+                '====================================
+
+                If TryGetTrimExtendArcEndpointAngle(
+            centerX, centerY,
+            radius,
+            startAngle, endAngle,
+            isClockwise,
+            hit.X, hit.Y,
+            True,
+            proposedAngle) Then
+
+                    Dim duplicate As Boolean =
+                solutions.Any(
+                    Function(s)
+                        Return sameAngle(
+                            s.StartAngle, proposedAngle) AndAlso
+                               sameAngle(
+                            s.EndAngle, endAngle)
+                    End Function)
+
+                    If Not duplicate Then
+
+                        solutions.Add(
+                    (proposedAngle, endAngle))
+
+                    End If
+
+                End If
+
+                '====================================
+                ' MOVE END ENDPOINT
+                '====================================
+
+                If TryGetTrimExtendArcEndpointAngle(
+            centerX, centerY,
+            radius,
+            startAngle, endAngle,
+            isClockwise,
+            hit.X, hit.Y,
+            False,
+            proposedAngle) Then
+
+                    Dim duplicate As Boolean =
+                solutions.Any(
+                    Function(s)
+                        Return sameAngle(
+                            s.StartAngle, startAngle) AndAlso
+                               sameAngle(
+                            s.EndAngle, proposedAngle)
+                    End Function)
+
+                    If Not duplicate Then
+
+                        solutions.Add(
+                    (startAngle, proposedAngle))
+
+                    End If
+
+                End If
+
+            Next
+
+            Return solutions
+
+        End Function
+
+
+        Public Shared Function TryGetTrimExtendArcEndpointAngle(
+    centerX As Double,
+    centerY As Double,
+    radius As Double,
+    startAngle As Double,
+    endAngle As Double,
+    isClockwise As Boolean,
+    targetX As Double,
+    targetY As Double,
+    moveStart As Boolean,
+    ByRef proposedAngle As Double) As Boolean
+
+            Const radialTolerance As Double = 0.000000001
+            Const angularTolerance As Double = 0.000000000001
+
+            Dim fullCircle As Double = 2.0 * Math.PI
+
+            proposedAngle = Double.NaN
+
+            Dim values As Double() = {
+                centerX, centerY,
+                radius,
+                startAngle, endAngle,
+                targetX, targetY
+            }
+
+            For Each value As Double In values
+
+                If Double.IsNaN(value) OrElse
+                   Double.IsInfinity(value) Then
+
+                    Return False
+
+                End If
+
+            Next
+
+            If radius <= 0.0 Then
+                Return False
+            End If
+
+            ' Validate the original arc.
+            Dim originalSweep As Double =
+                GetDirectedArcSweep(
+                    startAngle,
+                    endAngle,
+                    isClockwise)
+
+            If Double.IsNaN(originalSweep) OrElse
+               Double.IsInfinity(originalSweep) OrElse
+               originalSweep <= angularTolerance OrElse
+               originalSweep >= fullCircle - angularTolerance Then
+
+                Return False
+
+            End If
+
+            ' Verify that the target lies on the supporting circle.
+            Dim dx As Double = targetX - centerX
+            Dim dy As Double = targetY - centerY
+
+            Dim targetRadius As Double =
+                Math.Sqrt(dx * dx + dy * dy)
+
+            If Double.IsNaN(targetRadius) OrElse
+               Double.IsInfinity(targetRadius) OrElse
+               targetRadius <= 0.0 Then
+
+                Return False
+
+            End If
+
+            If Math.Abs(targetRadius - radius) > radialTolerance Then
+                Return False
+            End If
+
+            Dim targetAngle As Double = Math.Atan2(dy, dx)
+
+            ' Preserve the stationary endpoint.
+            Dim stationaryAngle As Double =
+                If(moveStart, endAngle, startAngle)
+
+            Dim normalizedStationary As Double =
+                stationaryAngle Mod fullCircle
+
+            Dim proposedSweep As Double
+
+            If moveStart Then
+
+                proposedSweep =
+                    If(isClockwise,
+                       targetAngle - normalizedStationary,
+                       normalizedStationary - targetAngle)
+
+            Else
+
+                proposedSweep =
+                    If(isClockwise,
+                       normalizedStationary - targetAngle,
+                       targetAngle - normalizedStationary)
+
+            End If
+
+            proposedSweep = proposedSweep Mod fullCircle
+
+            If proposedSweep < 0.0 Then
+                proposedSweep += fullCircle
+            End If
+
+            ' Reject collapsed arcs and full circles.
+            If proposedSweep <= angularTolerance OrElse
+               proposedSweep >= fullCircle - angularTolerance Then
+
+                Return False
+
+            End If
+
+            ' Express the proposed angle relative to the
+            ' original stationary endpoint.
+            Dim candidateAngle As Double
+
+            If moveStart Then
+
+                candidateAngle =
+                    If(isClockwise,
+                       stationaryAngle + proposedSweep,
+                       stationaryAngle - proposedSweep)
+
+            Else
+
+                candidateAngle =
+                    If(isClockwise,
+                       stationaryAngle - proposedSweep,
+                       stationaryAngle + proposedSweep)
+
+            End If
+
+            ' Verify compatibility with our existing arc mathematics.
+            Dim verifiedSweep As Double =
+                GetDirectedArcSweep(
+                    If(moveStart, candidateAngle, startAngle),
+                    If(moveStart, endAngle, candidateAngle),
+                    isClockwise)
+
+            If Double.IsNaN(verifiedSweep) OrElse
+               Double.IsInfinity(verifiedSweep) OrElse
+               verifiedSweep <= angularTolerance OrElse
+               verifiedSweep >= fullCircle - angularTolerance OrElse
+               Math.Abs(verifiedSweep - proposedSweep) >
+                   angularTolerance Then
+
+                Return False
+
+            End If
+
+            proposedAngle = candidateAngle
+
+            Return True
+
+        End Function
+
+
     End Class
+
+
+
+
+
 
 
 #End Region

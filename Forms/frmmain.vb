@@ -348,8 +348,7 @@ Public Class frmMain
 
             Logging.Log("AppState loaded successfully.")
 
-
-
+            ' frmStartUp.ShowDialog(Me)
 
 
         Catch ex As Exception
@@ -6628,6 +6627,12 @@ Public Class frmMain
         modEdit.TestRemoveWorkZoneUndoRedo()
         modEdit.TestRemoveWorkZoneUndoRedo()
         modEdit.TestRemoveWorkZoneEdgeCases()
+        ToolShapes.Geometry2D.TestSupportingIntersections()
+        ToolShapes.Geometry2D.TestTrimExtendLineEndpoint()
+        ToolShapes.Geometry2D.TestTrimExtendArcEndpoint()
+        ToolShapes.Geometry2D.TestTrimExtendLineSolutions()
+        ToolShapes.Geometry2D.TestTrimExtendArcSolutions()
+        modEdit.TestTrimExtendPartGeometry()
 
     End Sub
 
@@ -11312,9 +11317,7 @@ Public Class frmMain
 
     End Function
 
-    Private Sub iNew_ItemClick(
-    sender As Object,
-    e As ItemClickEventArgs) Handles iNew.ItemClick
+    Private Sub iNew_ItemClick(sender As Object, e As ItemClickEventArgs) Handles iNew.ItemClick
 
         Using frm As New frmNewProject()
 
@@ -14825,9 +14828,6 @@ Public Class frmMain
 
     Private Sub bbModTrimExtend_ItemClick(sender As Object, e As ItemClickEventArgs) Handles bbModTrimExtend.ItemClick
 
-
-
-
         If _moveForm IsNot Nothing AndAlso
        Not _moveForm.IsDisposed Then
             _moveForm.Hide()
@@ -15397,6 +15397,44 @@ Public Class frmMain
 
     End Sub
 
+    Private Sub tbSelect_AddAllByFilter_Click(sender As Object, e As EventArgs) Handles tbSelect_AddAllByFilter.Click
+
+
+        '-----------------------------------------
+        ' Debug selection state
+        '-----------------------------------------
+        'Debug.WriteLine("ENTERED tbSelect_AddAllByFilter_Click")
+
+        'Debug.WriteLine(
+        '$"ProfileSelectionEnabled={_profileSelectionEnabled}, " &
+        '$"SelectionFilter={_selectionFilter}")
+
+        '-----------------------------------------
+        ' Select all native geometry by filter
+        '-----------------------------------------
+        _selectionManager.SelectAllByFilter(
+        Nothing,
+        CType(_selectionFilter, SelectionFilter),
+        _profileSelectionEnabled)
+
+        '-----------------------------------------
+        ' Refresh drawing
+        '-----------------------------------------
+        pnlPicmodeler.Invalidate()
+    End Sub
+
+    Private Sub iAbout_ItemClick(sender As Object, e As ItemClickEventArgs) Handles iAbout.ItemClick
+        frmAbout.ShowDialog(Me)
+
+    End Sub
+
+    Private Sub tbViewZoomToPart_Click(sender As Object, e As EventArgs) Handles tbViewZoomToPart.Click
+        ViewPart()
+    End Sub
+
+    Private Sub BarButtonItem24_ItemClick(sender As Object, e As ItemClickEventArgs) Handles BarButtonItem24.ItemClick
+        ViewPart()
+    End Sub
 End Class
 
 

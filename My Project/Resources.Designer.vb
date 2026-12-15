@@ -1213,6 +1213,16 @@ Namespace My.Resources
         '''<summary>
         '''  Looks up a localized resource of type System.Drawing.Bitmap.
         '''</summary>
+        Friend ReadOnly Property WE_CIM_CAD_CAM_All_V25_Text() As System.Drawing.Bitmap
+            Get
+                Dim obj As Object = ResourceManager.GetObject("WE-CIM_CAD-CAM_All_V25_Text", resourceCulture)
+                Return CType(obj,System.Drawing.Bitmap)
+            End Get
+        End Property
+        
+        '''<summary>
+        '''  Looks up a localized resource of type System.Drawing.Bitmap.
+        '''</summary>
         Friend ReadOnly Property WE_CIM_StartUp() As System.Drawing.Bitmap
             Get
                 Dim obj As Object = ResourceManager.GetObject("WE_CIM_StartUp", resourceCulture)

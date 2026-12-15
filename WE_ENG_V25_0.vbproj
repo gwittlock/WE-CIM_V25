@@ -467,6 +467,12 @@
     <Compile Include="Forms\DXFFileSelectionDialog.vb">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="Forms\frmAbout.Designer.vb">
+      <DependentUpon>frmAbout.vb</DependentUpon>
+    </Compile>
+    <Compile Include="Forms\frmAbout.vb">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="Forms\frmAssignLayerToolSetups.Designer.vb">
       <DependentUpon>frmAssignLayerToolSetups.vb</DependentUpon>
     </Compile>
@@ -603,6 +609,12 @@
       <DependentUpon>frmSplit.vb</DependentUpon>
     </Compile>
     <Compile Include="Forms\frmSplit.vb">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\frmStartUp.designer.vb">
+      <DependentUpon>frmStartUp.vb</DependentUpon>
+    </Compile>
+    <Compile Include="Forms\frmStartUp.vb">
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="Forms\frmTrimExtend.Designer.vb">
@@ -779,6 +791,9 @@
     <EmbeddedResource Include="Forms\DXFFileSelectionDialog.resx">
       <DependentUpon>DXFFileSelectionDialog.vb</DependentUpon>
     </EmbeddedResource>
+    <EmbeddedResource Include="Forms\frmAbout.resx">
+      <DependentUpon>frmAbout.vb</DependentUpon>
+    </EmbeddedResource>
     <EmbeddedResource Include="Forms\frmAssignLayerToolSetups.resx">
       <DependentUpon>frmAssignLayerToolSetups.vb</DependentUpon>
     </EmbeddedResource>
@@ -849,6 +864,9 @@
     <EmbeddedResource Include="Forms\frmSplit.resx">
       <DependentUpon>frmSplit.vb</DependentUpon>
     </EmbeddedResource>
+    <EmbeddedResource Include="Forms\frmStartUp.resx">
+      <DependentUpon>frmStartUp.vb</DependentUpon>
+    </EmbeddedResource>
     <EmbeddedResource Include="Forms\frmTrimExtend.resx">
       <DependentUpon>frmTrimExtend.vb</DependentUpon>
     </EmbeddedResource>
@@ -894,6 +912,7 @@
     </EmbeddedResource>
   </ItemGroup>
   <ItemGroup>
+    <None Include="WE-CIM_CAD-CAM_All_V25_Text.png" />
     <None Include="SetupV25.ico" />
     <None Include="app.config" />
     <None Include="My Project\app.manifest" />

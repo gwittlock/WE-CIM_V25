@@ -121,8 +121,11 @@
   <data name="messagebox_warning" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\messagebox_warning.bmp;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
-  <data name="MRP_Round" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\Resources\MRP_Round.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  <data name="cancel_32x322" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\cancel_32x322.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  </data>
+  <data name="Zoomout24x24" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\Zoomout24x24.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
   <data name="UpperLeftY" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\UpperLeftY.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
@@ -130,17 +133,14 @@
   <data name="delete" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\delete.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
-  <data name="BM_FAB" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\Resources\BM_FAB.ico;System.Drawing.Icon, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
-  </data>
   <data name="LOGO21" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\LOGO21.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
   <data name="setupV22" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\setupV22.ico;System.Drawing.Icon, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
-  <data name="NELowerLeftX" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\Resources\NELowerLeftX.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  <data name="Circle_Cyan" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\Circle_Cyan.ico;System.Drawing.Icon, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
   <data name="find_32x32" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\find_32x32.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
@@ -148,8 +148,8 @@
   <data name="setupV21" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\setupV21.ico;System.Drawing.Icon, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
-  <data name="Orange_Select_All" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\Resources\Orange_Select_All.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  <data name="Cursor1" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\Cursor1.cur;System.Byte[], mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </data>
   <data name="BenchMarkTransLogo" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\BenchMarkTransLogo.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
@@ -178,20 +178,11 @@
   <data name="find_16x16" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\find_16x16.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
-  <data name="NEUpperRightX" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\Resources\NEUpperRightX.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
-  </data>
   <data name="AppDBConvert" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\AppDBConvert.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
-  <data name="delete16" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\Resources\delete16.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
-  </data>
   <data name="WECIM_Arrow2" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\WECIM_Arrow2.cur;System.Byte[], mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
-  </data>
-  <data name="WE_CIM_CAD_CAM_All_V23_Text" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\Resources\WE-CIM_CAD-CAM_All_V23_Text.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
   <data name="Blue_Select_By_Arc" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\Blue_Select_By_Arc.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
@@ -208,11 +199,20 @@
   <data name="NEUpperLeftX" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\NEUpperLeftX.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
+  <data name="cancel_32x323" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\cancel_32x323.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  </data>
   <data name="cabinet_icon_9272" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\cabinet-icon-9272.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
-  <data name="NELowerLeftY" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\Resources\NELowerLeftY.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  <data name="Orange_Select_By_Window" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\Orange_Select_By_Window.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  </data>
+  <data name="Circle_orange1" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\Circle-orange.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  </data>
+  <data name="cancel_32x32" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\cancel_32x32.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
   <assembly alias="System.Drawing" name="System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a" />
   <data name="bm" type="System.Drawing.Icon, System.Drawing" mimetype="application/x-microsoft.net.object.bytearray.base64">
@@ -308,14 +308,29 @@
         LF089OQDZ0+kz+ssYeEpKAAbBWCjAGwUgI0CsFEANgrARgHYKACbXyo7f/l2T5vZAAAAAElFTkSuQmCC
 </value>
   </data>
+  <data name="ruler" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\ruler.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  </data>
   <data name="ZoomWindow24x24" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\ZoomWindow24x24.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
   <data name="tbViewWindow" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\tbViewWindow.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
+  <data name="Blue_Select_By_Profile" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\Blue_Select_By_Profile.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  </data>
   <data name="tbViewRefresh" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\tbViewRefresh.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  </data>
+  <data name="ConvertAppDB" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\ConvertAppDB1.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  </data>
+  <data name="Circle_Cyan1" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\Circle_Cyan.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  </data>
+  <data name="DemagLaminationCropped" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\DemagLaminationCropped.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
   <data name="Rittal_logo_1" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\Rittal_logo_1.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
@@ -365,11 +380,11 @@
         AAAAAAAAAAAAAAAAAAAAAAAA
 </value>
   </data>
-  <data name="Circle_Resize2" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\Resources\Circle_Resize.ico;System.Drawing.Icon, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
-  </data>
   <data name="LowerRightY" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\LowerRightY.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  </data>
+  <data name="cancel_16x161" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\cancel_16x161.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
   <data name="Orange_Select_By_Line" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\Orange_Select_By_Line.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
@@ -379,9 +394,6 @@
   </data>
   <data name="importimage_32x32" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\importimage_32x32.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
-  </data>
-  <data name="Blue_Select_By_Feature" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\Resources\Blue_Select_By_Feature.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
   <data name="weng_V20_Icon" type="System.Drawing.Icon, System.Drawing" mimetype="application/x-microsoft.net.object.bytearray.base64">
     <value>
@@ -403,14 +415,23 @@
   <data name="LowerLeftY" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\LowerLeftY.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
-  <data name="Zoomout24x24" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\Resources\Zoomout24x24.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  <data name="WE_CIM_CAD_CAM_All_V23_Text" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\WE-CIM_CAD-CAM_All_V23_Text.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
   <data name="NELowerRightX" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\NELowerRightX.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
+  <data name="cancel_32x321" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\cancel_32x321.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  </data>
+  <data name="Circle_orange" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\Circle-orange.ico;System.Drawing.Icon, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  </data>
   <data name="Orange_Select_By_Point" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\Orange_Select_By_Point.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  </data>
+  <data name="Orange_Select_BY_Hole" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\Orange_Select_BY_Hole.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
   <data name="LowerLeftX" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\LowerLeftX.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
@@ -421,11 +442,14 @@
   <data name="Orange_Select_By_Features" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\Orange_Select_By_Features.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
+  <data name="V23Keyhole" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\V23Keyhole.ico;System.Drawing.Icon, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  </data>
   <data name="UpperRightX" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\UpperRightX.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
-  <data name="cancel_16x162" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\Resources\cancel_16x162.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  <data name="SetupV25" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\SetupV25.ico;System.Drawing.Icon, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
   <data name="LowerRightX" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\LowerRightX.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
@@ -445,9 +469,6 @@
   <data name="zoomrefresh24x24" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\zoomrefresh24x24.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
-  <data name="WE_CIM_CAD_CAM_All_V24_Text" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\Resources\WE-CIM_CAD-CAM_All_V24_Text.bmp;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
-  </data>
   <data name="V23_KeyHole_Icon" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\V23_KeyHole_Icon.ico;System.Drawing.Icon, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
@@ -457,14 +478,17 @@
   <data name="SmallBenchMarkTransLogo" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\SmallBenchMarkTransLogo.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
+  <data name="AdvRotorLogo" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\AdvRotorLogo.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  </data>
   <data name="NELowerRightY" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\NELowerRightY.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
   <data name="V24_KeyHole_Icon" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\V24_KeyHole_Icon.ico;System.Drawing.Icon, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
-  <data name="cancel_32x32" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\Resources\cancel_32x32.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  <data name="NELowerLeftY" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\NELowerLeftY.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
   <data name="Blue_Select_By_Window" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\Blue_Select_By_Window.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
@@ -472,8 +496,8 @@
   <data name="apilogo2" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\apilogo2.ico;System.Drawing.Icon, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
-  <data name="cancel_32x321" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\Resources\cancel_32x321.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  <data name="Orange_Select_All" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\Orange_Select_All.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
   <data name="WECIM_Arrow" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\WECIM_Arrow.cur;System.Byte[], mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
@@ -481,8 +505,8 @@
   <data name="SelectCur" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\select.cur;System.Byte[], mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </data>
-  <data name="cancel_32x322" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\Resources\cancel_32x322.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  <data name="NEUpperRightX" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\NEUpperRightX.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
   <data name="WE_CIM_CAD_CAM_All_V22_5_Text" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\WE-CIM_CAD-CAM_All_V22_5_Text.bmp;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
@@ -490,11 +514,14 @@
   <data name="Blue_Select_By_Tool" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\Blue_Select_By_Tool.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
-  <data name="Blue_Select_Remove_All" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\Resources\Blue_Select_Remove_All.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  <data name="reset" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\reset.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
   <data name="cancel_16x16" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\cancel_16x16.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  </data>
+  <data name="WE_CIM_ADVFAB" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\WE-CIM_ADVFAB.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
   <data name="UpperRightY" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\UpperRightY.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
@@ -523,8 +550,11 @@
   <data name="Orange_HotDot" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\Orange_HotDot.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
-  <data name="V23Keyhole" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\Resources\V23Keyhole.ico;System.Drawing.Icon, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  <data name="Blue_Select_By_Command" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\Blue_Select_By_Command.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  </data>
+  <data name="Circle_Resize2" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\Circle_Resize.ico;System.Drawing.Icon, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
   <data name="Blue_Select_By_Line" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\Blue_Select_By_Line.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
@@ -538,35 +568,35 @@
   <data name="Orange_Select_By_Command" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\Orange_Select_By_Command.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
-  <data name="cancel_16x161" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\Resources\cancel_16x161.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  <data name="MRP_Round" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\MRP_Round.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  </data>
+  <data name="Blue_Select_Remove_All" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\Blue_Select_Remove_All.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
   <data name="Blue_Select_By_Hole" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\Blue_Select_By_Hole.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
-  <data name="Blue_Select_By_Layer" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\Resources\Blue_select_By_Layer.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
-  </data>
-  <data name="Cursor1" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\Resources\Cursor1.cur;System.Byte[], mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  <data name="cancel_16x162" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\cancel_16x162.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
   <data name="refresh_32x32" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\refresh_32x32.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
-  <data name="ruler" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\Resources\ruler.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  <data name="DemagLaminationSplash" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\DemagLaminationSplash.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  </data>
+  <data name="Blue_Select_By_Feature" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\Blue_Select_By_Feature.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
   <data name="window" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\window.cur;System.Byte[], mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </data>
-  <data name="Orange_Select_BY_Hole" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\Resources\Orange_Select_BY_Hole.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  <data name="WE_CIM_CAD_CAM_All_V24_Text" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\WE-CIM_CAD-CAM_All_V24_Text.bmp;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
-  <data name="reset" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\Resources\reset.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
-  </data>
-  <data name="open_16x161" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\Resources\open_16x16.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  <data name="delete16" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\delete16.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
   <data name="WE_CIM_StartUp" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\WE_CIM_StartUp.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
@@ -574,17 +604,17 @@
   <data name="Orange_Select_Remove_By_Filter" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\Orange_Select_Remove_By_Filter.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
-  <data name="Blue_Select_By_Profile" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\Resources\Blue_Select_By_Profile.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  <data name="Blue_Select_By_Layer" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\Blue_select_By_Layer.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
-  <data name="cancel_32x323" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\Resources\cancel_32x323.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  <data name="BM_FAB" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\BM_FAB.ico;System.Drawing.Icon, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
   <data name="Blue_Select_Remove_By_Feature" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\Blue_Select_Remove_By_Feature.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
-  <data name="Orange_Select_By_Window" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\Resources\Orange_Select_By_Window.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  <data name="open_16x161" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\open_16x16.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
   <data name="UpperLeftX" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\UpperLeftX.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
@@ -595,40 +625,13 @@
   <data name="find_32x321" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\find_32x321.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
-  <data name="Blue_Select_By_Command" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\Resources\Blue_Select_By_Command.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  <data name="NELowerLeftX" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\NELowerLeftX.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
   <data name="FreightCar_logo" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\FreightCar_logo.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
-  <data name="ConvertAppDB" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\Resources\ConvertAppDB1.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
-  </data>
-  <data name="WE_CIM_ADVFAB" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\Resources\WE-CIM_ADVFAB.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
-  </data>
-  <data name="AdvRotorLogo" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\Resources\AdvRotorLogo.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
-  </data>
-  <data name="DemagLaminationCropped" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\Resources\DemagLaminationCropped.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
-  </data>
-  <data name="DemagLaminationSplash" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\Resources\DemagLaminationSplash.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
-  </data>
-  <data name="SetupV25" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\SetupV25.ico;System.Drawing.Icon, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
-  </data>
-  <data name="Circle_Cyan" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\Resources\Circle_Cyan.ico;System.Drawing.Icon, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
-  </data>
-  <data name="Circle_orange" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\Resources\Circle-orange.ico;System.Drawing.Icon, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
-  </data>
-  <data name="Circle_Cyan1" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\Resources\Circle_Cyan.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
-  </data>
-  <data name="Circle_orange1" type="System.Resources.ResXFileRef, System.Windows.Forms">
-    <value>..\Resources\Circle-orange.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  <data name="WE-CIM_CAD-CAM_All_V25_Text" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\WE-CIM_CAD-CAM_All_V25_Text.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
 </root>

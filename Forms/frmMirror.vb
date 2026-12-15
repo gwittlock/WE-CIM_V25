@@ -173,21 +173,24 @@ Public Class frmMirror
         Dim x2 As Double
         Dim y2 As Double
 
-        If Not TryReadCoordinate(row1stRefX, x1) OrElse
-           Not TryReadCoordinate(row1stRefY, y1) Then
-
-            MessageBox.Show(
-                "Enter a valid first reference point.",
-                "Mirror")
-
-            Return
-
-        End If
 
         If mirrorMethod = "About a Line" Then
 
+            If Not TryReadCoordinate(row1stRefX, x1) OrElse
+               Not TryReadCoordinate(row1stRefY, y1) Then
+
+                MessageBox.Show(
+                    "Enter a valid first reference point.",
+                    "Mirror")
+
+                Return
+
+            End If
+
+
+
             If Not TryReadCoordinate(row2ndRefX, x2) OrElse
-               Not TryReadCoordinate(row2ndRefY, y2) Then
+                   Not TryReadCoordinate(row2ndRefY, y2) Then
 
                 MessageBox.Show(
                     "Enter a valid second reference point.",

@@ -32,20 +32,20 @@ Partial Class frmMain
     Private Sub InitializeComponent()
         Me.components = New System.ComponentModel.Container()
         Dim resources As System.ComponentModel.ComponentResourceManager = New System.ComponentModel.ComponentResourceManager(GetType(frmMain))
-        Dim SuperToolTip1 As DevExpress.Utils.SuperToolTip = New DevExpress.Utils.SuperToolTip()
-        Dim ToolTipTitleItem1 As DevExpress.Utils.ToolTipTitleItem = New DevExpress.Utils.ToolTipTitleItem()
-        Dim ToolTipItem1 As DevExpress.Utils.ToolTipItem = New DevExpress.Utils.ToolTipItem()
-        Dim SuperToolTip2 As DevExpress.Utils.SuperToolTip = New DevExpress.Utils.SuperToolTip()
-        Dim ToolTipTitleItem2 As DevExpress.Utils.ToolTipTitleItem = New DevExpress.Utils.ToolTipTitleItem()
-        Dim ToolTipItem2 As DevExpress.Utils.ToolTipItem = New DevExpress.Utils.ToolTipItem()
-        Dim SuperToolTip3 As DevExpress.Utils.SuperToolTip = New DevExpress.Utils.SuperToolTip()
-        Dim ToolTipTitleItem3 As DevExpress.Utils.ToolTipTitleItem = New DevExpress.Utils.ToolTipTitleItem()
-        Dim ToolTipItem3 As DevExpress.Utils.ToolTipItem = New DevExpress.Utils.ToolTipItem()
-        Dim SuperToolTip4 As DevExpress.Utils.SuperToolTip = New DevExpress.Utils.SuperToolTip()
-        Dim ToolTipItem4 As DevExpress.Utils.ToolTipItem = New DevExpress.Utils.ToolTipItem()
-        Dim SuperToolTip5 As DevExpress.Utils.SuperToolTip = New DevExpress.Utils.SuperToolTip()
-        Dim ToolTipTitleItem4 As DevExpress.Utils.ToolTipTitleItem = New DevExpress.Utils.ToolTipTitleItem()
-        Dim ToolTipItem5 As DevExpress.Utils.ToolTipItem = New DevExpress.Utils.ToolTipItem()
+        Dim SuperToolTip11 As DevExpress.Utils.SuperToolTip = New DevExpress.Utils.SuperToolTip()
+        Dim ToolTipTitleItem9 As DevExpress.Utils.ToolTipTitleItem = New DevExpress.Utils.ToolTipTitleItem()
+        Dim ToolTipItem11 As DevExpress.Utils.ToolTipItem = New DevExpress.Utils.ToolTipItem()
+        Dim SuperToolTip12 As DevExpress.Utils.SuperToolTip = New DevExpress.Utils.SuperToolTip()
+        Dim ToolTipTitleItem10 As DevExpress.Utils.ToolTipTitleItem = New DevExpress.Utils.ToolTipTitleItem()
+        Dim ToolTipItem12 As DevExpress.Utils.ToolTipItem = New DevExpress.Utils.ToolTipItem()
+        Dim SuperToolTip13 As DevExpress.Utils.SuperToolTip = New DevExpress.Utils.SuperToolTip()
+        Dim ToolTipTitleItem11 As DevExpress.Utils.ToolTipTitleItem = New DevExpress.Utils.ToolTipTitleItem()
+        Dim ToolTipItem13 As DevExpress.Utils.ToolTipItem = New DevExpress.Utils.ToolTipItem()
+        Dim SuperToolTip14 As DevExpress.Utils.SuperToolTip = New DevExpress.Utils.SuperToolTip()
+        Dim ToolTipItem14 As DevExpress.Utils.ToolTipItem = New DevExpress.Utils.ToolTipItem()
+        Dim SuperToolTip15 As DevExpress.Utils.SuperToolTip = New DevExpress.Utils.SuperToolTip()
+        Dim ToolTipTitleItem12 As DevExpress.Utils.ToolTipTitleItem = New DevExpress.Utils.ToolTipTitleItem()
+        Dim ToolTipItem15 As DevExpress.Utils.ToolTipItem = New DevExpress.Utils.ToolTipItem()
         Me.navbarImageListLarge = New System.Windows.Forms.ImageList(Me.components)
         Me.navbarImageList = New System.Windows.Forms.ImageList(Me.components)
         Me.RibbonControl = New DevExpress.XtraBars.Ribbon.RibbonControl()
@@ -377,6 +377,7 @@ Partial Class frmMain
         Me.tbViewZoomOut = New System.Windows.Forms.ToolStripButton()
         Me.tbViewPrevious = New System.Windows.Forms.ToolStripButton()
         Me.tbViewRefresh = New System.Windows.Forms.ToolStripButton()
+        Me.tbViewZoomToPart = New System.Windows.Forms.ToolStripButton()
         Me.tbViewSetTools = New System.Windows.Forms.ToolStripButton()
         Me.tbViewSetLayers = New System.Windows.Forms.ToolStripButton()
         Me.tbViewSelHide = New System.Windows.Forms.ToolStripButton()
@@ -438,6 +439,7 @@ Partial Class frmMain
         Me.dockPanelEntityList = New DevExpress.XtraBars.Docking.DockPanel()
         Me.dockPanelCreateHole = New DevExpress.XtraBars.Docking.DockPanel()
         Me.dpModify = New DevExpress.XtraBars.Docking.DockPanel()
+        Me.BarButtonItem24 = New DevExpress.XtraBars.BarButtonItem()
         CType(Me.RibbonControl, System.ComponentModel.ISupportInitialize).BeginInit()
         CType(Me.appMenu, System.ComponentModel.ISupportInitialize).BeginInit()
         CType(Me.ribbonImageCollection, System.ComponentModel.ISupportInitialize).BeginInit()
@@ -534,10 +536,10 @@ Partial Class frmMain
         Me.RibbonControl.CausesValidation = False
         Me.RibbonControl.ExpandCollapseItem.Id = 0
         Me.RibbonControl.Images = Me.ribbonImageCollection
-        Me.RibbonControl.Items.AddRange(New DevExpress.XtraBars.BarItem() {Me.RibbonControl.ExpandCollapseItem, Me.iNew, Me.iOpen, Me.iSave, Me.iSaveAs, Me.iExit, Me.iHelp, Me.iAbout, Me.statusLocation, Me.statusActiveLayer, Me.rgbiSkins, Me.statusSelection, Me.statusDate, Me.statusTime, Me.iOpenPDB, Me.iMerge, Me.iExportCNC, Me.iPrintGraphics, Me.iPrintTools, Me.iPrintNest, Me.iUndo, Me.iRedo, Me.iDelete, Me.iPurge, Me.iChangeTool, Me.iChangeAttrib, Me.iChangeEntities, Me.iHolePattern, Me.iLabels, Me.iDeletePattern, Me.iExplodePattern, Me.iDisAssociate, Me.iFeatureAdd, Me.iFeatureExtract, Me.iFeatureInsert, Me.iFeatureRemove, Me.chkShowStock, Me.chkShowZones, Me.chkShowTable, Me.chkShowToolpath, Me.chkShowProfiles, Me.chkShowEndPoints, Me.chkShowInstance, Me.chkShowLegend, Me.chkShowHandles, Me.chkHighlightProf, Me.chkShowRapids, Me.chkShowNibble, Me.chkShowSolid, Me.chkWhitBackground, Me.bbViewFull, Me.bbViewWindow, Me.bbViewZoomIn, Me.bbViewZoomOut, Me.bbViewPrevious, Me.bbViewRefresh, Me.bbViewEntityList, Me.bbViewCodeViewer, Me.bbViewHotspot, Me.bbViewTravel, Me.sbViewOptions, Me.BarShowStock, Me.BarShowWorkzones, Me.BarShowTableGraphics, Me.BarShowToolpathDashed, Me.BarShowProfileMarkers, Me.BarShowEndpoints, Me.BarShowInstanceText, Me.BarShowLegend, Me.BarShowHandles, Me.BarHighlightProfiles, Me.BarShowRapidMoves, Me.BarShowNibbleHits, Me.BarShowSolidHits, Me.BarSaveLastUsed, Me.BarUseWhiteBG, Me.bbCreateLine, Me.bbCreateArc, Me.bbCreateHole, Me.bbCreatePoint, Me.bbRubberBand, Me.bbCreateBoundingBox, Me.bbAssociate, Me.bbAutoPunch, Me.bbManualLead, Me.bbAutoLead, Me.bbNotch, Me.bbShakerTab, Me.bbCommad, Me.bbSlit, Me.bbLinearCler, Me.bbAreaClear, Me.bbShapeLIbrary, Me.bbTransformMove, Me.bbTransFormCopy, Me.bbTransFormScale, Me.bbTRansformMirror, Me.bbTransformRotate, Me.bbModTrimExtend, Me.bbModSplit, Me.bbModFillet, Me.bbModChampher, Me.bbModDropStop, Me.bbModChainCut, Me.bbModCutBack, Me.bbModZonesManage, Me.bbModZonesExtract, Me.bbModClamps, Me.bbModReposition, Me.bbEditProject, Me.bbModIndvHIts, Me.bbSequenceChain, Me.bbSequemceUnchain, Me.bbSequenceRevOrder, Me.bbSeqManOrder, Me.bbConfigMan, Me.bbNesting, Me.bbCodeView, Me.bbCadToCode, Me.bbRemnant, Me.bbExport, Me.bbMacroExecute, Me.BarDockingMenuItem1, Me.BarSubItem1, Me.BarSubItem2, Me.BarStaticItem1, Me.BarStaticItem2, Me.BarButtonItem1, Me.BarButtonItem2, Me.BarButtonItem3, Me.BarButtonItem5, Me.BarButtonItem6, Me.BarButtonItem7, Me.BarButtonItem8, Me.BarButtonItem9, Me.ribG_NestingParts, Me.barSnapResolution, Me.bbWallOfset, Me.StstausPlaceHoilder, Me.BarButtonItem11, Me.BarButtonItem12, Me.bbCreatePattern, Me.bbCreateInstance, Me.bbTrueShape, Me.bbManulNestingGrid, Me.bbStaggerNest, Me.bbSkeltonCutOff, Me.bbCMDB, Me.bbEWM, Me.bbAdminDumpModel, Me.bbLogFileRecord, Me.bbLogFileStop, Me.bbbLogFilePlay, Me.bbExecutePortal, Me.BarEditItem1, Me.BarListItem1, Me.barRecentFiles, Me.BarListItem2, Me.BarSubItem4, Me.BarStaticItem3, Me.BarSubItem3, Me.mnuMeasue, Me.mnuProperties, Me.BarStaticItem6, Me.BarStaticItem7, Me.BarSubItem5, Me.bbInquire, Me.bbNestingDefaults, Me.BarButtonItem13, Me.bbManualNestAddPart, Me.bbiTools, Me.bbiSetLayer, Me.bbResetAppdb, Me.bbiForTesting, Me.BarButtonItem14, Me.bbiZoomToPart, Me.BarEditItem3, Me.bbiMeasure, Me.puContainerEdit, Me.BarEditItem4, Me.bbPatternBump, Me.bbShowWelcome, Me.bbiWECAD, Me.bbiCutShop, Me.bbiDeactivate, Me.bbiBenchMark, Me.BarButtonItem16, Me.beGraphicsPref, Me.BarHeaderItem1, Me.BarButtonItem17, Me.BarButtonItem18, Me.bbiFreightCarAmerica, Me.bbiDiamondLife, Me.bbiTechConnect, Me.BarButtonItem19, Me.bbiMRP, Me.bbi_Rittal, Me.bbiForm1, Me.btmHeatTransfer, Me.BarButtonItem20, Me.BarButtonItem21, Me.bbiFileManage, Me.BarButtonItem22, Me.bbiQuickSave, Me.bbiSaveAs, Me.bbiPartExtents, Me.ProfileBlend, Me.PrintEntityList, Me.PrintCrossData, Me.bbiProfileBlend, Me.bbiFlipSheet, Me.bbiMaterialList, Me.BarButtonItem23, Me.BarStaticItem4, Me.bbZoomToPart, Me.bbiMaterialColor, Me.statusWorkZone})
+        Me.RibbonControl.Items.AddRange(New DevExpress.XtraBars.BarItem() {Me.RibbonControl.ExpandCollapseItem, Me.iNew, Me.iOpen, Me.iSave, Me.iSaveAs, Me.iExit, Me.iHelp, Me.iAbout, Me.statusLocation, Me.statusActiveLayer, Me.rgbiSkins, Me.statusSelection, Me.statusDate, Me.statusTime, Me.iOpenPDB, Me.iMerge, Me.iExportCNC, Me.iPrintGraphics, Me.iPrintTools, Me.iPrintNest, Me.iUndo, Me.iRedo, Me.iDelete, Me.iPurge, Me.iChangeTool, Me.iChangeAttrib, Me.iChangeEntities, Me.iHolePattern, Me.iLabels, Me.iDeletePattern, Me.iExplodePattern, Me.iDisAssociate, Me.iFeatureAdd, Me.iFeatureExtract, Me.iFeatureInsert, Me.iFeatureRemove, Me.chkShowStock, Me.chkShowZones, Me.chkShowTable, Me.chkShowToolpath, Me.chkShowProfiles, Me.chkShowEndPoints, Me.chkShowInstance, Me.chkShowLegend, Me.chkShowHandles, Me.chkHighlightProf, Me.chkShowRapids, Me.chkShowNibble, Me.chkShowSolid, Me.chkWhitBackground, Me.bbViewFull, Me.bbViewWindow, Me.bbViewZoomIn, Me.bbViewZoomOut, Me.bbViewPrevious, Me.bbViewRefresh, Me.bbViewEntityList, Me.bbViewCodeViewer, Me.bbViewHotspot, Me.bbViewTravel, Me.sbViewOptions, Me.BarShowStock, Me.BarShowWorkzones, Me.BarShowTableGraphics, Me.BarShowToolpathDashed, Me.BarShowProfileMarkers, Me.BarShowEndpoints, Me.BarShowInstanceText, Me.BarShowLegend, Me.BarShowHandles, Me.BarHighlightProfiles, Me.BarShowRapidMoves, Me.BarShowNibbleHits, Me.BarShowSolidHits, Me.BarSaveLastUsed, Me.BarUseWhiteBG, Me.bbCreateLine, Me.bbCreateArc, Me.bbCreateHole, Me.bbCreatePoint, Me.bbRubberBand, Me.bbCreateBoundingBox, Me.bbAssociate, Me.bbAutoPunch, Me.bbManualLead, Me.bbAutoLead, Me.bbNotch, Me.bbShakerTab, Me.bbCommad, Me.bbSlit, Me.bbLinearCler, Me.bbAreaClear, Me.bbShapeLIbrary, Me.bbTransformMove, Me.bbTransFormCopy, Me.bbTransFormScale, Me.bbTRansformMirror, Me.bbTransformRotate, Me.bbModTrimExtend, Me.bbModSplit, Me.bbModFillet, Me.bbModChampher, Me.bbModDropStop, Me.bbModChainCut, Me.bbModCutBack, Me.bbModZonesManage, Me.bbModZonesExtract, Me.bbModClamps, Me.bbModReposition, Me.bbEditProject, Me.bbModIndvHIts, Me.bbSequenceChain, Me.bbSequemceUnchain, Me.bbSequenceRevOrder, Me.bbSeqManOrder, Me.bbConfigMan, Me.bbNesting, Me.bbCodeView, Me.bbCadToCode, Me.bbRemnant, Me.bbExport, Me.bbMacroExecute, Me.BarDockingMenuItem1, Me.BarSubItem1, Me.BarSubItem2, Me.BarStaticItem1, Me.BarStaticItem2, Me.BarButtonItem1, Me.BarButtonItem2, Me.BarButtonItem3, Me.BarButtonItem5, Me.BarButtonItem6, Me.BarButtonItem7, Me.BarButtonItem8, Me.BarButtonItem9, Me.ribG_NestingParts, Me.barSnapResolution, Me.bbWallOfset, Me.StstausPlaceHoilder, Me.BarButtonItem11, Me.BarButtonItem12, Me.bbCreatePattern, Me.bbCreateInstance, Me.bbTrueShape, Me.bbManulNestingGrid, Me.bbStaggerNest, Me.bbSkeltonCutOff, Me.bbCMDB, Me.bbEWM, Me.bbAdminDumpModel, Me.bbLogFileRecord, Me.bbLogFileStop, Me.bbbLogFilePlay, Me.bbExecutePortal, Me.BarEditItem1, Me.BarListItem1, Me.barRecentFiles, Me.BarListItem2, Me.BarSubItem4, Me.BarStaticItem3, Me.BarSubItem3, Me.mnuMeasue, Me.mnuProperties, Me.BarStaticItem6, Me.BarStaticItem7, Me.BarSubItem5, Me.bbInquire, Me.bbNestingDefaults, Me.BarButtonItem13, Me.bbManualNestAddPart, Me.bbiTools, Me.bbiSetLayer, Me.bbResetAppdb, Me.bbiForTesting, Me.BarButtonItem14, Me.bbiZoomToPart, Me.BarEditItem3, Me.bbiMeasure, Me.puContainerEdit, Me.BarEditItem4, Me.bbPatternBump, Me.bbShowWelcome, Me.bbiWECAD, Me.bbiCutShop, Me.bbiDeactivate, Me.bbiBenchMark, Me.BarButtonItem16, Me.beGraphicsPref, Me.BarHeaderItem1, Me.BarButtonItem17, Me.BarButtonItem18, Me.bbiFreightCarAmerica, Me.bbiDiamondLife, Me.bbiTechConnect, Me.BarButtonItem19, Me.bbiMRP, Me.bbi_Rittal, Me.bbiForm1, Me.btmHeatTransfer, Me.BarButtonItem20, Me.BarButtonItem21, Me.bbiFileManage, Me.BarButtonItem22, Me.bbiQuickSave, Me.bbiSaveAs, Me.bbiPartExtents, Me.ProfileBlend, Me.PrintEntityList, Me.PrintCrossData, Me.bbiProfileBlend, Me.bbiFlipSheet, Me.bbiMaterialList, Me.BarButtonItem23, Me.BarStaticItem4, Me.bbZoomToPart, Me.bbiMaterialColor, Me.statusWorkZone, Me.BarButtonItem24})
         Me.RibbonControl.LargeImages = Me.ribbonImageCollectionLarge
         Me.RibbonControl.Location = New System.Drawing.Point(0, 0)
-        Me.RibbonControl.MaxItemId = 437
+        Me.RibbonControl.MaxItemId = 438
         Me.RibbonControl.Name = "RibbonControl"
         Me.RibbonControl.OptionsCustomizationForm.FormIcon = CType(resources.GetObject("resource.FormIcon"), System.Drawing.Icon)
         Me.RibbonControl.PageHeaderItemLinks.Add(Me.iAbout)
@@ -1777,11 +1779,11 @@ Partial Class frmMain
         Me.bbConfigMan.Id = 211
         Me.bbConfigMan.ImageOptions.LargeImageIndex = 176
         Me.bbConfigMan.Name = "bbConfigMan"
-        ToolTipTitleItem1.Text = "Configuration Manager"
-        ToolTipItem1.LeftIndent = 6
-        SuperToolTip1.Items.Add(ToolTipTitleItem1)
-        SuperToolTip1.Items.Add(ToolTipItem1)
-        Me.bbConfigMan.SuperTip = SuperToolTip1
+        ToolTipTitleItem9.Text = "Configuration Manager"
+        ToolTipItem11.LeftIndent = 6
+        SuperToolTip11.Items.Add(ToolTipTitleItem9)
+        SuperToolTip11.Items.Add(ToolTipItem11)
+        Me.bbConfigMan.SuperTip = SuperToolTip11
         '
         'bbNesting
         '
@@ -2270,13 +2272,13 @@ Partial Class frmMain
         Me.bbShowWelcome.Id = 385
         Me.bbShowWelcome.ImageOptions.LargeImageIndex = 203
         Me.bbShowWelcome.Name = "bbShowWelcome"
-        ToolTipTitleItem2.Text = "Show Welcome Dilaog"
-        ToolTipItem2.LeftIndent = 6
-        ToolTipItem2.Text = "This button displys the Welcome dialog that appears when you first execute the ap" &
+        ToolTipTitleItem10.Text = "Show Welcome Dilaog"
+        ToolTipItem12.LeftIndent = 6
+        ToolTipItem12.Text = "This button displys the Welcome dialog that appears when you first execute the ap" &
     "plicatuon."
-        SuperToolTip2.Items.Add(ToolTipTitleItem2)
-        SuperToolTip2.Items.Add(ToolTipItem2)
-        Me.bbShowWelcome.SuperTip = SuperToolTip2
+        SuperToolTip12.Items.Add(ToolTipTitleItem10)
+        SuperToolTip12.Items.Add(ToolTipItem12)
+        Me.bbShowWelcome.SuperTip = SuperToolTip12
         '
         'bbiWECAD
         '
@@ -2298,12 +2300,12 @@ Partial Class frmMain
         Me.bbiDeactivate.Id = 389
         Me.bbiDeactivate.ImageOptions.LargeImageIndex = 206
         Me.bbiDeactivate.Name = "bbiDeactivate"
-        ToolTipTitleItem3.Text = "DeActivate"
-        ToolTipItem3.LeftIndent = 6
-        ToolTipItem3.Text = "Deactivate the licnse on This PC in order to instal WE-CIMl and license a new PC"
-        SuperToolTip3.Items.Add(ToolTipTitleItem3)
-        SuperToolTip3.Items.Add(ToolTipItem3)
-        Me.bbiDeactivate.SuperTip = SuperToolTip3
+        ToolTipTitleItem11.Text = "DeActivate"
+        ToolTipItem13.LeftIndent = 6
+        ToolTipItem13.Text = "Deactivate the licnse on This PC in order to instal WE-CIMl and license a new PC"
+        SuperToolTip13.Items.Add(ToolTipTitleItem11)
+        SuperToolTip13.Items.Add(ToolTipItem13)
+        Me.bbiDeactivate.SuperTip = SuperToolTip13
         '
         'bbiBenchMark
         '
@@ -2320,9 +2322,9 @@ Partial Class frmMain
         Me.BarButtonItem16.ImageOptions.Image = CType(resources.GetObject("BarButtonItem16.ImageOptions.Image"), System.Drawing.Image)
         Me.BarButtonItem16.ImageOptions.LargeImage = Global.FabV25_WIN8.My.Resources.Resources.reset
         Me.BarButtonItem16.Name = "BarButtonItem16"
-        ToolTipItem4.Text = "Rsets the last PDB setting in the registry"
-        SuperToolTip4.Items.Add(ToolTipItem4)
-        Me.BarButtonItem16.SuperTip = SuperToolTip4
+        ToolTipItem14.Text = "Rsets the last PDB setting in the registry"
+        SuperToolTip14.Items.Add(ToolTipItem14)
+        Me.BarButtonItem16.SuperTip = SuperToolTip14
         '
         'beGraphicsPref
         '
@@ -2967,6 +2969,7 @@ Partial Class frmMain
         Me.ViewZoomPageGroup.ItemLinks.Add(Me.bbViewZoomOut)
         Me.ViewZoomPageGroup.ItemLinks.Add(Me.bbViewPrevious)
         Me.ViewZoomPageGroup.ItemLinks.Add(Me.bbViewRefresh)
+        Me.ViewZoomPageGroup.ItemLinks.Add(Me.BarButtonItem24)
         Me.ViewZoomPageGroup.Name = "ViewZoomPageGroup"
         Me.ViewZoomPageGroup.ShowCaptionButton = False
         Me.ViewZoomPageGroup.Text = "Zoom"
@@ -3164,12 +3167,12 @@ Partial Class frmMain
         'rpgCustomMacros
         '
         Me.rpgCustomMacros.Name = "rpgCustomMacros"
-        ToolTipTitleItem4.Text = "Add an Icon"
-        ToolTipItem5.LeftIndent = 6
-        ToolTipItem5.Text = "Click the arrows in the lower right corner to add " & Global.Microsoft.VisualBasic.ChrW(13) & Global.Microsoft.VisualBasic.ChrW(10) & "Macros to the ToolBar"
-        SuperToolTip5.Items.Add(ToolTipTitleItem4)
-        SuperToolTip5.Items.Add(ToolTipItem5)
-        Me.rpgCustomMacros.SuperTip = SuperToolTip5
+        ToolTipTitleItem12.Text = "Add an Icon"
+        ToolTipItem15.LeftIndent = 6
+        ToolTipItem15.Text = "Click the arrows in the lower right corner to add " & Global.Microsoft.VisualBasic.ChrW(13) & Global.Microsoft.VisualBasic.ChrW(10) & "Macros to the ToolBar"
+        SuperToolTip15.Items.Add(ToolTipTitleItem12)
+        SuperToolTip15.Items.Add(ToolTipItem15)
+        Me.rpgCustomMacros.SuperTip = SuperToolTip15
         Me.rpgCustomMacros.Text = "Custom Macros"
         '
         'AdminRibbonPage
@@ -3502,10 +3505,10 @@ Partial Class frmMain
         Me.tbView.CanOverflow = False
         Me.tbView.Dock = System.Windows.Forms.DockStyle.None
         Me.tbView.ImageScalingSize = New System.Drawing.Size(24, 24)
-        Me.tbView.Items.AddRange(New System.Windows.Forms.ToolStripItem() {Me.tbViewFull, Me.tbViewWindow, Me.tbViewZoomIn, Me.tbViewZoomOut, Me.tbViewPrevious, Me.tbViewRefresh, Me.tbViewSetTools, Me.tbViewSetLayers, Me.tbViewSelHide, Me.tbViewSelShow})
+        Me.tbView.Items.AddRange(New System.Windows.Forms.ToolStripItem() {Me.tbViewFull, Me.tbViewWindow, Me.tbViewZoomIn, Me.tbViewZoomOut, Me.tbViewPrevious, Me.tbViewRefresh, Me.tbViewZoomToPart, Me.tbViewSetTools, Me.tbViewSetLayers, Me.tbViewSelHide, Me.tbViewSelShow})
         Me.tbView.Location = New System.Drawing.Point(3, 0)
         Me.tbView.Name = "tbView"
-        Me.tbView.Size = New System.Drawing.Size(292, 31)
+        Me.tbView.Size = New System.Drawing.Size(320, 31)
         Me.tbView.TabIndex = 3
         '
         'tbViewFull
@@ -3568,6 +3571,16 @@ Partial Class frmMain
         Me.tbViewRefresh.Text = "ToolStripButton4"
         Me.tbViewRefresh.ToolTipText = "View Refresh"
         '
+        'tbViewZoomToPart
+        '
+        Me.tbViewZoomToPart.DisplayStyle = System.Windows.Forms.ToolStripItemDisplayStyle.Image
+        Me.tbViewZoomToPart.Image = CType(resources.GetObject("tbViewZoomToPart.Image"), System.Drawing.Image)
+        Me.tbViewZoomToPart.ImageTransparentColor = System.Drawing.Color.Magenta
+        Me.tbViewZoomToPart.Name = "tbViewZoomToPart"
+        Me.tbViewZoomToPart.Size = New System.Drawing.Size(28, 28)
+        Me.tbViewZoomToPart.Text = "ToolStripButton1"
+        Me.tbViewZoomToPart.ToolTipText = "Zoom To Part"
+        '
         'tbViewSetTools
         '
         Me.tbViewSetTools.DisplayStyle = System.Windows.Forms.ToolStripItemDisplayStyle.Image
@@ -3617,7 +3630,7 @@ Partial Class frmMain
         Me.tbSelect.GripMargin = New System.Windows.Forms.Padding(6)
         Me.tbSelect.ImageScalingSize = New System.Drawing.Size(24, 24)
         Me.tbSelect.Items.AddRange(New System.Windows.Forms.ToolStripItem() {Me.tbSelect_Enable, Me.tbSelect_Layers, Me.tbSelect_Tools, Me.tbSelect_Lines, Me.tbSelect_Arcs, Me.tbSelect_Circle, Me.tbSelect_Holes, Me.tbSelect_Points, Me.tbSelect_Command, Me.tbSelect_Profiles, Me.tbSelect_Features, Me.tbSelect_ByWindow, Me.tbSelect_AddAllByFilter, Me.tbSelect_RemoveAllByFilter, Me.tbSelect_All, Me.tbSelect_RemoveAll, Me.tbSelect_HotDot})
-        Me.tbSelect.Location = New System.Drawing.Point(366, 0)
+        Me.tbSelect.Location = New System.Drawing.Point(394, 0)
         Me.tbSelect.Name = "tbSelect"
         Me.tbSelect.Size = New System.Drawing.Size(500, 32)
         Me.tbSelect.TabIndex = 3
@@ -3934,7 +3947,7 @@ Partial Class frmMain
         Me.tbUndo.GripMargin = New System.Windows.Forms.Padding(6)
         Me.tbUndo.ImageScalingSize = New System.Drawing.Size(24, 24)
         Me.tbUndo.Items.AddRange(New System.Windows.Forms.ToolStripItem() {Me.tbUndo_Undo, Me.tbUndo_Redo})
-        Me.tbUndo.Location = New System.Drawing.Point(984, 0)
+        Me.tbUndo.Location = New System.Drawing.Point(1043, 0)
         Me.tbUndo.Name = "tbUndo"
         Me.HelpProvider1.SetShowHelp(Me.tbUndo, True)
         Me.tbUndo.Size = New System.Drawing.Size(76, 31)
@@ -4147,6 +4160,14 @@ Partial Class frmMain
         Me.dpModify.SavedIndex = 0
         Me.dpModify.Size = New System.Drawing.Size(200, 550)
         Me.dpModify.Visibility = DevExpress.XtraBars.Docking.DockVisibility.Hidden
+        '
+        'BarButtonItem24
+        '
+        Me.BarButtonItem24.Caption = "Zoom To Part"
+        Me.BarButtonItem24.Hint = "Zoom To Part"
+        Me.BarButtonItem24.Id = 437
+        Me.BarButtonItem24.ImageOptions.LargeImage = CType(resources.GetObject("BarButtonItem24.ImageOptions.LargeImage"), System.Drawing.Image)
+        Me.BarButtonItem24.Name = "BarButtonItem24"
         '
         'frmMain
         '
@@ -4647,4 +4668,6 @@ Partial Class frmMain
     Friend WithEvents tbUndo_Undo As ToolStripButton
     Friend WithEvents tbUndo_Redo As ToolStripButton
     Friend WithEvents statusWorkZone As BarStaticItem
+    Friend WithEvents tbViewZoomToPart As ToolStripButton
+    Friend WithEvents BarButtonItem24 As BarButtonItem
 End Class

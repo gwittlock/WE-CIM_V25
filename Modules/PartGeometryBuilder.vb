@@ -1954,7 +1954,6 @@ Public Module PartGeometryBuilder
         Return False
 
     End Function
-
     Private Function GetCleanArcArcIntersections(
     arcA As GeoArc,
     arcB As GeoArc) As List(Of (X As Double, Y As Double))
@@ -1972,154 +1971,15 @@ Public Module PartGeometryBuilder
 
         End If
 
-        Dim rA As Double = arcA.Radius
-        Dim rB As Double = arcB.Radius
-
-        If rA <= 0.0 OrElse rB <= 0.0 OrElse
-       Double.IsNaN(rA) OrElse Double.IsNaN(rB) OrElse
-       Double.IsInfinity(rA) OrElse Double.IsInfinity(rB) Then
-
-            Return result
-
-        End If
-
-        Dim dx As Double =
-        arcB.Center.X - arcA.Center.X
-
-        Dim dy As Double =
-        arcB.Center.Y - arcA.Center.Y
-
-        Dim distance As Double =
-        Math.Sqrt(dx * dx + dy * dy)
-
-        Const minimumCenterDistance As Double = 0.000000000001
-
-        If Double.IsNaN(distance) OrElse
-       Double.IsInfinity(distance) Then
-
-            Return result
-
-        End If
-
-        ' Concentric circles have no discrete intersections.
-        '
-        ' Coincident supporting circles have infinitely many
-        ' intersections and therefore no unique geometric
-        ' target for a Clean Tolerance correction.
-        '
-        ' Also reject numerically near-coincident centers.
-        If distance <= minimumCenterDistance Then
-            Return result
-        End If
-
-        Dim radiusSum As Double = rA + rB
-        Dim radiusDifference As Double = Math.Abs(rA - rB)
-
-        If Double.IsNaN(radiusSum) OrElse
-       Double.IsInfinity(radiusSum) Then
-
-            Return result
-
-        End If
-
-        ' Circles are externally separated.
-        If distance > radiusSum Then
-            Return result
-        End If
-
-        ' One circle is contained inside the other.
-        If distance < radiusDifference Then
-            Return result
-        End If
-
-        ' Unit vector between circle centers.
-        Dim ux As Double = dx / distance
-        Dim uy As Double = dy / distance
-
-        ' Distance from center A to the intersection chord.
-        Dim a As Double =
-        ((rA - rB) * (rA + rB) +
-         distance * distance) / (2.0 * distance)
-
-        If Double.IsNaN(a) OrElse
-       Double.IsInfinity(a) Then
-
-            Return result
-
-        End If
-
-        ' Midpoint of the intersection chord.
-        Dim baseX As Double =
-        arcA.Center.X + a * ux
-
-        Dim baseY As Double =
-        arcA.Center.Y + a * uy
-
-        ' Half-length of the intersection chord.
-        Dim hSquared As Double =
-        (rA - a) * (rA + a)
-
-        ' Do not manufacture a tangent intersection
-        ' by clamping a negative squared chord length.
-        If Double.IsNaN(hSquared) OrElse
-       Double.IsInfinity(hSquared) OrElse
-       hSquared < 0.0 Then
-
-            Return result
-
-        End If
-
-        Dim h As Double =
-        Math.Sqrt(hSquared)
-
-        ' First intersection.
-        Dim x1 As Double = baseX - uy * h
-        Dim y1 As Double = baseY + ux * h
-
-        If Double.IsNaN(x1) OrElse
-       Double.IsNaN(y1) OrElse
-       Double.IsInfinity(x1) OrElse
-       Double.IsInfinity(y1) Then
-
-            Return result
-
-        End If
-
-        result.Add((x1, y1))
-
-        ' A tangent produces only one intersection.
-        ' Preserve distinct intersections for
-        ' subsequent ambiguity resolution.
-        If h > 0.0 Then
-
-            Dim x2 As Double = baseX + uy * h
-            Dim y2 As Double = baseY - ux * h
-
-            If Double.IsNaN(x2) OrElse
-           Double.IsNaN(y2) OrElse
-           Double.IsInfinity(x2) OrElse
-           Double.IsInfinity(y2) Then
-
-                result.Clear()
-                Return result
-
-            End If
-
-            ' Avoid duplicate coordinates caused
-            ' by floating-point representation.
-            If x2 <> x1 OrElse y2 <> y1 Then
-
-                result.Add((x2, y2))
-
-            End If
-
-        End If
-
-        Return result
+        Return ToolShapes.Geometry2D.GetSupportingCircleIntersections(
+        arcA.Center.X,
+        arcA.Center.Y,
+        arcA.Radius,
+        arcB.Center.X,
+        arcB.Center.Y,
+        arcB.Radius)
 
     End Function
-
-
     Private Function GetCleanLineArcIntersections(
     line As GeoLine,
     arc As GeoArc) As List(Of (X As Double, Y As Double))
@@ -2138,142 +1998,16 @@ Public Module PartGeometryBuilder
 
         End If
 
-        If arc.Radius <= 0.0 OrElse
-       Double.IsNaN(arc.Radius) OrElse
-       Double.IsInfinity(arc.Radius) Then
-
-            Return result
-
-        End If
-
-        Const minimumLength As Double = 0.000000000001
-
-        Dim dx As Double =
-        line.EndPoint.X - line.StartPoint.X
-
-        Dim dy As Double =
-        line.EndPoint.Y - line.StartPoint.Y
-
-        Dim length As Double =
-        Math.Sqrt(dx * dx + dy * dy)
-
-        If length <= minimumLength OrElse
-       Double.IsNaN(length) OrElse
-       Double.IsInfinity(length) Then
-
-            Return result
-
-        End If
-
-        ' Unit vector along the supporting line.
-        Dim ux As Double = dx / length
-        Dim uy As Double = dy / length
-
-        ' Vector from line origin to circle center.
-        Dim cx As Double =
-        arc.Center.X - line.StartPoint.X
-
-        Dim cy As Double =
-        arc.Center.Y - line.StartPoint.Y
-
-        ' Project the circle center onto the line.
-        Dim projection As Double =
-        cx * ux + cy * uy
-
-        If Double.IsNaN(projection) OrElse
-       Double.IsInfinity(projection) Then
-
-            Return result
-
-        End If
-
-        Dim closestX As Double =
-        line.StartPoint.X + projection * ux
-
-        Dim closestY As Double =
-        line.StartPoint.Y + projection * uy
-
-        ' Perpendicular distance to the supporting line.
-        Dim distance As Double =
-        Math.Abs(cx * uy - cy * ux)
-
-        If Double.IsNaN(distance) OrElse
-       Double.IsInfinity(distance) Then
-
-            Return result
-
-        End If
-
-        ' Do not manufacture an intersection when
-        ' the supporting line lies outside the circle.
-        If distance > arc.Radius Then
-            Return result
-        End If
-
-        ' Distance from the projection to either
-        ' theoretical intersection.
-        Dim offsetSquared As Double =
-        (arc.Radius - distance) *
-        (arc.Radius + distance)
-
-        If Double.IsNaN(offsetSquared) OrElse
-       Double.IsInfinity(offsetSquared) OrElse
-       offsetSquared < 0.0 Then
-
-            Return result
-
-        End If
-
-        Dim offset As Double =
-        Math.Sqrt(offsetSquared)
-
-        ' First intersection.
-        Dim x1 As Double = closestX + offset * ux
-        Dim y1 As Double = closestY + offset * uy
-
-        If Double.IsNaN(x1) OrElse
-       Double.IsNaN(y1) OrElse
-       Double.IsInfinity(x1) OrElse
-       Double.IsInfinity(y1) Then
-
-            Return result
-
-        End If
-
-        result.Add((x1, y1))
-
-        ' A tangent produces only one intersection.
-        ' Preserve distinct intersections for
-        ' subsequent ambiguity resolution.
-        If offset > 0.0 Then
-
-            Dim x2 As Double = closestX - offset * ux
-            Dim y2 As Double = closestY - offset * uy
-
-            If Double.IsNaN(x2) OrElse
-           Double.IsNaN(y2) OrElse
-           Double.IsInfinity(x2) OrElse
-           Double.IsInfinity(y2) Then
-
-                result.Clear()
-                Return result
-
-            End If
-
-            ' Avoid duplicate coordinates caused
-            ' by floating-point representation.
-            If x2 <> x1 OrElse y2 <> y1 Then
-
-                result.Add((x2, y2))
-
-            End If
-
-        End If
-
-        Return result
+        Return ToolShapes.Geometry2D.GetSupportingLineCircleIntersections(
+        line.StartPoint.X,
+        line.StartPoint.Y,
+        line.EndPoint.X,
+        line.EndPoint.Y,
+        arc.Center.X,
+        arc.Center.Y,
+        arc.Radius)
 
     End Function
-
 
     Private Function CanMoveCleanArcEndpoint(
     arc As GeoArc,

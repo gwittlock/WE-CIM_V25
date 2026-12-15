@@ -3435,10 +3435,16 @@ Public Module modEdit
             Dim endPt = arc.EndPoint
             Dim center = arc.Center
 
+            Dim startAngle As Double = arc.StartAngle
+            Dim endAngle As Double = arc.EndAngle
+
             Return Sub()
                        arc.StartPoint = startPt
                        arc.EndPoint = endPt
                        arc.Center = center
+
+                       arc.StartAngle = startAngle
+                       arc.EndAngle = endAngle
                    End Sub
 
         ElseIf TypeOf entity Is GeoCircle Then
@@ -3488,10 +3494,13 @@ Public Module modEdit
 
             Dim contour = DirectCast(feature, ContourFeature)
             Dim path As IPath2D = contour.Path
+            Dim isLogicallyClosed As Boolean = contour.IsLogicallyClosed
 
-            ' Move replaces the path, never mutating its original segments.
+            ' Move and Trim/Extend replace the path,
+            ' never mutating its original segments.
             Return Sub()
                        contour.Path = path
+                       contour.IsLogicallyClosed = isLogicallyClosed
                    End Sub
 
         ElseIf TypeOf feature Is AreaClearFeature Then
@@ -4186,13 +4195,13 @@ Public Module modEdit
         End Try
 
     End Function
-
-
     Public Function CreateMultipleGeometryWithUndo(Of T As Class)(
     history As UndoRedoHistory,
     collection As List(Of T),
     newEntities As IEnumerable(Of T),
-    historyLabel As String) As Boolean
+    historyLabel As String,
+    Optional workZoneAssignments As List(Of MM3WorkZoneAssignment) = Nothing,
+    Optional workZoneIndex As Integer? = Nothing) As Boolean
 
         If history Is Nothing OrElse
        history.IsBusy OrElse
@@ -4203,18 +4212,31 @@ Public Module modEdit
 
         End If
 
+        If workZoneIndex.HasValue Then
+
+            If workZoneAssignments Is Nothing OrElse
+           workZoneIndex.Value < 0 Then
+
+                Return False
+
+            End If
+
+        End If
+
         Dim itemsToAdd As List(Of T) = newEntities.ToList()
 
         If itemsToAdd.Count = 0 Then Return False
 
-        ' Validate all objects before modifying the collection.
+        Dim assignmentsToAdd As New List(Of MM3WorkZoneAssignment)
+
+        'Validate all objects before modifying the model.
         For i As Integer = 0 To itemsToAdd.Count - 1
 
             Dim item As T = itemsToAdd(i)
 
             If item Is Nothing Then Return False
 
-            ' Reject objects already in the collection.
+            'Reject objects already in the collection.
             If collection.Any(
             Function(existing)
                 Return Object.ReferenceEquals(existing, item)
@@ -4224,7 +4246,7 @@ Public Module modEdit
 
             End If
 
-            ' Reject duplicate objects within the new collection.
+            'Reject duplicate objects within the new collection.
             For j As Integer = 0 To i - 1
 
                 If Object.ReferenceEquals(itemsToAdd(j), item) Then
@@ -4233,17 +4255,72 @@ Public Module modEdit
 
             Next
 
+            If workZoneAssignments IsNot Nothing Then
+
+                'Reject an object that already has an assignment.
+                If workZoneAssignments.Any(
+                Function(assignment)
+                    Return assignment IsNot Nothing AndAlso
+                        Object.ReferenceEquals(
+                            assignment.Entity, item)
+                End Function) Then
+
+                    Return False
+
+                End If
+
+            End If
+
+            If workZoneIndex.HasValue Then
+
+                Dim selectableEntity As isSelectable =
+                TryCast(item, isSelectable)
+
+                If selectableEntity Is Nothing Then Return False
+
+                assignmentsToAdd.Add(
+                New MM3WorkZoneAssignment With {
+                    .Entity = selectableEntity,
+                    .WorkZoneIndex = workZoneIndex.Value
+                })
+
+            End If
+
         Next
 
-        Dim originalItems As List(Of T) = collection.ToList()
+        'Capture the original model state.
+        Dim originalItems As List(Of T) =
+        collection.ToList()
+
+        Dim originalAssignments As List(Of MM3WorkZoneAssignment) =
+        Nothing
+
+        If workZoneAssignments IsNot Nothing Then
+            originalAssignments = workZoneAssignments.ToList()
+        End If
 
         Dim committed As Boolean = False
 
         Try
 
+            'Insert the new geometry.
             collection.AddRange(itemsToAdd)
 
-            Dim resultingItems As List(Of T) = collection.ToList()
+            'Insert the corresponding WorkZone assignments.
+            If workZoneAssignments IsNot Nothing Then
+                workZoneAssignments.AddRange(assignmentsToAdd)
+            End If
+
+            'Capture the resulting model state.
+            Dim resultingItems As List(Of T) =
+            collection.ToList()
+
+            Dim resultingAssignments As List(Of MM3WorkZoneAssignment) =
+            Nothing
+
+            If workZoneAssignments IsNot Nothing Then
+                resultingAssignments = workZoneAssignments.ToList()
+            End If
 
             committed = history.RecordAppliedEdit(
             historyLabel,
@@ -4251,6 +4328,13 @@ Public Module modEdit
 
                 collection.Clear()
                 collection.AddRange(originalItems)
+
+                If workZoneAssignments IsNot Nothing Then
+
+                    workZoneAssignments.Clear()
+                    workZoneAssignments.AddRange(originalAssignments)
+
+                End If
 
                 Return True
 
@@ -4260,6 +4344,13 @@ Public Module modEdit
                 collection.Clear()
                 collection.AddRange(resultingItems)
 
+                If workZoneAssignments IsNot Nothing Then
+
+                    workZoneAssignments.Clear()
+                    workZoneAssignments.AddRange(resultingAssignments)
+
+                End If
+
                 Return True
 
             End Function)
@@ -4268,10 +4359,19 @@ Public Module modEdit
 
         Finally
 
+            'Restore the original model if the transaction
+            'could not be recorded.
             If Not committed Then
 
                 collection.Clear()
                 collection.AddRange(originalItems)
+
+                If workZoneAssignments IsNot Nothing Then
+
+                    workZoneAssignments.Clear()
+                    workZoneAssignments.AddRange(originalAssignments)
+
+                End If
 
             End If
 
@@ -6493,65 +6593,23 @@ Public Module modEdit
 #End Region
 
 #Region "Geometry Creation Transaction"
-
     Public Function CreateGeometryWithUndo(Of T As Class)(
-        history As UndoRedoHistory,
-        collection As List(Of T),
-        newEntity As T,
-        historyLabel As String) As Boolean
+    history As UndoRedoHistory,
+    collection As List(Of T),
+    newEntity As T,
+    historyLabel As String,
+    Optional workZoneAssignments As List(Of MM3WorkZoneAssignment) = Nothing,
+    Optional workZoneIndex As Integer? = Nothing) As Boolean
 
-        If history Is Nothing OrElse
-           history.IsBusy OrElse
-           collection Is Nothing OrElse
-           newEntity Is Nothing Then Return False
+        If newEntity Is Nothing Then Return False
 
-        'Reject an object already present in the model.
-        If collection.Any(
-            Function(item) Object.ReferenceEquals(
-                item, newEntity)) Then Return False
-
-        'Capture the original collection.
-        Dim originalItems As List(Of T) =
-            collection.ToList()
-
-        Dim committed As Boolean = False
-
-        Try
-
-            'Insert the new object.
-            collection.Add(newEntity)
-
-            'Capture the resulting collection.
-            Dim resultingItems As List(Of T) =
-                collection.ToList()
-
-            committed = history.RecordAppliedEdit(
-                historyLabel,
-                Function()
-                    collection.Clear()
-                    collection.AddRange(originalItems)
-                    Return True
-                End Function,
-                Function()
-                    collection.Clear()
-                    collection.AddRange(resultingItems)
-                    Return True
-                End Function)
-
-            Return committed
-
-        Finally
-
-            'Restore the original collection if the
-            'transaction could not be recorded.
-            If Not committed Then
-
-                collection.Clear()
-                collection.AddRange(originalItems)
-
-            End If
-
-        End Try
+        Return CreateMultipleGeometryWithUndo(Of T)(
+        history,
+        collection,
+        New T() {newEntity},
+        historyLabel,
+        workZoneAssignments,
+        workZoneIndex)
 
     End Function
 
@@ -7649,6 +7707,590 @@ Public Module modEdit
         Debug.WriteLine($"Failed: {failed}")
         Debug.WriteLine("====================================")
 
+    End Sub
+
+    Public Function AssignWorkZoneWithUndo(
+    history As UndoRedoHistory,
+    workZoneAssignments As List(Of MM3WorkZoneAssignment),
+    entities As IEnumerable(Of isSelectable),
+    workZoneIndex As Integer) As Boolean
+
+        If history Is Nothing OrElse history.IsBusy Then Return False
+        If workZoneAssignments Is Nothing Then Return False
+        If entities Is Nothing Then Return False
+        If workZoneIndex < 0 Then Return False
+
+        '====================================================
+        ' Capture the original assignment collection.
+        '====================================================
+
+        Dim beforeAssignments As New List(Of MM3WorkZoneAssignment)(
+            workZoneAssignments)
+
+        Dim afterAssignments As New List(Of MM3WorkZoneAssignment)(
+            beforeAssignments)
+
+        Dim processedEntities As New List(Of isSelectable)
+
+        Dim changed As Boolean = False
+
+        '====================================================
+        ' Prepare the requested assignments.
+        '====================================================
+
+        For Each entity As isSelectable In entities
+
+            If entity Is Nothing Then Continue For
+
+            ' Process each resolved entity only once.
+            If processedEntities.Any(
+                Function(e) Object.ReferenceEquals(e, entity)) Then
+
+                Continue For
+
+            End If
+
+            processedEntities.Add(entity)
+
+            Dim assignmentIndex As Integer =
+                afterAssignments.FindIndex(
+                    Function(a) a IsNot Nothing AndAlso
+                        Object.ReferenceEquals(a.Entity, entity))
+
+            If assignmentIndex < 0 Then
+
+                ' Create a new assignment.
+                afterAssignments.Add(
+                    New MM3WorkZoneAssignment With {
+                        .Entity = entity,
+                        .WorkZoneIndex = workZoneIndex
+                    })
+
+                changed = True
+
+            Else
+
+                Dim existingAssignment As MM3WorkZoneAssignment =
+                    afterAssignments(assignmentIndex)
+
+                ' Already assigned to the requested WorkZone.
+                If existingAssignment.WorkZoneIndex = workZoneIndex Then
+                    Continue For
+                End If
+
+                ' Replace rather than modify the existing object.
+                ' Previous history snapshots may reference it.
+                afterAssignments(assignmentIndex) =
+                    New MM3WorkZoneAssignment With {
+                        .Entity = entity,
+                        .WorkZoneIndex = workZoneIndex
+                    }
+
+                changed = True
+
+            End If
+
+        Next
+
+        ' Do not create an empty history transaction.
+        If Not changed Then Return False
+
+        '====================================================
+        ' Apply and record the assignment transaction.
+        '====================================================
+
+        Dim committed As Boolean = False
+
+        Try
+
+            workZoneAssignments.Clear()
+            workZoneAssignments.AddRange(afterAssignments)
+            history.RecordAppliedEdit(
+                        "Assign WorkZone",
+                        Function()
+                            workZoneAssignments.Clear()
+                            workZoneAssignments.AddRange(beforeAssignments)
+                            Return True
+                        End Function,
+                        Function()
+                            workZoneAssignments.Clear()
+                            workZoneAssignments.AddRange(afterAssignments)
+                            Return True
+                        End Function)
+
+            committed = True
+
+            Return True
+
+        Finally
+
+            If Not committed Then
+
+                workZoneAssignments.Clear()
+                workZoneAssignments.AddRange(beforeAssignments)
+
+            End If
+
+        End Try
+
+    End Function
+
+
+
+    '========================================================
+    ' PART GEOMETRY TRIM/EXTEND
+    '========================================================
+
+    ' Prepare one explicitly selected endpoint change without touching
+    ' the model or allocating new geometry IDs. The target is a previously
+    ' calculated supporting-geometry intersection.
+    '
+    ' For a line, newAngleDegrees remains Nothing.
+    ' For an arc, the proposed angle is returned in GeoArc's degree units.
+    '
+    ' The caller must retain the target coordinates and original point,
+    ' and validate shared references and scope before applying any edit.
+    Private Function TryPrepareTrimExtendPartEndpoint(
+        entity As GeoEntity,
+        moveStart As Boolean,
+        targetX As Double,
+        targetY As Double,
+        ByRef originalPoint As GeoPoint,
+        ByRef newAngleDegrees As Double?) As Boolean
+
+        originalPoint = Nothing
+        newAngleDegrees = Nothing
+
+        If entity Is Nothing OrElse
+           Not IsFinite(targetX) OrElse
+           Not IsFinite(targetY) Then Return False
+
+        ' Only lines and arcs participate. Circles are excluded.
+        If Not TypeOf entity Is GeoLine AndAlso
+           Not TypeOf entity Is GeoArc Then Return False
+
+        If Not HasValidGeometryPoints(entity) Then Return False
+
+        If TypeOf entity Is GeoLine Then
+
+            Dim line = DirectCast(entity, GeoLine)
+            Dim endpoint As GeoPoint =
+                If(moveStart, line.StartPoint, line.EndPoint)
+
+            ' The unchanged solution is handled separately.
+            If endpoint.X = targetX AndAlso
+               endpoint.Y = targetY Then Return False
+
+            If Not ToolShapes.Geometry2D.CanTrimExtendLineEndpoint(
+                line.StartPoint.X,
+                line.StartPoint.Y,
+                line.EndPoint.X,
+                line.EndPoint.Y,
+                targetX,
+                targetY,
+                moveStart) Then Return False
+
+            originalPoint = endpoint
+            Return True
+
+        End If
+
+        Dim arc = DirectCast(entity, GeoArc)
+        Dim arcEndpoint As GeoPoint =
+            If(moveStart, arc.StartPoint, arc.EndPoint)
+
+        If arcEndpoint.X = targetX AndAlso
+           arcEndpoint.Y = targetY Then Return False
+
+        ' Geometry2D uses radians; GeoArc stores degrees.
+        Dim radiansPerDegree As Double = Math.PI / 180.0R
+        Dim startRadians As Double = arc.StartAngle * radiansPerDegree
+        Dim endRadians As Double = arc.EndAngle * radiansPerDegree
+        Dim proposedRadians As Double
+
+        If Not ToolShapes.Geometry2D.TryGetTrimExtendArcEndpointAngle(
+            arc.Center.X,
+            arc.Center.Y,
+            arc.Radius,
+            startRadians,
+            endRadians,
+            arc.IsClockwise,
+            targetX,
+            targetY,
+            moveStart,
+            proposedRadians) Then Return False
+
+        Dim proposedDegrees As Double = proposedRadians / radiansPerDegree
+        If Not IsFinite(proposedDegrees) Then Return False
+
+        ' Verify the actual angle representation that will be stored.
+        ' Do not introduce a collapsed or full-circle arc when converting
+        ' the validated candidate back to degrees.
+        Dim storedStart As Double =
+            If(moveStart, proposedDegrees, arc.StartAngle) * radiansPerDegree
+
+        Dim storedEnd As Double =
+            If(moveStart, arc.EndAngle, proposedDegrees) * radiansPerDegree
+
+        Dim storedSweep As Double =
+            ToolShapes.Geometry2D.GetDirectedArcSweep(
+                storedStart,
+                storedEnd,
+                arc.IsClockwise)
+
+        If Not IsFinite(storedSweep) OrElse
+           storedSweep <= 0.0R OrElse
+           storedSweep >= 2.0R * Math.PI Then Return False
+
+        originalPoint = arcEndpoint
+        newAngleDegrees = proposedDegrees
+
+        Return True
+
+    End Function
+
+    ' Apply only the endpoint changes explicitly selected by the operator.
+    ' The caller supplies the complete PartGeo scope, including entities
+    ' referenced by profiles, and owns the surrounding Undo/Redo transaction.
+    ' Unchanged solutions are omitted from changes.
+    Private Function ApplyTrimExtendPartEndpointChanges(
+        allEntities As IEnumerable(Of GeoEntity),
+        changes As IEnumerable(Of (Entity As GeoEntity,
+                                   MoveStart As Boolean,
+                                   TargetX As Double,
+                                   TargetY As Double))) As Boolean
+
+        If allEntities Is Nothing OrElse changes Is Nothing Then Return False
+
+        Dim scope As New HashSet(Of GeoEntity)(
+            allEntities.Where(Function(entity) entity IsNot Nothing))
+
+        Dim requested = changes.ToList()
+
+        If requested.Count = 0 OrElse requested.Count > 2 Then Return False
+
+        Dim changedEntities As New HashSet(Of GeoEntity)
+
+        Dim plan As New List(Of (Entity As GeoEntity,
+                                 MoveStart As Boolean,
+                                 OriginalPoint As GeoPoint,
+                                 TargetX As Double,
+                                 TargetY As Double,
+                                 NewAngleDegrees As Double?))
+
+        ' Validate the entire request before touching the model.
+        For Each request In requested
+
+            If request.Entity Is Nothing OrElse
+               Not scope.Contains(request.Entity) OrElse
+               Not changedEntities.Add(request.Entity) Then Return False
+
+            Dim originalPoint As GeoPoint = Nothing
+            Dim newAngle As Double? = Nothing
+
+            If Not TryPrepareTrimExtendPartEndpoint(
+                request.Entity,
+                request.MoveStart,
+                request.TargetX,
+                request.TargetY,
+                originalPoint,
+                newAngle) Then Return False
+
+            plan.Add((request.Entity,
+                      request.MoveStart,
+                      originalPoint,
+                      request.TargetX,
+                      request.TargetY,
+                      newAngle))
+
+        Next
+
+        Dim resolved As New List(Of (Entity As GeoEntity,
+                                     MoveStart As Boolean,
+                                     DestinationPoint As GeoPoint,
+                                     TargetX As Double,
+                                     TargetY As Double,
+                                     NewAngleDegrees As Double?))
+
+        ' Resolve point ownership using individual reference roles.
+        ' Counting entities alone would miss a point used as both an
+        ' endpoint and a stationary arc center, or as both endpoints.
+        For Each pointGroup In plan.GroupBy(Function(item) item.OriginalPoint)
+
+            Dim originalPoint As GeoPoint = pointGroup.Key
+            Dim referenceCount As Integer = 0
+
+            For Each entity As GeoEntity In scope
+
+                For Each point As GeoPoint In GetGeometryPoints(entity)
+
+                    If Object.ReferenceEquals(point, originalPoint) Then
+                        referenceCount += 1
+                    End If
+
+                Next
+
+            Next
+
+            Dim destinations = pointGroup.GroupBy(
+                Function(item) New With {Key .X = item.TargetX,
+                                        Key .Y = item.TargetY}).ToList()
+
+            Dim preserveOriginal As Boolean =
+                referenceCount = pointGroup.Count() AndAlso
+                destinations.Count = 1
+
+            For Each destination In destinations
+
+                ' Retain the original shared point only when every
+                ' referencing role is moving to the same coordinates.
+                ' Otherwise isolate the explicitly changed endpoints.
+                ' Never replace a stationary entity's reference.
+                Dim destinationPoint As GeoPoint =
+                    If(preserveOriginal,
+                       originalPoint,
+                       CloneGeometryPoint(originalPoint))
+
+                For Each item In destination
+
+                    resolved.Add((item.Entity,
+                                  item.MoveStart,
+                                  destinationPoint,
+                                  item.TargetX,
+                                  item.TargetY,
+                                  item.NewAngleDegrees))
+
+                Next
+
+            Next
+
+        Next
+
+        ' All reference choices have now been resolved. Apply only the
+        ' requested endpoint roles, without replacing centers or any
+        ' opposite endpoint. Existing entity identities remain intact.
+        For Each item In resolved
+
+            item.DestinationPoint.X = item.TargetX
+            item.DestinationPoint.Y = item.TargetY
+
+            If TypeOf item.Entity Is GeoLine Then
+
+                Dim line = DirectCast(item.Entity, GeoLine)
+
+                If item.MoveStart Then
+                    line.StartPoint = item.DestinationPoint
+                Else
+                    line.EndPoint = item.DestinationPoint
+                End If
+
+            Else
+
+                Dim arc = DirectCast(item.Entity, GeoArc)
+
+                If item.MoveStart Then
+                    arc.StartPoint = item.DestinationPoint
+                    arc.StartAngle = item.NewAngleDegrees.Value
+                Else
+                    arc.EndPoint = item.DestinationPoint
+                    arc.EndAngle = item.NewAngleDegrees.Value
+                End If
+
+            End If
+
+        Next
+
+        Return True
+
+    End Function
+
+    Private Function TrimExtendPartGeometry(
+        geometry As IEnumerable(Of GeoEntity),
+        profiles As IEnumerable(Of GeoProfile),
+        changes As IEnumerable(Of (Entity As GeoEntity,
+                                   MoveStart As Boolean,
+                                   TargetX As Double,
+                                   TargetY As Double)),
+        connectionTolerance As Double) As Boolean
+
+        If geometry Is Nothing OrElse profiles Is Nothing OrElse
+           changes Is Nothing Then Return False
+
+        If Not IsFinite(connectionTolerance) OrElse
+           connectionTolerance < 0.0R Then Return False
+
+        Dim allEntities As New HashSet(Of GeoEntity)(
+            geometry.Where(Function(entity) entity IsNot Nothing))
+
+        Dim modelProfiles = profiles.Where(
+            Function(profile) profile IsNot Nothing).Distinct().ToList()
+
+        For Each profile In modelProfiles
+            If profile.Entities IsNot Nothing Then
+                allEntities.UnionWith(profile.Entities.Where(
+                    Function(entity) entity IsNot Nothing))
+            End If
+        Next
+
+        Dim requested = changes.ToList()
+        If requested.Count = 0 OrElse requested.Count > 2 Then Return False
+
+        Dim changedEntities As New HashSet(Of GeoEntity)(
+            requested.Select(Function(item) item.Entity))
+
+        Dim affectedProfiles = modelProfiles.Where(
+            Function(profile) profile.Entities IsNot Nothing AndAlso
+                profile.Entities.Any(Function(entity) changedEntities.Contains(entity))).ToList()
+
+        If Not ApplyTrimExtendPartEndpointChanges(
+            allEntities, requested) Then Return False
+
+        ' Preserve membership and traversal; recalculate closure and area.
+        For Each profile In affectedProfiles
+            UpdateProfileGeometry(profile, connectionTolerance)
+        Next
+
+        Return True
+
+    End Function
+
+    ' PartGeo-only transaction. Unchanged solutions are omitted.
+    Public Function TrimExtendPartGeometryWithUndo(
+        history As UndoRedoHistory,
+        geometry As IEnumerable(Of GeoEntity),
+        profiles As IEnumerable(Of GeoProfile),
+        changes As IEnumerable(Of (Entity As GeoEntity,
+                                   MoveStart As Boolean,
+                                   TargetX As Double,
+                                   TargetY As Double)),
+        connectionTolerance As Double) As Boolean
+
+        If history Is Nothing OrElse history.IsBusy OrElse
+           geometry Is Nothing OrElse profiles Is Nothing OrElse
+           changes Is Nothing Then Return False
+
+        If Not IsFinite(connectionTolerance) OrElse
+           connectionTolerance < 0.0R Then Return False
+
+        Dim requested = changes.ToList()
+        If requested.Count = 0 OrElse requested.Count > 2 Then Return False
+
+        Dim entities As New HashSet(Of GeoEntity)(
+            geometry.Where(Function(entity) entity IsNot Nothing))
+        Dim modelProfiles = profiles.Where(
+            Function(profile) profile IsNot Nothing).Distinct().ToList()
+
+        For Each profile In modelProfiles
+            If profile.Entities IsNot Nothing Then
+                entities.UnionWith(profile.Entities.Where(
+                    Function(entity) entity IsNot Nothing))
+            End If
+        Next
+
+        Dim noFeatures = Enumerable.Empty(Of MachiningFeature)()
+        Dim before As Action = CaptureMoveState(entities, modelProfiles, noFeatures)
+        Dim committed As Boolean = False
+
+        Try
+            If Not TrimExtendPartGeometry(entities, modelProfiles,
+                                          requested, connectionTolerance) Then
+                Return False
+            End If
+
+            Dim after As Action = CaptureMoveState(entities, modelProfiles, noFeatures)
+
+            committed = history.RecordAppliedEdit(
+                "Trim/Extend",
+                Function()
+                    before.Invoke()
+                    Return True
+                End Function,
+                Function()
+                    after.Invoke()
+                    Return True
+                End Function)
+
+            Return committed
+        Finally
+            If Not committed Then before.Invoke()
+        End Try
+
+    End Function
+
+    Public Sub TestTrimExtendPartGeometry()
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+        Dim check As Action(Of String, Boolean) =
+            Sub(label As String, condition As Boolean)
+                If condition Then
+                    passed += 1
+                    Debug.WriteLine("PASS | " & label)
+                Else
+                    failed += 1
+                    Debug.WriteLine("FAIL | " & label)
+                End If
+            End Sub
+        Debug.WriteLine("===== PARTGEO TRIM EXTEND TEST =====")
+        Dim history As New UndoRedoHistory
+        Dim a As New GeoPoint With {.X = 0, .Y = 0}
+        Dim b As New GeoPoint With {.X = 4, .Y = 0}
+        Dim c As New GeoPoint With {.X = 4, .Y = 3}
+        Dim d As New GeoPoint With {.X = 0, .Y = 3}
+        Dim l1 As New GeoLine With {.StartPoint = a, .EndPoint = b}
+        Dim l2 As New GeoLine With {.StartPoint = b, .EndPoint = c}
+        Dim l3 As New GeoLine With {.StartPoint = c, .EndPoint = d}
+        Dim l4 As New GeoLine With {.StartPoint = d, .EndPoint = a}
+        Dim profile As New GeoProfile With {.ID = 10, .IsClosed = True, .SignedArea = 12}
+        Dim geometry As New List(Of GeoEntity) From {l1, l2, l3, l4}
+        profile.Entities.AddRange(geometry)
+        For Each entity In geometry
+            profile.Segments.Add(New GeoProfileSegment With {.Entity = entity})
+        Next
+        Dim profiles As New List(Of GeoProfile) From {profile}
+        Dim id = l1.ID
+        Dim association = l1.Association
+        Dim changes As New List(Of (Entity As GeoEntity, MoveStart As Boolean, TargetX As Double, TargetY As Double))
+        Dim apply As Func(Of Boolean) = Function() TrimExtendPartGeometryWithUndo(history, geometry, profiles, changes, 0.000001R)
+        check("Empty changes rejected without history", Not apply() AndAlso history.UndoCount = 0)
+        changes.Add((l1, False, 2.0R, 0.0R))
+        changes.Add((l2, True, 3.0R, 1.0R))
+        check("Invalid second change rejected", Not apply())
+        check("Rejected pair leaves references and history intact", l1.EndPoint Is b AndAlso b.X = 4 AndAlso history.UndoCount = 0)
+        changes.RemoveAt(1)
+        check("Trim line accepted", apply())
+        check("Trimmed endpoint coordinates", l1.EndPoint.X = 2 AndAlso l1.EndPoint.Y = 0)
+        check("Stationary shared point protected", l2.StartPoint Is b AndAlso b.X = 4 AndAlso l1.EndPoint IsNot b)
+        check("Stationary start preserved", l1.StartPoint Is a)
+        check("Entity identity and association preserved", l1.ID = id AndAlso Object.Equals(l1.Association, association))
+        check("Profile becomes open", Not profile.IsClosed AndAlso profile.SignedArea = 0)
+        check("Profile membership and traversal preserved", profile.Entities.Count = 4 AndAlso profile.Segments.Count = 4 AndAlso profile.Segments(0).Entity Is l1)
+        check("One Undo entry", history.UndoCount = 1)
+        Dim trimmedPoint = l1.EndPoint
+        check("Undo trim", history.Undo())
+        check("Undo restores shared reference and area", l1.EndPoint Is b AndAlso l2.StartPoint Is b AndAlso profile.IsClosed AndAlso profile.SignedArea = 12)
+        check("Redo trim", history.Redo())
+        check("Redo restores trimmed reference and open profile", l1.EndPoint Is trimmedPoint AndAlso Not profile.IsClosed)
+        changes.Clear()
+        changes.Add((l1, False, 4.0R, 0.0R))
+        check("Extend line to close profile", apply())
+        check("Profile closure and area restored", profile.IsClosed AndAlso Math.Abs(Math.Abs(profile.SignedArea) - 12) < 0.000001R)
+        Dim arc As New GeoArc With {.Center = New GeoPoint With {.X = 10, .Y = 10}, .Radius = 2, .StartAngle = 0, .EndAngle = 90, .IsClockwise = False, .StartPoint = New GeoPoint With {.X = 12, .Y = 10}, .EndPoint = New GeoPoint With {.X = 10, .Y = 12}}
+        geometry.Add(arc)
+        Dim originalEnd = arc.EndPoint
+        Dim center = arc.Center
+        changes.Clear()
+        changes.Add((arc, False, 8.0R, 10.0R))
+        check("Arc extension accepted", apply())
+        check("Arc angle and endpoint updated", Math.Abs(arc.EndAngle - 180) < 0.000001R AndAlso arc.EndPoint.X = 8 AndAlso arc.EndPoint.Y = 10)
+        check("Arc center radius and direction preserved", arc.Center Is center AndAlso arc.Radius = 2 AndAlso Not arc.IsClockwise)
+        check("Undo arc extension", history.Undo())
+        check("Arc original angle and endpoint restored", arc.EndAngle = 90 AndAlso arc.EndPoint Is originalEnd AndAlso originalEnd.X = 10 AndAlso originalEnd.Y = 12)
+        check("Redo arc extension", history.Redo())
+        check("Arc extended angle restored", Math.Abs(arc.EndAngle - 180) < 0.000001R)
+        Debug.WriteLine("------------------------------------")
+        Debug.WriteLine("Passed: " & passed)
+        Debug.WriteLine("Failed: " & failed)
+        Debug.WriteLine("====================================")
     End Sub
 
 End Module
