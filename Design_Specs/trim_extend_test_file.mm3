@@ -1,0 +1,5894 @@
+﻿{
+  "Header": {
+    "Format": "WE-CIM-MM3",
+    "Version": 1,
+    "ModelGUID": "0df033c2-7d6a-4e7c-9e70-8f84cafd7277",
+    "ModelType": "JobSheet",
+    "DerivedFromGUID": null,
+    "CreatedWith": "25.0.4.0",
+    "LastSavedWith": "25.0.4.0",
+    "CreatedAt": "2026-12-16T15:06:39.2061343-06:00",
+    "LastSavedAt": "2026-12-16T15:06:39.2061343-06:00"
+  },
+  "JobInformation": {
+    "Customer": "",
+    "JobNumber": null,
+    "PONumber": "",
+    "Description": null,
+    "DueDate": "2026-12-16T08:57:36.068627-06:00",
+    "Notes": null,
+    "UDPs": [
+      {
+        "Name": "Customer",
+        "DataType": "System.String",
+        "Value": ""
+      },
+      {
+        "Name": "PONumber",
+        "DataType": "System.String",
+        "Value": ""
+      },
+      {
+        "Name": "DueDate",
+        "DataType": "System.DateTime",
+        "Value": "2026-12-16T08:57:36.068627-06:00"
+      }
+    ]
+  },
+  "ManufacturingEnvironment": {
+    "Machine": {
+      "ID": 6,
+      "Name": "WE=CIM 355",
+      "TypeID": 1,
+      "CNC_Folder": "C:\\Program Files (x86)\\WE-CIM\\25.0\\CodeGen",
+      "Clamp_CTG": "C:\\CTG\\Clamp357.ctg",
+      "Clamp_Buffer": 0.5,
+      "Clamp_Min_Split_Length": 8.0,
+      "Clamp_Min_Split_Width": 6.0,
+      "Holddown_Diameter": 2.0,
+      "Holddown_Location_X1": -14.625,
+      "Holddown_Location_X2": 14.625,
+      "Holddown_Location_Y": -4.0,
+      "Holddown_Type": 0.0,
+      "Hole_Minus_Tolerance": 0.005,
+      "Hole_Plus_Tolerance": 0.005,
+      "Ind_Hits": 0,
+      "Max_Flow": 0.0,
+      "Max_Horsepower": 0.0,
+      "Max_Material_Length": 96.0,
+      "Max_Material_Thickness": 0.125,
+      "Max_Material_Weight": 165.0,
+      "Max_Material_Width": 48.0,
+      "Max_Pressure": 0.0,
+      "Max_Tonnage": 30.0,
+      "Max_Travel_Limit_X": 50.0,
+      "Max_Travel_Limit_Y": 50.0,
+      "Max_Travel_Limit_Z": 0.0,
+      "Min_Area": 0.0,
+      "Min_Travel_Limit_X": 0.0,
+      "Min_Travel_Limit_Y": 0.0,
+      "Min_Travel_Limit_Z": 0.0,
+      "Number_of_Clamps": 2,
+      "Punch_Clamp_Deadzone_Center": 2.5,
+      "Punch_Clamp_Deadzone_Length": 5.0,
+      "Punch_Clamp_Deadzone_Width": 1.5,
+      "Punch_Dropdoor_Location_X": 0.0,
+      "Punch_Dropdoor_Location_Y": 0.0,
+      "Punch_Dropdoor_Max_Length": 0.0,
+      "Punch_Dropdoor_Max_Width": 0.0,
+      "Punch_Dropdoor_Min_Length": 0.0,
+      "Punch_Dropdoor_Min_Width": 0.0,
+      "Scribe_With_Torch": 0,
+      "Space_Tolerance": 0.0,
+      "Torch_Offset_In_X": 0.0,
+      "Torch_Clamp_Deadzone_Center": 0.0,
+      "Torch_Clamp_Deadzone_Length": 0.0,
+      "Torch_Clamp_Deadzone_Width": 0.0,
+      "Torch_Dropdoor_Location_X": 0.0,
+      "Torch_Dropdoor_Location_Y": 0.0,
+      "Torch_Dropdoor_Max_Length": 0.0,
+      "Torch_Dropdoor_Max_Width": 0.0,
+      "Torch_Dropdoor_Min_Length": 0.0,
+      "Torch_Dropdoor_Min_Width": 0.0,
+      "Quadrant": 0,
+      "Units": 0,
+      "WorkplaneTypeID": 0,
+      "Description": "WE=CIM 355",
+      "MachineName": null,
+      "ToolSetupName": null,
+      "LayerSetupName": null,
+      "MaterialName": null
+    },
+    "ToolSetup": {
+      "ID": 82,
+      "Description": "Master Tool Setup",
+      "MachineID": 6,
+      "PreferredHorizontalCuttingToolID": 0,
+      "PreferredVerticalCuttingToolID": 1554,
+      "OverHang": 0.025,
+      "ScallopHeight": 0.005
+    },
+    "ToolSetupMembers": [
+      {
+        "ID": 1533,
+        "ToolSetupID": 82,
+        "StationID": 842,
+        "ToolID": 165,
+        "OrderID": 18,
+        "FixedStation": true,
+        "IndexAngle": 90.0
+      },
+      {
+        "ID": 1534,
+        "ToolSetupID": 82,
+        "StationID": 821,
+        "ToolID": 166,
+        "OrderID": 2,
+        "FixedStation": false,
+        "IndexAngle": 0.0
+      },
+      {
+        "ID": 1535,
+        "ToolSetupID": 82,
+        "StationID": 860,
+        "ToolID": 132,
+        "OrderID": 9,
+        "FixedStation": false,
+        "IndexAngle": 0.0
+      },
+      {
+        "ID": 1537,
+        "ToolSetupID": 82,
+        "StationID": 866,
+        "ToolID": 134,
+        "OrderID": 10,
+        "FixedStation": false,
+        "IndexAngle": 0.0
+      },
+      {
+        "ID": 1538,
+        "ToolSetupID": 82,
+        "StationID": 834,
+        "ToolID": 167,
+        "OrderID": 15,
+        "FixedStation": false,
+        "IndexAngle": 0.0
+      },
+      {
+        "ID": 1539,
+        "ToolSetupID": 82,
+        "StationID": 833,
+        "ToolID": 136,
+        "OrderID": 14,
+        "FixedStation": false,
+        "IndexAngle": 0.0
+      },
+      {
+        "ID": 1540,
+        "ToolSetupID": 82,
+        "StationID": 873,
+        "ToolID": 145,
+        "OrderID": 11,
+        "FixedStation": false,
+        "IndexAngle": 0.0
+      },
+      {
+        "ID": 1541,
+        "ToolSetupID": 82,
+        "StationID": 825,
+        "ToolID": 146,
+        "OrderID": 4,
+        "FixedStation": false,
+        "IndexAngle": 0.0
+      },
+      {
+        "ID": 1542,
+        "ToolSetupID": 82,
+        "StationID": 828,
+        "ToolID": 147,
+        "OrderID": 5,
+        "FixedStation": false,
+        "IndexAngle": 0.0
+      },
+      {
+        "ID": 1543,
+        "ToolSetupID": 82,
+        "StationID": 854,
+        "ToolID": 137,
+        "OrderID": 17,
+        "FixedStation": false,
+        "IndexAngle": 0.0
+      },
+      {
+        "ID": 1544,
+        "ToolSetupID": 82,
+        "StationID": 869,
+        "ToolID": 141,
+        "OrderID": 21,
+        "FixedStation": false,
+        "IndexAngle": 0.0
+      },
+      {
+        "ID": 1545,
+        "ToolSetupID": 82,
+        "StationID": 855,
+        "ToolID": 142,
+        "OrderID": 7,
+        "FixedStation": false,
+        "IndexAngle": 0.0
+      },
+      {
+        "ID": 1546,
+        "ToolSetupID": 82,
+        "StationID": 824,
+        "ToolID": 143,
+        "OrderID": 3,
+        "FixedStation": false,
+        "IndexAngle": 0.0
+      },
+      {
+        "ID": 1547,
+        "ToolSetupID": 82,
+        "StationID": 829,
+        "ToolID": 144,
+        "OrderID": 6,
+        "FixedStation": false,
+        "IndexAngle": 0.0
+      },
+      {
+        "ID": 1548,
+        "ToolSetupID": 82,
+        "StationID": 835,
+        "ToolID": 135,
+        "OrderID": 16,
+        "FixedStation": false,
+        "IndexAngle": 0.0
+      },
+      {
+        "ID": 1549,
+        "ToolSetupID": 82,
+        "StationID": 826,
+        "ToolID": 168,
+        "OrderID": 13,
+        "FixedStation": false,
+        "IndexAngle": 0.0
+      },
+      {
+        "ID": 1551,
+        "ToolSetupID": 82,
+        "StationID": 831,
+        "ToolID": 171,
+        "OrderID": 12,
+        "FixedStation": false,
+        "IndexAngle": 90.0
+      },
+      {
+        "ID": 1552,
+        "ToolSetupID": 82,
+        "StationID": 863,
+        "ToolID": 138,
+        "OrderID": 20,
+        "FixedStation": false,
+        "IndexAngle": 90.0
+      },
+      {
+        "ID": 1553,
+        "ToolSetupID": 82,
+        "StationID": 864,
+        "ToolID": 139,
+        "OrderID": 19,
+        "FixedStation": false,
+        "IndexAngle": 0.0
+      },
+      {
+        "ID": 1554,
+        "ToolSetupID": 82,
+        "StationID": 839,
+        "ToolID": 141,
+        "OrderID": 22,
+        "FixedStation": false,
+        "IndexAngle": 0.0
+      },
+      {
+        "ID": 1555,
+        "ToolSetupID": 82,
+        "StationID": 818,
+        "ToolID": 171,
+        "OrderID": 23,
+        "FixedStation": false,
+        "IndexAngle": 90.0
+      },
+      {
+        "ID": 1556,
+        "ToolSetupID": 82,
+        "StationID": 820,
+        "ToolID": 172,
+        "OrderID": 24,
+        "FixedStation": false,
+        "IndexAngle": 45.0
+      },
+      {
+        "ID": 1557,
+        "ToolSetupID": 82,
+        "StationID": 822,
+        "ToolID": 183,
+        "OrderID": 25,
+        "FixedStation": false,
+        "IndexAngle": 0.0
+      },
+      {
+        "ID": 1561,
+        "ToolSetupID": 82,
+        "StationID": 832,
+        "ToolID": 186,
+        "OrderID": 29,
+        "FixedStation": false,
+        "IndexAngle": 0.0
+      },
+      {
+        "ID": 1562,
+        "ToolSetupID": 82,
+        "StationID": 819,
+        "ToolID": 167,
+        "OrderID": 30,
+        "FixedStation": false,
+        "IndexAngle": 0.0
+      },
+      {
+        "ID": 1563,
+        "ToolSetupID": 82,
+        "StationID": 836,
+        "ToolID": 178,
+        "OrderID": 31,
+        "FixedStation": false,
+        "IndexAngle": 0.0
+      },
+      {
+        "ID": 1564,
+        "ToolSetupID": 82,
+        "StationID": 872,
+        "ToolID": 135,
+        "OrderID": 32,
+        "FixedStation": false,
+        "IndexAngle": 45.0
+      },
+      {
+        "ID": 1567,
+        "ToolSetupID": 82,
+        "StationID": 846,
+        "ToolID": 181,
+        "OrderID": 35,
+        "FixedStation": false,
+        "IndexAngle": 90.0
+      },
+      {
+        "ID": 1568,
+        "ToolSetupID": 82,
+        "StationID": 851,
+        "ToolID": 182,
+        "OrderID": 36,
+        "FixedStation": false,
+        "IndexAngle": 0.0
+      },
+      {
+        "ID": 1569,
+        "ToolSetupID": 82,
+        "StationID": 841,
+        "ToolID": 184,
+        "OrderID": 37,
+        "FixedStation": false,
+        "IndexAngle": 0.0
+      },
+      {
+        "ID": 1570,
+        "ToolSetupID": 82,
+        "StationID": 845,
+        "ToolID": 185,
+        "OrderID": 38,
+        "FixedStation": false,
+        "IndexAngle": 90.0
+      },
+      {
+        "ID": 1571,
+        "ToolSetupID": 82,
+        "StationID": 838,
+        "ToolID": 186,
+        "OrderID": 39,
+        "FixedStation": false,
+        "IndexAngle": 0.0
+      },
+      {
+        "ID": 1573,
+        "ToolSetupID": 82,
+        "StationID": 847,
+        "ToolID": 175,
+        "OrderID": 41,
+        "FixedStation": false,
+        "IndexAngle": 0.0
+      },
+      {
+        "ID": 1574,
+        "ToolSetupID": 82,
+        "StationID": 849,
+        "ToolID": 187,
+        "OrderID": 42,
+        "FixedStation": false,
+        "IndexAngle": 270.0
+      },
+      {
+        "ID": 1575,
+        "ToolSetupID": 82,
+        "StationID": 830,
+        "ToolID": 188,
+        "OrderID": 43,
+        "FixedStation": false,
+        "IndexAngle": 0.0
+      },
+      {
+        "ID": 1576,
+        "ToolSetupID": 82,
+        "StationID": 850,
+        "ToolID": 178,
+        "OrderID": 44,
+        "FixedStation": false,
+        "IndexAngle": 0.0
+      },
+      {
+        "ID": 1577,
+        "ToolSetupID": 82,
+        "StationID": 823,
+        "ToolID": 133,
+        "OrderID": 45,
+        "FixedStation": false,
+        "IndexAngle": 0.0
+      },
+      {
+        "ID": 1578,
+        "ToolSetupID": 82,
+        "StationID": 844,
+        "ToolID": 190,
+        "OrderID": 46,
+        "FixedStation": false,
+        "IndexAngle": 0.0
+      },
+      {
+        "ID": 1579,
+        "ToolSetupID": 82,
+        "StationID": 827,
+        "ToolID": 192,
+        "OrderID": 47,
+        "FixedStation": false,
+        "IndexAngle": 0.0
+      },
+      {
+        "ID": 1580,
+        "ToolSetupID": 82,
+        "StationID": 843,
+        "ToolID": 193,
+        "OrderID": 48,
+        "FixedStation": false,
+        "IndexAngle": 0.0
+      },
+      {
+        "ID": 1581,
+        "ToolSetupID": 82,
+        "StationID": 848,
+        "ToolID": 194,
+        "OrderID": 49,
+        "FixedStation": false,
+        "IndexAngle": 90.0
+      },
+      {
+        "ID": 1582,
+        "ToolSetupID": 82,
+        "StationID": 852,
+        "ToolID": 195,
+        "OrderID": 50,
+        "FixedStation": false,
+        "IndexAngle": 45.0
+      },
+      {
+        "ID": 1583,
+        "ToolSetupID": 82,
+        "StationID": 853,
+        "ToolID": 196,
+        "OrderID": 51,
+        "FixedStation": false,
+        "IndexAngle": 0.0
+      },
+      {
+        "ID": 1586,
+        "ToolSetupID": 82,
+        "StationID": 857,
+        "ToolID": 198,
+        "OrderID": 54,
+        "FixedStation": false,
+        "IndexAngle": 90.0
+      },
+      {
+        "ID": 1587,
+        "ToolSetupID": 82,
+        "StationID": 858,
+        "ToolID": 197,
+        "OrderID": 55,
+        "FixedStation": false,
+        "IndexAngle": 0.0
+      },
+      {
+        "ID": 1588,
+        "ToolSetupID": 82,
+        "StationID": 856,
+        "ToolID": 199,
+        "OrderID": 56,
+        "FixedStation": false,
+        "IndexAngle": 0.0
+      },
+      {
+        "ID": 1589,
+        "ToolSetupID": 82,
+        "StationID": 837,
+        "ToolID": 181,
+        "OrderID": 57,
+        "FixedStation": false,
+        "IndexAngle": 0.0
+      },
+      {
+        "ID": 1590,
+        "ToolSetupID": 82,
+        "StationID": 840,
+        "ToolID": 200,
+        "OrderID": 58,
+        "FixedStation": false,
+        "IndexAngle": 0.0
+      },
+      {
+        "ID": 1591,
+        "ToolSetupID": 82,
+        "StationID": 859,
+        "ToolID": 201,
+        "OrderID": 59,
+        "FixedStation": false,
+        "IndexAngle": 0.0
+      },
+      {
+        "ID": 1592,
+        "ToolSetupID": 82,
+        "StationID": 861,
+        "ToolID": 169,
+        "OrderID": 60,
+        "FixedStation": false,
+        "IndexAngle": 0.0
+      },
+      {
+        "ID": 1593,
+        "ToolSetupID": 82,
+        "StationID": 862,
+        "ToolID": 202,
+        "OrderID": 61,
+        "FixedStation": false,
+        "IndexAngle": 0.0
+      },
+      {
+        "ID": 1594,
+        "ToolSetupID": 82,
+        "StationID": 865,
+        "ToolID": 203,
+        "OrderID": 62,
+        "FixedStation": false,
+        "IndexAngle": 0.0
+      }
+    ],
+    "Tools": [
+      {
+        "ID": 132,
+        "TypeID": 15,
+        "Description": "0.188 dia. Round",
+        "Attributes": {
+          "TYPE ID": 15,
+          "COLOR": 8438015,
+          "LOFF": 0,
+          "DOFF": 0,
+          "LENGTH": 0.0,
+          "WIDTH": 0.0,
+          "DIAMETER": 0.1875,
+          "KERF": 0.0,
+          "CORNER RADIUS": 0.0,
+          "ANGLE": 0.0,
+          "PITCH": 0.0,
+          "RADIUS": 0.0,
+          "WEB": 0.0,
+          "MAJOR DIAMETER": 0.0,
+          "MINOR DIAMETER": 0.0,
+          "SHEAR": 0.0,
+          "COST": 0.0,
+          "LIFE": 0.0,
+          "FILENAME": null,
+          "REQD STATION SIZE": 0.0,
+          "REQD AUTO INDEX": false,
+          "Tool Crib.Description": "0.188 dia. Round",
+          "Tool Crib.ID": 132
+        }
+      },
+      {
+        "ID": 133,
+        "TypeID": 15,
+        "Description": "0.250 dia. Round",
+        "Attributes": {
+          "TYPE ID": 15,
+          "COLOR": 65535,
+          "LOFF": 0,
+          "DOFF": 0,
+          "LENGTH": 0.0,
+          "WIDTH": 0.0,
+          "DIAMETER": 0.25,
+          "KERF": 0.0,
+          "CORNER RADIUS": 0.0,
+          "ANGLE": 0.0,
+          "PITCH": 0.0,
+          "RADIUS": 0.0,
+          "WEB": 0.0,
+          "MAJOR DIAMETER": 0.0,
+          "MINOR DIAMETER": 0.0,
+          "SHEAR": 0.0,
+          "COST": 0.0,
+          "LIFE": 0.0,
+          "FILENAME": null,
+          "REQD STATION SIZE": 0.0,
+          "REQD AUTO INDEX": false,
+          "Tool Crib.Description": "0.250 dia. Round"
+        }
+      },
+      {
+        "ID": 134,
+        "TypeID": 15,
+        "Description": "1.250 dia. Round",
+        "Attributes": {
+          "TYPE ID": 15,
+          "COLOR": 16711680,
+          "LOFF": 0,
+          "DOFF": 0,
+          "LENGTH": 0.0,
+          "WIDTH": 0.0,
+          "DIAMETER": 1.25,
+          "KERF": 0.0,
+          "CORNER RADIUS": 0.0,
+          "ANGLE": 0.0,
+          "PITCH": 0.0,
+          "RADIUS": 0.0,
+          "WEB": 0.0,
+          "MAJOR DIAMETER": 0.0,
+          "MINOR DIAMETER": 0.0,
+          "SHEAR": 0.0,
+          "COST": 0.0,
+          "LIFE": 0.0,
+          "FILENAME": null,
+          "REQD STATION SIZE": 0.0,
+          "REQD AUTO INDEX": false,
+          "Tool Crib.Description": "1.250 dia. Round",
+          "Tool Crib.ID": 134
+        }
+      },
+      {
+        "ID": 135,
+        "TypeID": 16,
+        "Description": "0.750 Square 0.000 rad. 0.00 deg.",
+        "Attributes": {
+          "TYPE ID": 16,
+          "COLOR": 15128749,
+          "LOFF": 0,
+          "DOFF": 0,
+          "LENGTH": 0.75,
+          "WIDTH": 0.75,
+          "DIAMETER": 0.0,
+          "KERF": 0.0,
+          "CORNER RADIUS": 0.0,
+          "ANGLE": 0.0,
+          "PITCH": 0.0,
+          "RADIUS": 0.0,
+          "WEB": 0.0,
+          "MAJOR DIAMETER": 0.0,
+          "MINOR DIAMETER": 0.0,
+          "SHEAR": 0.0,
+          "COST": 0.0,
+          "LIFE": 0.0,
+          "FILENAME": null,
+          "REQD STATION SIZE": 0.0,
+          "REQD AUTO INDEX": false,
+          "Tool Crib.Description": "0.750 Square 0.000 rad. 0.00 deg.",
+          "Tool Crib.ID": 135
+        }
+      },
+      {
+        "ID": 136,
+        "TypeID": 16,
+        "Description": "0.500 Square 0.000 rad. 45.00 deg.",
+        "Attributes": {
+          "TYPE ID": 16,
+          "COLOR": 65408,
+          "LOFF": 0,
+          "DOFF": 0,
+          "LENGTH": 0.5,
+          "WIDTH": 0.5,
+          "DIAMETER": 0.0,
+          "KERF": 0.0,
+          "CORNER RADIUS": 0.0,
+          "ANGLE": 45.0,
+          "PITCH": 0.0,
+          "RADIUS": 0.0,
+          "WEB": 0.0,
+          "MAJOR DIAMETER": 0.0,
+          "MINOR DIAMETER": 0.0,
+          "SHEAR": 0.0,
+          "COST": 0.0,
+          "LIFE": 0.0,
+          "FILENAME": null,
+          "REQD STATION SIZE": 0.0,
+          "REQD AUTO INDEX": false,
+          "Tool Crib.Description": "0.500 Square 0.000 rad. 45.00 deg.",
+          "Tool Crib.ID": 136
+        }
+      },
+      {
+        "ID": 137,
+        "TypeID": 16,
+        "Description": "2.000 Square 0.000 rad. 0.00 deg.",
+        "Attributes": {
+          "TYPE ID": 16,
+          "COLOR": 16761087,
+          "LOFF": 0,
+          "DOFF": 0,
+          "LENGTH": 2.0,
+          "WIDTH": 2.0,
+          "DIAMETER": 0.0,
+          "KERF": 0.0,
+          "CORNER RADIUS": 0.0,
+          "ANGLE": 0.0,
+          "PITCH": 0.0,
+          "RADIUS": 0.0,
+          "WEB": 0.0,
+          "MAJOR DIAMETER": 0.0,
+          "MINOR DIAMETER": 0.0,
+          "SHEAR": 0.0,
+          "COST": 0.0,
+          "LIFE": 0.0,
+          "FILENAME": null,
+          "REQD STATION SIZE": 0.0,
+          "REQD AUTO INDEX": false,
+          "Tool Crib.Description": "2.000 Square 0.000 rad. 0.00 deg.",
+          "Tool Crib.ID": 137
+        }
+      },
+      {
+        "ID": 138,
+        "TypeID": 17,
+        "Description": "0.250 x 4.000 Rectangle 0.000 rad. 90.00 deg.",
+        "Attributes": {
+          "TYPE ID": 17,
+          "COLOR": 8454016,
+          "LOFF": 0,
+          "DOFF": 0,
+          "LENGTH": 4.0,
+          "WIDTH": 0.25,
+          "DIAMETER": 0.0,
+          "KERF": 0.0,
+          "CORNER RADIUS": 0.0,
+          "ANGLE": 90.0,
+          "PITCH": 0.0,
+          "RADIUS": 0.0,
+          "WEB": 0.0,
+          "MAJOR DIAMETER": 0.0,
+          "MINOR DIAMETER": 0.0,
+          "SHEAR": 0.0,
+          "COST": 0.0,
+          "LIFE": 0.0,
+          "FILENAME": null,
+          "REQD STATION SIZE": 0.0,
+          "REQD AUTO INDEX": false,
+          "Tool Crib.Description": "0.250 x 4.000 Rectangle 0.000 rad. 90.00 deg."
+        }
+      },
+      {
+        "ID": 139,
+        "TypeID": 17,
+        "Description": "0.250 x 3.000 Rectangle 0.000 rad. 0.00 deg.",
+        "Attributes": {
+          "TYPE ID": 17,
+          "COLOR": 16711935,
+          "LOFF": 0,
+          "DOFF": 0,
+          "LENGTH": 3.0,
+          "WIDTH": 0.25,
+          "DIAMETER": 0.0,
+          "KERF": 0.0,
+          "CORNER RADIUS": 0.0,
+          "ANGLE": 0.0,
+          "PITCH": 0.0,
+          "RADIUS": 0.0,
+          "WEB": 0.0,
+          "MAJOR DIAMETER": 0.0,
+          "MINOR DIAMETER": 0.0,
+          "SHEAR": 0.0,
+          "COST": 0.0,
+          "LIFE": 0.0,
+          "FILENAME": null,
+          "REQD STATION SIZE": 0.0,
+          "REQD AUTO INDEX": false,
+          "Tool Crib.Description": "0.250 x 3.000 Rectangle 0.000 rad. 0.00 deg."
+        }
+      },
+      {
+        "ID": 141,
+        "TypeID": 17,
+        "Description": "0.250 x 1.000 Rectangle 0.000 rad. 0.00 deg.",
+        "Attributes": {
+          "TYPE ID": 17,
+          "COLOR": 65280,
+          "LOFF": 0,
+          "DOFF": 0,
+          "LENGTH": 1.0,
+          "WIDTH": 0.25,
+          "DIAMETER": 0.0,
+          "KERF": 0.0,
+          "CORNER RADIUS": 0.0,
+          "ANGLE": 0.0,
+          "PITCH": 0.0,
+          "RADIUS": 0.0,
+          "WEB": 0.0,
+          "MAJOR DIAMETER": 0.0,
+          "MINOR DIAMETER": 0.0,
+          "SHEAR": 0.0,
+          "COST": 0.0,
+          "LIFE": 0.0,
+          "FILENAME": null,
+          "REQD STATION SIZE": 0.0,
+          "REQD AUTO INDEX": false,
+          "Tool Crib.Description": "0.250 x 1.000 Rectangle 0.000 rad. 0.00 deg.",
+          "Tool Crib.ID": 141
+        }
+      },
+      {
+        "ID": 142,
+        "TypeID": 15,
+        "Description": "0.172 dia. Round",
+        "Attributes": {
+          "TYPE ID": 15,
+          "COLOR": 16777088,
+          "LOFF": 0,
+          "DOFF": 0,
+          "LENGTH": 0.0,
+          "WIDTH": 0.0,
+          "DIAMETER": 0.172,
+          "KERF": 0.0,
+          "CORNER RADIUS": 0.0,
+          "ANGLE": 0.0,
+          "PITCH": 0.0,
+          "RADIUS": 0.0,
+          "WEB": 0.0,
+          "MAJOR DIAMETER": 0.0,
+          "MINOR DIAMETER": 0.0,
+          "SHEAR": 0.0,
+          "COST": 0.0,
+          "LIFE": 0.0,
+          "FILENAME": null,
+          "REQD STATION SIZE": 0.0,
+          "REQD AUTO INDEX": false,
+          "Tool Crib.Description": "0.172 dia. Round",
+          "Tool Crib.ID": 142
+        }
+      },
+      {
+        "ID": 143,
+        "TypeID": 15,
+        "Description": "0.110 dia. Round",
+        "Attributes": {
+          "TYPE ID": 15,
+          "COLOR": 8454016,
+          "LOFF": 0,
+          "DOFF": 0,
+          "LENGTH": 0.0,
+          "WIDTH": 0.0,
+          "DIAMETER": 0.11,
+          "KERF": 0.0,
+          "CORNER RADIUS": 0.0,
+          "ANGLE": 0.0,
+          "PITCH": 0.0,
+          "RADIUS": 0.0,
+          "WEB": 0.0,
+          "MAJOR DIAMETER": 0.0,
+          "MINOR DIAMETER": 0.0,
+          "SHEAR": 0.0,
+          "COST": 0.0,
+          "LIFE": 0.0,
+          "FILENAME": null,
+          "REQD STATION SIZE": 0.0,
+          "REQD AUTO INDEX": false,
+          "Tool Crib.Description": "0.110 dia. Round",
+          "Tool Crib.ID": 143
+        }
+      },
+      {
+        "ID": 144,
+        "TypeID": 15,
+        "Description": "0.625 dia. Round",
+        "Attributes": {
+          "TYPE ID": 15,
+          "COLOR": 14524637,
+          "LOFF": 0,
+          "DOFF": 0,
+          "LENGTH": 0.0,
+          "WIDTH": 0.0,
+          "DIAMETER": 0.625,
+          "KERF": 0.0,
+          "CORNER RADIUS": 0.0,
+          "ANGLE": 0.0,
+          "PITCH": 0.0,
+          "RADIUS": 0.0,
+          "WEB": 0.0,
+          "MAJOR DIAMETER": 0.0,
+          "MINOR DIAMETER": 0.0,
+          "SHEAR": 0.0,
+          "COST": 0.0,
+          "LIFE": 0.0,
+          "FILENAME": null,
+          "REQD STATION SIZE": 0.0,
+          "REQD AUTO INDEX": false,
+          "Tool Crib.Description": "0.625 dia. Round",
+          "Tool Crib.ID": 144
+        }
+      },
+      {
+        "ID": 145,
+        "TypeID": 15,
+        "Description": "0.312 dia. Round",
+        "Attributes": {
+          "TYPE ID": 15,
+          "COLOR": 4227327,
+          "LOFF": 0,
+          "DOFF": 0,
+          "LENGTH": 0.0,
+          "WIDTH": 0.0,
+          "DIAMETER": 0.312,
+          "KERF": 0.0,
+          "CORNER RADIUS": 0.0,
+          "ANGLE": 0.0,
+          "PITCH": 0.0,
+          "RADIUS": 0.0,
+          "WEB": 0.0,
+          "MAJOR DIAMETER": 0.0,
+          "MINOR DIAMETER": 0.0,
+          "SHEAR": 0.0,
+          "COST": 0.0,
+          "LIFE": 0.0,
+          "FILENAME": null,
+          "REQD STATION SIZE": 0.0,
+          "REQD AUTO INDEX": false,
+          "Tool Crib.Description": "0.312 dia. Round"
+        }
+      },
+      {
+        "ID": 146,
+        "TypeID": 15,
+        "Description": "0.375 dia. Round",
+        "Attributes": {
+          "TYPE ID": 15,
+          "COLOR": 25600,
+          "LOFF": 0,
+          "DOFF": 0,
+          "LENGTH": 0.0,
+          "WIDTH": 0.0,
+          "DIAMETER": 0.375,
+          "KERF": 0.0,
+          "CORNER RADIUS": 0.0,
+          "ANGLE": 0.0,
+          "PITCH": 0.0,
+          "RADIUS": 0.0,
+          "WEB": 0.0,
+          "MAJOR DIAMETER": 0.0,
+          "MINOR DIAMETER": 0.0,
+          "SHEAR": 0.0,
+          "COST": 0.0,
+          "LIFE": 0.0,
+          "FILENAME": null,
+          "REQD STATION SIZE": 0.0,
+          "REQD AUTO INDEX": false,
+          "Tool Crib.Description": "0.375 dia. Round",
+          "Tool Crib.ID": 146
+        }
+      },
+      {
+        "ID": 147,
+        "TypeID": 15,
+        "Description": "0.500 dia. Round",
+        "Attributes": {
+          "TYPE ID": 15,
+          "COLOR": 65407,
+          "LOFF": 0,
+          "DOFF": 0,
+          "LENGTH": 0.0,
+          "WIDTH": 0.0,
+          "DIAMETER": 0.5,
+          "KERF": 0.0,
+          "CORNER RADIUS": 0.0,
+          "ANGLE": 0.0,
+          "PITCH": 0.0,
+          "RADIUS": 0.0,
+          "WEB": 0.0,
+          "MAJOR DIAMETER": 0.0,
+          "MINOR DIAMETER": 0.0,
+          "SHEAR": 0.0,
+          "COST": 0.0,
+          "LIFE": 0.0,
+          "FILENAME": null,
+          "REQD STATION SIZE": 0.0,
+          "REQD AUTO INDEX": false,
+          "Tool Crib.Description": "0.500 dia. Round",
+          "Tool Crib.ID": 147
+        }
+      },
+      {
+        "ID": 165,
+        "TypeID": 17,
+        "Description": ".250 x 4.250 Rectangle 0.0 rad 0 deg.",
+        "Attributes": {
+          "Corner Radius": 0.0,
+          "Index Angle": 0.0,
+          "Length": 4.25,
+          "Width": 0.25,
+          "Tool Crib.Description": ".250 x 4.250 Rectangle 0.0 rad 0 deg.",
+          "Tool Crib.ID": 0,
+          "Color": 13959039,
+          "Cost": 0.0,
+          "Life": 0.0,
+          "Filename": "",
+          "NC Code Number": "",
+          "Station Location X": 0.0,
+          "Station Location Y": 0.0,
+          "Auto Index": false,
+          "Fixed Station": true,
+          "Workplanes.Description": "",
+          "Doff": 0,
+          "Station Size": 0.0,
+          "Reqd Station Size": 0.0,
+          "Type ID": 0,
+          "Reqd Auto Index": false
+        }
+      },
+      {
+        "ID": 166,
+        "TypeID": 15,
+        "Description": "1.0 dia. Round",
+        "Attributes": {
+          "DIAMETER": 1.0,
+          "Tool Crib.Description": "1.0 dia. Round",
+          "Tool Crib.ID": 166,
+          "Color": 16449525,
+          "Cost": 0.0,
+          "Life": 0.0,
+          "Filename": "",
+          "NC Code Number": "",
+          "Station Location X": 0.0,
+          "Station Location Y": 0.0,
+          "Fixed Station": false,
+          "Workplanes.Description": "",
+          "Doff": 0,
+          "Station Size": 0.0,
+          "Reqd Station Size": 0.0,
+          "Type ID": 15
+        }
+      },
+      {
+        "ID": 167,
+        "TypeID": 16,
+        "Description": "1.0 Square 0.0 rad 0.0 deg.",
+        "Attributes": {
+          "Corner Radius": 0.0,
+          "Index Angle": 0.0,
+          "Width": 1.0,
+          "Tool Crib.Description": "1.0 Square 0.0 rad 0.0 deg.",
+          "Tool Crib.ID": 167,
+          "Color": 14481663,
+          "Cost": 0.0,
+          "Life": 0.0,
+          "Filename": "",
+          "NC Code Number": "",
+          "Station Location X": 0.0,
+          "Station Location Y": 0.0,
+          "Auto Index": false,
+          "Fixed Station": false,
+          "Workplanes.Description": "",
+          "Doff": 0,
+          "Station Size": 0.0,
+          "Reqd Station Size": 0.0,
+          "Type ID": 16,
+          "Reqd Auto Index": false
+        }
+      },
+      {
+        "ID": 168,
+        "TypeID": 18,
+        "Description": ".125 X 1.125 Obround 90 Deg",
+        "Attributes": {
+          "Index Angle": 90.0,
+          "Length": 1.125,
+          "Width": 0.125,
+          "Tool Crib.Description": ".125 X 1.125 Obround 90 Deg",
+          "Tool Crib.ID": 168,
+          "Color": 55295,
+          "Cost": 0.0,
+          "Life": 0.0,
+          "Filename": "",
+          "NC Code Number": "",
+          "Station Location X": 0.0,
+          "Station Location Y": 0.0,
+          "Auto Index": false,
+          "Fixed Station": false,
+          "Workplanes.Description": "",
+          "Doff": 0,
+          "Station Size": 0.0,
+          "Reqd Station Size": 0.0,
+          "Type ID": 18,
+          "Reqd Auto Index": false
+        }
+      },
+      {
+        "ID": 169,
+        "TypeID": 25,
+        "Description": "Form",
+        "Attributes": {
+          "Index Angle": 0.0,
+          "Length": 1.0,
+          "Width": 0.188,
+          "Tool Crib.Description": "Form",
+          "Tool Crib.ID": 169,
+          "Color": 13495295,
+          "Cost": 0.0,
+          "Life": 0.0,
+          "Filename": "C:\\Program Files (x86)\\WE-CIM\\25.0\\CAD\\DXFDemo\\louver.ctg",
+          "NC Code Number": "",
+          "Station Location X": 0.0,
+          "Station Location Y": 0.0,
+          "Auto Index": false,
+          "Fixed Station": false,
+          "Workplanes.Description": "",
+          "Doff": 0,
+          "Station Size": 0.0,
+          "Reqd Station Size": 0.0,
+          "Type ID": 25,
+          "Reqd Auto Index": false
+        }
+      },
+      {
+        "ID": 171,
+        "TypeID": 19,
+        "Description": "1 X .5 Diamond Tool",
+        "Attributes": {
+          "Corner Radius": 0.063,
+          "Index Angle": 0.0,
+          "Length": 1.0,
+          "Width": 0.5,
+          "Tool Crib.Description": "1 X .5 Diamond Tool",
+          "Tool Crib.ID": 171,
+          "Color": 16760576,
+          "Cost": 0.0,
+          "Life": 0.0,
+          "Filename": "",
+          "NC Code Number": "",
+          "Station Location X": 0.0,
+          "Station Location Y": 0.0,
+          "Auto Index": false,
+          "Fixed Station": false,
+          "Workplanes.Description": "",
+          "Doff": 0,
+          "Station Size": 0.0,
+          "Reqd Station Size": 0.0,
+          "Type ID": 19,
+          "Reqd Auto Index": false
+        }
+      },
+      {
+        "ID": 172,
+        "TypeID": 20,
+        "Description": ".250 Corner Radius tool",
+        "Attributes": {
+          "Index Angle": 0.0,
+          "Radius": 0.25,
+          "Web": 0.25,
+          "Width": 1.5,
+          "Tool Crib.Description": ".250 Corner Radius tool",
+          "Tool Crib.ID": 172,
+          "Color": 16711935,
+          "Cost": 0.0,
+          "Life": 0.0,
+          "Filename": "",
+          "NC Code Number": "",
+          "Station Location X": 0.0,
+          "Station Location Y": 0.0,
+          "Auto Index": false,
+          "Fixed Station": false,
+          "Workplanes.Description": "",
+          "Doff": 0,
+          "Station Size": 0.0,
+          "Reqd Station Size": 0.0,
+          "Type ID": 20,
+          "Reqd Auto Index": false
+        }
+      },
+      {
+        "ID": 175,
+        "TypeID": 23,
+        "Description": "2 X 1 60 degree trapazoid",
+        "Attributes": {
+          "Angle": 60.0,
+          "Corner Radius": 0.0,
+          "Index Angle": 0.0,
+          "Length": 2.0,
+          "Width": 1.0,
+          "Tool Crib.Description": "2 X 1 60 degree trapazoid",
+          "Tool Crib.ID": 175,
+          "Color": 15631086,
+          "Cost": 0.0,
+          "Life": 0.0,
+          "Filename": "",
+          "NC Code Number": "",
+          "Station Location X": 0.0,
+          "Station Location Y": 0.0,
+          "Auto Index": false,
+          "Fixed Station": false,
+          "Workplanes.Description": "",
+          "Doff": 0,
+          "Station Size": 0.0,
+          "Reqd Station Size": 0.0,
+          "Type ID": 23,
+          "Reqd Auto Index": false
+        }
+      },
+      {
+        "ID": 178,
+        "TypeID": 15,
+        "Description": ".253 Dia Round",
+        "Attributes": {
+          "Diameter": 0.253,
+          "Tool Crib.Description": ".253 Dia Round",
+          "Tool Crib.ID": 178,
+          "Color": 64636,
+          "Cost": 0.0,
+          "Life": 0.0,
+          "Filename": "",
+          "NC Code Number": "",
+          "Station Location X": 0.0,
+          "Station Location Y": 0.0,
+          "Fixed Station": false,
+          "Workplanes.Description": "",
+          "Doff": 0,
+          "Station Size": 0.0,
+          "Reqd Station Size": 0.0,
+          "Type ID": 15
+        }
+      },
+      {
+        "ID": 181,
+        "TypeID": 19,
+        "Description": "1 X .6 Diamond",
+        "Attributes": {
+          "Corner Radius": 0.0,
+          "Index Angle": 0.0,
+          "Length": 1.0,
+          "Width": 0.6,
+          "Tool Crib.Description": "1 X .6 Diamond",
+          "Tool Crib.ID": 181,
+          "Color": 12180223,
+          "Cost": 0.0,
+          "Life": 0.0,
+          "Filename": "",
+          "NC Code Number": "",
+          "Station Location X": 0.0,
+          "Station Location Y": 0.0,
+          "Auto Index": false,
+          "Fixed Station": false,
+          "Workplanes.Description": "",
+          "Doff": 0,
+          "Station Size": 0.0,
+          "Reqd Station Size": 0.0,
+          "Type ID": 19,
+          "Reqd Auto Index": false
+        }
+      },
+      {
+        "ID": 182,
+        "TypeID": 20,
+        "Description": "4 Way .250 radius tool",
+        "Attributes": {
+          "Index Angle": 0.0,
+          "Radius": 0.25,
+          "Web": 0.25,
+          "Width": 1.5,
+          "Tool Crib.Description": "4 Way .250 radius tool",
+          "Tool Crib.ID": 182,
+          "Color": 11920639,
+          "Cost": 0.0,
+          "Life": 0.0,
+          "Filename": "",
+          "NC Code Number": "",
+          "Station Location X": 0.0,
+          "Station Location Y": 0.0,
+          "Auto Index": false,
+          "Fixed Station": false,
+          "Workplanes.Description": "",
+          "Doff": 0,
+          "Station Size": 0.0,
+          "Reqd Station Size": 0.0,
+          "Type ID": 20,
+          "Reqd Auto Index": false
+        }
+      },
+      {
+        "ID": 183,
+        "TypeID": 21,
+        "Description": "1 x .75 Single_D",
+        "Attributes": {
+          "Diameter": 1.0,
+          "Index Angle": 0.0,
+          "Width": 0.75,
+          "Tool Crib.Description": "1 x .75 Single_D",
+          "Tool Crib.ID": 183,
+          "Color": 11920639,
+          "Cost": 0.0,
+          "Life": 0.0,
+          "Filename": "",
+          "NC Code Number": "",
+          "Station Location X": 0.0,
+          "Station Location Y": 0.0,
+          "Auto Index": false,
+          "Fixed Station": false,
+          "Workplanes.Description": "",
+          "Doff": 0,
+          "Station Size": 0.0,
+          "Reqd Station Size": 0.0,
+          "Type ID": 21,
+          "Reqd Auto Index": false
+        }
+      },
+      {
+        "ID": 184,
+        "TypeID": 21,
+        "Description": ".4375 X .750 Single D",
+        "Attributes": {
+          "Diameter": 0.875,
+          "Index Angle": 0.0,
+          "Width": 0.75,
+          "Tool Crib.Description": ".4375 X .750 Single D",
+          "Tool Crib.ID": 184,
+          "Color": 8036607,
+          "Cost": 0.0,
+          "Life": 0.0,
+          "Filename": "",
+          "NC Code Number": "",
+          "Station Location X": 0.0,
+          "Station Location Y": 0.0,
+          "Auto Index": false,
+          "Fixed Station": false,
+          "Workplanes.Description": "",
+          "Doff": 0,
+          "Station Size": 0.0,
+          "Reqd Station Size": 0.0,
+          "Type ID": 21,
+          "Reqd Auto Index": false
+        }
+      },
+      {
+        "ID": 185,
+        "TypeID": 22,
+        "Description": ".375 x .640 Double D",
+        "Attributes": {
+          "Diameter": 0.75,
+          "Index Angle": 0.0,
+          "Width": 0.64,
+          "Tool Crib.Description": ".375 x .640 Double D",
+          "Tool Crib.ID": 185,
+          "Color": 9221330,
+          "Cost": 0.0,
+          "Life": 0.0,
+          "Filename": "",
+          "NC Code Number": "",
+          "Station Location X": 0.0,
+          "Station Location Y": 0.0,
+          "Auto Index": false,
+          "Fixed Station": false,
+          "Workplanes.Description": "",
+          "Doff": 0,
+          "Station Size": 0.0,
+          "Reqd Station Size": 0.0,
+          "Type ID": 22,
+          "Reqd Auto Index": false
+        }
+      },
+      {
+        "ID": 186,
+        "TypeID": 27,
+        "Description": ".750 Hex",
+        "Attributes": {
+          "Across Flats": 0.6496,
+          "Tool Crib.Description": ".750 Hex",
+          "Tool Crib.ID": 186,
+          "Color": 15660543,
+          "Cost": 0.0,
+          "Life": 0.0,
+          "Filename": "",
+          "NC Code Number": "",
+          "Station Location X": 0.0,
+          "Station Location Y": 0.0,
+          "Auto Index": false,
+          "Fixed Station": false,
+          "Workplanes.Description": "",
+          "Doff": 0,
+          "Index Angle": 0.0,
+          "Station Size": 0.0,
+          "Reqd Station Size": 0.0,
+          "Type ID": 27,
+          "Reqd Auto Index": false
+        }
+      },
+      {
+        "ID": 187,
+        "TypeID": 24,
+        "Description": ".250 X 1.343 X .093 Keyhole",
+        "Attributes": {
+          "Index Angle": 0.0,
+          "Length": 1.3435,
+          "Major Diameter": 0.5,
+          "Minor Diameter": 0.187,
+          "Tool Crib.Description": ".250 X 1.343 X .093 Keyhole",
+          "Tool Crib.ID": 187,
+          "Color": 11920639,
+          "Cost": 0.0,
+          "Life": 0.0,
+          "Filename": "",
+          "NC Code Number": "",
+          "Station Location X": 0.0,
+          "Station Location Y": 0.0,
+          "Auto Index": false,
+          "Fixed Station": false,
+          "Workplanes.Description": "",
+          "Doff": 0,
+          "Station Size": 0.0,
+          "Reqd Station Size": 0.0,
+          "Type ID": 24,
+          "Reqd Auto Index": false
+        }
+      },
+      {
+        "ID": 188,
+        "TypeID": 15,
+        "Description": ".249 Round",
+        "Attributes": {
+          "Diameter": 0.249,
+          "Tool Crib.Description": ".249 Round",
+          "Tool Crib.ID": 188,
+          "Color": 16711935,
+          "Cost": 0.0,
+          "Life": 0.0,
+          "Filename": "",
+          "NC Code Number": "",
+          "Station Location X": 0.0,
+          "Station Location Y": 0.0,
+          "Fixed Station": false,
+          "Workplanes.Description": "",
+          "Doff": 0,
+          "Station Size": 0.0,
+          "Reqd Station Size": 0.0,
+          "Type ID": 15
+        }
+      },
+      {
+        "ID": 190,
+        "TypeID": 16,
+        "Description": ".749 Square 0.000 rad 0 deg.",
+        "Attributes": {
+          "Corner Radius": 0.0,
+          "Index Angle": 0.0,
+          "Width": 0.744,
+          "Tool Crib.Description": ".749 Square 0.000 rad 0 deg.",
+          "Tool Crib.ID": 190,
+          "Color": 7504122,
+          "Cost": 0.0,
+          "Life": 0.0,
+          "Filename": "",
+          "NC Code Number": "",
+          "Station Location X": 0.0,
+          "Station Location Y": 0.0,
+          "Auto Index": false,
+          "Fixed Station": false,
+          "Workplanes.Description": "",
+          "Doff": 0,
+          "Station Size": 0.0,
+          "Reqd Station Size": 0.0,
+          "Type ID": 16,
+          "Reqd Auto Index": false
+        }
+      },
+      {
+        "ID": 192,
+        "TypeID": 17,
+        "Description": "1.502 X .601 Rect 0 rag 0 deg.",
+        "Attributes": {
+          "Corner Radius": 0.0,
+          "Index Angle": 0.0,
+          "Length": 1.502,
+          "Width": 0.602,
+          "Tool Crib.Description": "1.502 X .601 Rect 0 rag 0 deg.",
+          "Tool Crib.ID": 192,
+          "Color": 12903679,
+          "Cost": 0.0,
+          "Life": 0.0,
+          "Filename": "",
+          "NC Code Number": "",
+          "Station Location X": 0.0,
+          "Station Location Y": 0.0,
+          "Auto Index": false,
+          "Fixed Station": false,
+          "Workplanes.Description": "",
+          "Doff": 0,
+          "Station Size": 0.0,
+          "Reqd Station Size": 0.0,
+          "Type ID": 17,
+          "Reqd Auto Index": false
+        }
+      },
+      {
+        "ID": 193,
+        "TypeID": 17,
+        "Description": "1.503 X .604 Rect 0.0 rad 0 Deg",
+        "Attributes": {
+          "Corner Radius": 0.0,
+          "Index Angle": 0.0,
+          "Length": 1.503,
+          "Width": 0.604,
+          "Tool Crib.Description": "1.503 X .604 Rect 0.0 rad 0 Deg",
+          "Tool Crib.ID": 193,
+          "Color": 0,
+          "Cost": 0.0,
+          "Life": 0.0,
+          "Filename": "",
+          "NC Code Number": "",
+          "Station Location X": 0.0,
+          "Station Location Y": 0.0,
+          "Auto Index": false,
+          "Fixed Station": false,
+          "Workplanes.Description": "",
+          "Doff": 0,
+          "Station Size": 0.0,
+          "Reqd Station Size": 0.0,
+          "Type ID": 17,
+          "Reqd Auto Index": false
+        }
+      },
+      {
+        "ID": 194,
+        "TypeID": 17,
+        "Description": "1.502 X .598 Rect 0.0 rd 0 deg",
+        "Attributes": {
+          "Corner Radius": 0.0,
+          "Index Angle": 0.0,
+          "Length": 1.502,
+          "Width": 0.598,
+          "Tool Crib.Description": "1.502 X .598 Rect 0.0 rd 0 deg",
+          "Tool Crib.ID": 194,
+          "Color": 11200750,
+          "Cost": 0.0,
+          "Life": 0.0,
+          "Filename": "",
+          "NC Code Number": "",
+          "Station Location X": 0.0,
+          "Station Location Y": 0.0,
+          "Auto Index": false,
+          "Fixed Station": false,
+          "Workplanes.Description": "",
+          "Doff": 0,
+          "Station Size": 0.0,
+          "Reqd Station Size": 0.0,
+          "Type ID": 17,
+          "Reqd Auto Index": false
+        }
+      },
+      {
+        "ID": 195,
+        "TypeID": 17,
+        "Description": "1.499 X .599 Rect .0 rad 0 Deg",
+        "Attributes": {
+          "Corner Radius": 0.0,
+          "Index Angle": 0.0,
+          "Length": 1.499,
+          "Width": 0.599,
+          "Tool Crib.Description": "1.499 X .599 Rect .0 rad 0 Deg",
+          "Tool Crib.ID": 195,
+          "Color": 8388352,
+          "Cost": 0.0,
+          "Life": 0.0,
+          "Filename": "",
+          "NC Code Number": "",
+          "Station Location X": 0.0,
+          "Station Location Y": 0.0,
+          "Auto Index": false,
+          "Fixed Station": false,
+          "Workplanes.Description": "",
+          "Doff": 0,
+          "Station Size": 0.0,
+          "Reqd Station Size": 0.0,
+          "Type ID": 17,
+          "Reqd Auto Index": false
+        }
+      },
+      {
+        "ID": 196,
+        "TypeID": 17,
+        "Description": "1.506 X .600 Rect 0.0 rad 0 ",
+        "Attributes": {
+          "Corner Radius": 0.0,
+          "Index Angle": 0.0,
+          "Length": 1.506,
+          "Width": 0.6,
+          "Tool Crib.Description": "1.506 X .600 Rect 0.0 rad 0 ",
+          "Tool Crib.ID": 196,
+          "Color": 16748574,
+          "Cost": 0.0,
+          "Life": 0.0,
+          "Filename": "",
+          "NC Code Number": "",
+          "Station Location X": 0.0,
+          "Station Location Y": 0.0,
+          "Auto Index": false,
+          "Fixed Station": false,
+          "Workplanes.Description": "",
+          "Doff": 0,
+          "Station Size": 0.0,
+          "Reqd Station Size": 0.0,
+          "Type ID": 17,
+          "Reqd Auto Index": false
+        }
+      },
+      {
+        "ID": 197,
+        "TypeID": 18,
+        "Description": "1.503 X .603 Obround",
+        "Attributes": {
+          "Index Angle": 0.0,
+          "Length": 1.503,
+          "Width": 0.603,
+          "Tool Crib.Description": "1.503 X .603 Obround",
+          "Tool Crib.ID": 197,
+          "Color": 14772545,
+          "Cost": 0.0,
+          "Life": 0.0,
+          "Filename": "",
+          "NC Code Number": "",
+          "Station Location X": 0.0,
+          "Station Location Y": 0.0,
+          "Auto Index": false,
+          "Fixed Station": false,
+          "Workplanes.Description": "",
+          "Doff": 0,
+          "Station Size": 0.0,
+          "Reqd Station Size": 0.0,
+          "Type ID": 18,
+          "Reqd Auto Index": false
+        }
+      },
+      {
+        "ID": 198,
+        "TypeID": 18,
+        "Description": "1.499 X .599 Obround",
+        "Attributes": {
+          "Index Angle": 0.0,
+          "Length": 1.499,
+          "Width": 0.599,
+          "Tool Crib.Description": "1.499 X .599 Obround",
+          "Tool Crib.ID": 198,
+          "Color": 16436871,
+          "Cost": 0.0,
+          "Life": 0.0,
+          "Filename": "",
+          "NC Code Number": "",
+          "Station Location X": 0.0,
+          "Station Location Y": 0.0,
+          "Auto Index": false,
+          "Fixed Station": false,
+          "Workplanes.Description": "",
+          "Doff": 0,
+          "Station Size": 0.0,
+          "Reqd Station Size": 0.0,
+          "Type ID": 18,
+          "Reqd Auto Index": false
+        }
+      },
+      {
+        "ID": 199,
+        "TypeID": 19,
+        "Description": ".583 X .905 Diamond .05 Rad",
+        "Attributes": {
+          "Corner Radius": 0.05,
+          "Index Angle": 0.0,
+          "Length": 0.905,
+          "Width": 0.583,
+          "Tool Crib.Description": ".583 X .905 Diamond .05 Rad",
+          "Tool Crib.ID": 199,
+          "Color": 9234160,
+          "Cost": 0.0,
+          "Life": 0.0,
+          "Filename": "",
+          "NC Code Number": "",
+          "Station Location X": 0.0,
+          "Station Location Y": 0.0,
+          "Auto Index": false,
+          "Fixed Station": false,
+          "Workplanes.Description": "",
+          "Doff": 0,
+          "Station Size": 0.0,
+          "Reqd Station Size": 0.0,
+          "Type ID": 19,
+          "Reqd Auto Index": false
+        }
+      },
+      {
+        "ID": 200,
+        "TypeID": 29,
+        "Description": "C-tool",
+        "Attributes": {
+          "Width": 1.0,
+          "Length": 1.0,
+          "Doff": 0,
+          "Angle": 0.0,
+          "Index Angle": 0.0,
+          "Tool Crib.Description": "C-tool",
+          "Tool Crib.ID": 200,
+          "Color": 55295,
+          "Filename": "C:\\CTG\\C-tool.ctg",
+          "NC Code Number": "",
+          "Station Location X": 0.0,
+          "Station Location Y": 0.0,
+          "Auto Index": false,
+          "Fixed Station": false,
+          "Workplanes.Description": "",
+          "Station Size": 0.0,
+          "Reqd Station Size": 0.0,
+          "Type ID": 29,
+          "Reqd Auto Index": false
+        }
+      },
+      {
+        "ID": 201,
+        "TypeID": 29,
+        "Description": "1178009",
+        "Attributes": {
+          "Width": 1.0,
+          "Length": 1.0,
+          "Doff": 0,
+          "Angle": 0.0,
+          "Index Angle": 0.0,
+          "Tool Crib.Description": "1178009",
+          "Tool Crib.ID": 201,
+          "Color": 16711935,
+          "Filename": "C:\\Program Files (x86)\\WE-CIM\\25.0\\CAD\\DXFDemo\\1178009-A.ctg",
+          "NC Code Number": "",
+          "Station Location X": 0.0,
+          "Station Location Y": 0.0,
+          "Auto Index": false,
+          "Fixed Station": false,
+          "Workplanes.Description": "",
+          "Station Size": 0.0,
+          "Reqd Station Size": 0.0,
+          "Type ID": 29,
+          "Reqd Auto Index": false
+        }
+      },
+      {
+        "ID": 202,
+        "TypeID": 8,
+        "Description": "1/4 - 20 Drill",
+        "Attributes": {
+          "Angle": 0.0,
+          "Diameter": 0.25,
+          "Doff": 0,
+          "Length": 0.0,
+          "Loff": 0,
+          "Tool Crib.Description": "1/4 - 20 Drill",
+          "Tool Crib.ID": 202,
+          "Color": 12180223,
+          "Cost": 0.0,
+          "Life": 0.0,
+          "Filename": "",
+          "NC Code Number": "",
+          "Station Location X": 0.0,
+          "Station Location Y": 0.0,
+          "Workplanes.Description": "",
+          "Station Size": 0.0,
+          "Reqd Station Size": 0.0,
+          "Type ID": 8
+        }
+      },
+      {
+        "ID": 203,
+        "TypeID": 7,
+        "Description": "10 - 32 Tap",
+        "Attributes": {
+          "Angle": 0.0,
+          "Diameter": 0.141,
+          "Doff": 0,
+          "Length": 0.0,
+          "Loff": 0,
+          "Pitch": 0.0,
+          "Tool Crib.Description": "10 - 32 Tap",
+          "Tool Crib.ID": 203,
+          "Color": 16748574,
+          "Cost": 0.0,
+          "Life": 0.0,
+          "Filename": "",
+          "NC Code Number": "",
+          "Station Location X": 0.0,
+          "Station Location Y": 0.0,
+          "Workplanes.Description": "",
+          "Station Size": 0.0,
+          "Reqd Station Size": 0.0,
+          "Type ID": 7
+        }
+      }
+    ],
+    "ToolTypes": [
+      {
+        "ID": 7,
+        "Description": "Tap",
+        "Display": "Tap"
+      },
+      {
+        "ID": 8,
+        "Description": "Drill",
+        "Display": "Drill"
+      },
+      {
+        "ID": 15,
+        "Description": "Round",
+        "Display": "Round"
+      },
+      {
+        "ID": 16,
+        "Description": "Square",
+        "Display": "Square"
+      },
+      {
+        "ID": 17,
+        "Description": "Rectangle",
+        "Display": "Rectangle"
+      },
+      {
+        "ID": 18,
+        "Description": "Obround",
+        "Display": "Obround"
+      },
+      {
+        "ID": 19,
+        "Description": "Diamond",
+        "Display": "Diamond"
+      },
+      {
+        "ID": 20,
+        "Description": "Corner_Radius",
+        "Display": "Corner Radius"
+      },
+      {
+        "ID": 21,
+        "Description": "Single_D",
+        "Display": "Single D"
+      },
+      {
+        "ID": 22,
+        "Description": "Double_D",
+        "Display": "Double D"
+      },
+      {
+        "ID": 23,
+        "Description": "Trapezoid",
+        "Display": "Trapezoid"
+      },
+      {
+        "ID": 24,
+        "Description": "Keyhole",
+        "Display": "Keyhole"
+      },
+      {
+        "ID": 25,
+        "Description": "Forming",
+        "Display": "Forming"
+      },
+      {
+        "ID": 27,
+        "Description": "Hexagon",
+        "Display": "Hexagon"
+      },
+      {
+        "ID": 29,
+        "Description": "Custom",
+        "Display": "Custom"
+      }
+    ],
+    "ToolAttributeTypes": [
+      {
+        "ID": 1,
+        "Description": "Width",
+        "Field": "Width",
+        "DataType": 7
+      },
+      {
+        "ID": 2,
+        "Description": "Length",
+        "Field": "Length",
+        "DataType": 7
+      },
+      {
+        "ID": 3,
+        "Description": "Loff",
+        "Field": "Loff",
+        "DataType": 4
+      },
+      {
+        "ID": 4,
+        "Description": "Doff",
+        "Field": "Doff",
+        "DataType": 4
+      },
+      {
+        "ID": 5,
+        "Description": "Radius",
+        "Field": "Radius",
+        "DataType": 7
+      },
+      {
+        "ID": 6,
+        "Description": "Angle",
+        "Field": "Angle",
+        "DataType": 7
+      },
+      {
+        "ID": 8,
+        "Description": "Diameter",
+        "Field": "Diameter",
+        "DataType": 7
+      },
+      {
+        "ID": 9,
+        "Description": "Corner_Radius",
+        "Field": "Corner Radius",
+        "DataType": 7
+      },
+      {
+        "ID": 10,
+        "Description": "Web",
+        "Field": "Web",
+        "DataType": 7
+      },
+      {
+        "ID": 11,
+        "Description": "Index_Angle",
+        "Field": "Index Angle",
+        "DataType": 7
+      },
+      {
+        "ID": 12,
+        "Description": "Major_Diameter",
+        "Field": "Major Diameter",
+        "DataType": 7
+      },
+      {
+        "ID": 13,
+        "Description": "Minor_Diameter",
+        "Field": "Minor Diameter",
+        "DataType": 7
+      },
+      {
+        "ID": 15,
+        "Description": "Pitch",
+        "Field": "Pitch",
+        "DataType": 7
+      },
+      {
+        "ID": 16,
+        "Description": "Description",
+        "Field": "Tool Crib.Description",
+        "DataType": 10
+      },
+      {
+        "ID": 17,
+        "Description": "Tool_ID",
+        "Field": "Tool Crib.ID",
+        "DataType": 4
+      },
+      {
+        "ID": 18,
+        "Description": "Color",
+        "Field": "Color",
+        "DataType": 4
+      },
+      {
+        "ID": 19,
+        "Description": "Cost",
+        "Field": "Cost",
+        "DataType": 7
+      },
+      {
+        "ID": 20,
+        "Description": "Life",
+        "Field": "Life",
+        "DataType": 7
+      },
+      {
+        "ID": 21,
+        "Description": "Filename",
+        "Field": "Filename",
+        "DataType": 10
+      },
+      {
+        "ID": 22,
+        "Description": "NC_Code_Number",
+        "Field": "NC Code Number",
+        "DataType": 10
+      },
+      {
+        "ID": 23,
+        "Description": "Station_Location_X",
+        "Field": "Station Location X",
+        "DataType": 7
+      },
+      {
+        "ID": 24,
+        "Description": "Station_Location_Y",
+        "Field": "Station Location Y",
+        "DataType": 7
+      },
+      {
+        "ID": 25,
+        "Description": "Auto_Index",
+        "Field": "Auto Index",
+        "DataType": 1
+      },
+      {
+        "ID": 26,
+        "Description": "Fixed_Station",
+        "Field": "Fixed Station",
+        "DataType": 1
+      },
+      {
+        "ID": 27,
+        "Description": "Workplane",
+        "Field": "Workplanes.Description",
+        "DataType": 10
+      },
+      {
+        "ID": 28,
+        "Description": "Station_Size",
+        "Field": "Station Size",
+        "DataType": 7
+      },
+      {
+        "ID": 29,
+        "Description": "Reqd_Station_Size",
+        "Field": "Reqd Station Size",
+        "DataType": 7
+      },
+      {
+        "ID": 30,
+        "Description": "Type_ID",
+        "Field": "Type ID",
+        "DataType": 4
+      },
+      {
+        "ID": 31,
+        "Description": "Reqd_Auto_Index",
+        "Field": "Reqd Auto Index",
+        "DataType": 1
+      },
+      {
+        "ID": 33,
+        "Description": "Across_Flats",
+        "Field": "Across Flats",
+        "DataType": 7
+      }
+    ],
+    "ToolTypeAttributes": [
+      {
+        "ToolTypeID": 7,
+        "AttributeTypeID": 6
+      },
+      {
+        "ToolTypeID": 7,
+        "AttributeTypeID": 8
+      },
+      {
+        "ToolTypeID": 7,
+        "AttributeTypeID": 4
+      },
+      {
+        "ToolTypeID": 7,
+        "AttributeTypeID": 2
+      },
+      {
+        "ToolTypeID": 7,
+        "AttributeTypeID": 3
+      },
+      {
+        "ToolTypeID": 7,
+        "AttributeTypeID": 15
+      },
+      {
+        "ToolTypeID": 8,
+        "AttributeTypeID": 6
+      },
+      {
+        "ToolTypeID": 8,
+        "AttributeTypeID": 8
+      },
+      {
+        "ToolTypeID": 8,
+        "AttributeTypeID": 4
+      },
+      {
+        "ToolTypeID": 8,
+        "AttributeTypeID": 2
+      },
+      {
+        "ToolTypeID": 8,
+        "AttributeTypeID": 3
+      },
+      {
+        "ToolTypeID": 15,
+        "AttributeTypeID": 8
+      },
+      {
+        "ToolTypeID": 16,
+        "AttributeTypeID": 9
+      },
+      {
+        "ToolTypeID": 16,
+        "AttributeTypeID": 11
+      },
+      {
+        "ToolTypeID": 16,
+        "AttributeTypeID": 1
+      },
+      {
+        "ToolTypeID": 17,
+        "AttributeTypeID": 9
+      },
+      {
+        "ToolTypeID": 17,
+        "AttributeTypeID": 11
+      },
+      {
+        "ToolTypeID": 17,
+        "AttributeTypeID": 2
+      },
+      {
+        "ToolTypeID": 17,
+        "AttributeTypeID": 1
+      },
+      {
+        "ToolTypeID": 18,
+        "AttributeTypeID": 11
+      },
+      {
+        "ToolTypeID": 18,
+        "AttributeTypeID": 2
+      },
+      {
+        "ToolTypeID": 18,
+        "AttributeTypeID": 1
+      },
+      {
+        "ToolTypeID": 19,
+        "AttributeTypeID": 9
+      },
+      {
+        "ToolTypeID": 19,
+        "AttributeTypeID": 11
+      },
+      {
+        "ToolTypeID": 19,
+        "AttributeTypeID": 2
+      },
+      {
+        "ToolTypeID": 19,
+        "AttributeTypeID": 1
+      },
+      {
+        "ToolTypeID": 20,
+        "AttributeTypeID": 11
+      },
+      {
+        "ToolTypeID": 20,
+        "AttributeTypeID": 5
+      },
+      {
+        "ToolTypeID": 20,
+        "AttributeTypeID": 10
+      },
+      {
+        "ToolTypeID": 20,
+        "AttributeTypeID": 1
+      },
+      {
+        "ToolTypeID": 21,
+        "AttributeTypeID": 8
+      },
+      {
+        "ToolTypeID": 21,
+        "AttributeTypeID": 11
+      },
+      {
+        "ToolTypeID": 21,
+        "AttributeTypeID": 1
+      },
+      {
+        "ToolTypeID": 22,
+        "AttributeTypeID": 8
+      },
+      {
+        "ToolTypeID": 22,
+        "AttributeTypeID": 11
+      },
+      {
+        "ToolTypeID": 22,
+        "AttributeTypeID": 1
+      },
+      {
+        "ToolTypeID": 23,
+        "AttributeTypeID": 6
+      },
+      {
+        "ToolTypeID": 23,
+        "AttributeTypeID": 9
+      },
+      {
+        "ToolTypeID": 23,
+        "AttributeTypeID": 11
+      },
+      {
+        "ToolTypeID": 23,
+        "AttributeTypeID": 2
+      },
+      {
+        "ToolTypeID": 23,
+        "AttributeTypeID": 1
+      },
+      {
+        "ToolTypeID": 24,
+        "AttributeTypeID": 11
+      },
+      {
+        "ToolTypeID": 24,
+        "AttributeTypeID": 2
+      },
+      {
+        "ToolTypeID": 24,
+        "AttributeTypeID": 12
+      },
+      {
+        "ToolTypeID": 24,
+        "AttributeTypeID": 13
+      },
+      {
+        "ToolTypeID": 25,
+        "AttributeTypeID": 11
+      },
+      {
+        "ToolTypeID": 25,
+        "AttributeTypeID": 2
+      },
+      {
+        "ToolTypeID": 25,
+        "AttributeTypeID": 1
+      },
+      {
+        "ToolTypeID": 7,
+        "AttributeTypeID": 16
+      },
+      {
+        "ToolTypeID": 7,
+        "AttributeTypeID": 17
+      },
+      {
+        "ToolTypeID": 7,
+        "AttributeTypeID": 18
+      },
+      {
+        "ToolTypeID": 7,
+        "AttributeTypeID": 19
+      },
+      {
+        "ToolTypeID": 7,
+        "AttributeTypeID": 20
+      },
+      {
+        "ToolTypeID": 7,
+        "AttributeTypeID": 21
+      },
+      {
+        "ToolTypeID": 7,
+        "AttributeTypeID": 22
+      },
+      {
+        "ToolTypeID": 7,
+        "AttributeTypeID": 23
+      },
+      {
+        "ToolTypeID": 7,
+        "AttributeTypeID": 24
+      },
+      {
+        "ToolTypeID": 7,
+        "AttributeTypeID": 27
+      },
+      {
+        "ToolTypeID": 8,
+        "AttributeTypeID": 16
+      },
+      {
+        "ToolTypeID": 8,
+        "AttributeTypeID": 17
+      },
+      {
+        "ToolTypeID": 8,
+        "AttributeTypeID": 18
+      },
+      {
+        "ToolTypeID": 8,
+        "AttributeTypeID": 19
+      },
+      {
+        "ToolTypeID": 8,
+        "AttributeTypeID": 20
+      },
+      {
+        "ToolTypeID": 8,
+        "AttributeTypeID": 21
+      },
+      {
+        "ToolTypeID": 8,
+        "AttributeTypeID": 22
+      },
+      {
+        "ToolTypeID": 8,
+        "AttributeTypeID": 23
+      },
+      {
+        "ToolTypeID": 8,
+        "AttributeTypeID": 24
+      },
+      {
+        "ToolTypeID": 8,
+        "AttributeTypeID": 27
+      },
+      {
+        "ToolTypeID": 15,
+        "AttributeTypeID": 16
+      },
+      {
+        "ToolTypeID": 15,
+        "AttributeTypeID": 17
+      },
+      {
+        "ToolTypeID": 15,
+        "AttributeTypeID": 18
+      },
+      {
+        "ToolTypeID": 15,
+        "AttributeTypeID": 19
+      },
+      {
+        "ToolTypeID": 15,
+        "AttributeTypeID": 20
+      },
+      {
+        "ToolTypeID": 15,
+        "AttributeTypeID": 21
+      },
+      {
+        "ToolTypeID": 15,
+        "AttributeTypeID": 22
+      },
+      {
+        "ToolTypeID": 15,
+        "AttributeTypeID": 23
+      },
+      {
+        "ToolTypeID": 15,
+        "AttributeTypeID": 24
+      },
+      {
+        "ToolTypeID": 15,
+        "AttributeTypeID": 26
+      },
+      {
+        "ToolTypeID": 15,
+        "AttributeTypeID": 27
+      },
+      {
+        "ToolTypeID": 16,
+        "AttributeTypeID": 16
+      },
+      {
+        "ToolTypeID": 16,
+        "AttributeTypeID": 17
+      },
+      {
+        "ToolTypeID": 16,
+        "AttributeTypeID": 18
+      },
+      {
+        "ToolTypeID": 16,
+        "AttributeTypeID": 19
+      },
+      {
+        "ToolTypeID": 16,
+        "AttributeTypeID": 20
+      },
+      {
+        "ToolTypeID": 16,
+        "AttributeTypeID": 21
+      },
+      {
+        "ToolTypeID": 16,
+        "AttributeTypeID": 22
+      },
+      {
+        "ToolTypeID": 16,
+        "AttributeTypeID": 23
+      },
+      {
+        "ToolTypeID": 16,
+        "AttributeTypeID": 24
+      },
+      {
+        "ToolTypeID": 16,
+        "AttributeTypeID": 25
+      },
+      {
+        "ToolTypeID": 16,
+        "AttributeTypeID": 26
+      },
+      {
+        "ToolTypeID": 16,
+        "AttributeTypeID": 27
+      },
+      {
+        "ToolTypeID": 17,
+        "AttributeTypeID": 16
+      },
+      {
+        "ToolTypeID": 17,
+        "AttributeTypeID": 17
+      },
+      {
+        "ToolTypeID": 17,
+        "AttributeTypeID": 18
+      },
+      {
+        "ToolTypeID": 17,
+        "AttributeTypeID": 19
+      },
+      {
+        "ToolTypeID": 17,
+        "AttributeTypeID": 20
+      },
+      {
+        "ToolTypeID": 17,
+        "AttributeTypeID": 21
+      },
+      {
+        "ToolTypeID": 17,
+        "AttributeTypeID": 22
+      },
+      {
+        "ToolTypeID": 17,
+        "AttributeTypeID": 23
+      },
+      {
+        "ToolTypeID": 17,
+        "AttributeTypeID": 24
+      },
+      {
+        "ToolTypeID": 17,
+        "AttributeTypeID": 25
+      },
+      {
+        "ToolTypeID": 17,
+        "AttributeTypeID": 26
+      },
+      {
+        "ToolTypeID": 17,
+        "AttributeTypeID": 27
+      },
+      {
+        "ToolTypeID": 18,
+        "AttributeTypeID": 16
+      },
+      {
+        "ToolTypeID": 18,
+        "AttributeTypeID": 17
+      },
+      {
+        "ToolTypeID": 18,
+        "AttributeTypeID": 18
+      },
+      {
+        "ToolTypeID": 18,
+        "AttributeTypeID": 19
+      },
+      {
+        "ToolTypeID": 18,
+        "AttributeTypeID": 20
+      },
+      {
+        "ToolTypeID": 18,
+        "AttributeTypeID": 21
+      },
+      {
+        "ToolTypeID": 18,
+        "AttributeTypeID": 22
+      },
+      {
+        "ToolTypeID": 18,
+        "AttributeTypeID": 23
+      },
+      {
+        "ToolTypeID": 18,
+        "AttributeTypeID": 24
+      },
+      {
+        "ToolTypeID": 18,
+        "AttributeTypeID": 25
+      },
+      {
+        "ToolTypeID": 18,
+        "AttributeTypeID": 26
+      },
+      {
+        "ToolTypeID": 18,
+        "AttributeTypeID": 27
+      },
+      {
+        "ToolTypeID": 19,
+        "AttributeTypeID": 16
+      },
+      {
+        "ToolTypeID": 19,
+        "AttributeTypeID": 17
+      },
+      {
+        "ToolTypeID": 19,
+        "AttributeTypeID": 18
+      },
+      {
+        "ToolTypeID": 19,
+        "AttributeTypeID": 19
+      },
+      {
+        "ToolTypeID": 19,
+        "AttributeTypeID": 20
+      },
+      {
+        "ToolTypeID": 19,
+        "AttributeTypeID": 21
+      },
+      {
+        "ToolTypeID": 19,
+        "AttributeTypeID": 22
+      },
+      {
+        "ToolTypeID": 19,
+        "AttributeTypeID": 23
+      },
+      {
+        "ToolTypeID": 19,
+        "AttributeTypeID": 24
+      },
+      {
+        "ToolTypeID": 19,
+        "AttributeTypeID": 25
+      },
+      {
+        "ToolTypeID": 19,
+        "AttributeTypeID": 26
+      },
+      {
+        "ToolTypeID": 19,
+        "AttributeTypeID": 27
+      },
+      {
+        "ToolTypeID": 20,
+        "AttributeTypeID": 16
+      },
+      {
+        "ToolTypeID": 20,
+        "AttributeTypeID": 17
+      },
+      {
+        "ToolTypeID": 20,
+        "AttributeTypeID": 18
+      },
+      {
+        "ToolTypeID": 20,
+        "AttributeTypeID": 19
+      },
+      {
+        "ToolTypeID": 20,
+        "AttributeTypeID": 20
+      },
+      {
+        "ToolTypeID": 20,
+        "AttributeTypeID": 21
+      },
+      {
+        "ToolTypeID": 20,
+        "AttributeTypeID": 22
+      },
+      {
+        "ToolTypeID": 20,
+        "AttributeTypeID": 23
+      },
+      {
+        "ToolTypeID": 20,
+        "AttributeTypeID": 24
+      },
+      {
+        "ToolTypeID": 20,
+        "AttributeTypeID": 25
+      },
+      {
+        "ToolTypeID": 20,
+        "AttributeTypeID": 26
+      },
+      {
+        "ToolTypeID": 20,
+        "AttributeTypeID": 27
+      },
+      {
+        "ToolTypeID": 21,
+        "AttributeTypeID": 16
+      },
+      {
+        "ToolTypeID": 21,
+        "AttributeTypeID": 17
+      },
+      {
+        "ToolTypeID": 21,
+        "AttributeTypeID": 18
+      },
+      {
+        "ToolTypeID": 21,
+        "AttributeTypeID": 19
+      },
+      {
+        "ToolTypeID": 21,
+        "AttributeTypeID": 20
+      },
+      {
+        "ToolTypeID": 21,
+        "AttributeTypeID": 21
+      },
+      {
+        "ToolTypeID": 21,
+        "AttributeTypeID": 22
+      },
+      {
+        "ToolTypeID": 21,
+        "AttributeTypeID": 23
+      },
+      {
+        "ToolTypeID": 21,
+        "AttributeTypeID": 24
+      },
+      {
+        "ToolTypeID": 21,
+        "AttributeTypeID": 25
+      },
+      {
+        "ToolTypeID": 21,
+        "AttributeTypeID": 26
+      },
+      {
+        "ToolTypeID": 21,
+        "AttributeTypeID": 27
+      },
+      {
+        "ToolTypeID": 22,
+        "AttributeTypeID": 16
+      },
+      {
+        "ToolTypeID": 22,
+        "AttributeTypeID": 17
+      },
+      {
+        "ToolTypeID": 22,
+        "AttributeTypeID": 18
+      },
+      {
+        "ToolTypeID": 22,
+        "AttributeTypeID": 19
+      },
+      {
+        "ToolTypeID": 22,
+        "AttributeTypeID": 20
+      },
+      {
+        "ToolTypeID": 22,
+        "AttributeTypeID": 21
+      },
+      {
+        "ToolTypeID": 22,
+        "AttributeTypeID": 22
+      },
+      {
+        "ToolTypeID": 22,
+        "AttributeTypeID": 23
+      },
+      {
+        "ToolTypeID": 22,
+        "AttributeTypeID": 24
+      },
+      {
+        "ToolTypeID": 22,
+        "AttributeTypeID": 25
+      },
+      {
+        "ToolTypeID": 22,
+        "AttributeTypeID": 26
+      },
+      {
+        "ToolTypeID": 22,
+        "AttributeTypeID": 27
+      },
+      {
+        "ToolTypeID": 23,
+        "AttributeTypeID": 16
+      },
+      {
+        "ToolTypeID": 23,
+        "AttributeTypeID": 17
+      },
+      {
+        "ToolTypeID": 23,
+        "AttributeTypeID": 18
+      },
+      {
+        "ToolTypeID": 23,
+        "AttributeTypeID": 19
+      },
+      {
+        "ToolTypeID": 23,
+        "AttributeTypeID": 20
+      },
+      {
+        "ToolTypeID": 23,
+        "AttributeTypeID": 21
+      },
+      {
+        "ToolTypeID": 23,
+        "AttributeTypeID": 22
+      },
+      {
+        "ToolTypeID": 23,
+        "AttributeTypeID": 23
+      },
+      {
+        "ToolTypeID": 23,
+        "AttributeTypeID": 24
+      },
+      {
+        "ToolTypeID": 23,
+        "AttributeTypeID": 25
+      },
+      {
+        "ToolTypeID": 23,
+        "AttributeTypeID": 26
+      },
+      {
+        "ToolTypeID": 23,
+        "AttributeTypeID": 27
+      },
+      {
+        "ToolTypeID": 24,
+        "AttributeTypeID": 16
+      },
+      {
+        "ToolTypeID": 24,
+        "AttributeTypeID": 17
+      },
+      {
+        "ToolTypeID": 24,
+        "AttributeTypeID": 18
+      },
+      {
+        "ToolTypeID": 24,
+        "AttributeTypeID": 19
+      },
+      {
+        "ToolTypeID": 24,
+        "AttributeTypeID": 20
+      },
+      {
+        "ToolTypeID": 24,
+        "AttributeTypeID": 21
+      },
+      {
+        "ToolTypeID": 24,
+        "AttributeTypeID": 22
+      },
+      {
+        "ToolTypeID": 24,
+        "AttributeTypeID": 23
+      },
+      {
+        "ToolTypeID": 24,
+        "AttributeTypeID": 24
+      },
+      {
+        "ToolTypeID": 24,
+        "AttributeTypeID": 25
+      },
+      {
+        "ToolTypeID": 24,
+        "AttributeTypeID": 26
+      },
+      {
+        "ToolTypeID": 24,
+        "AttributeTypeID": 27
+      },
+      {
+        "ToolTypeID": 25,
+        "AttributeTypeID": 16
+      },
+      {
+        "ToolTypeID": 25,
+        "AttributeTypeID": 17
+      },
+      {
+        "ToolTypeID": 25,
+        "AttributeTypeID": 18
+      },
+      {
+        "ToolTypeID": 25,
+        "AttributeTypeID": 19
+      },
+      {
+        "ToolTypeID": 25,
+        "AttributeTypeID": 20
+      },
+      {
+        "ToolTypeID": 25,
+        "AttributeTypeID": 21
+      },
+      {
+        "ToolTypeID": 25,
+        "AttributeTypeID": 22
+      },
+      {
+        "ToolTypeID": 25,
+        "AttributeTypeID": 23
+      },
+      {
+        "ToolTypeID": 25,
+        "AttributeTypeID": 24
+      },
+      {
+        "ToolTypeID": 25,
+        "AttributeTypeID": 25
+      },
+      {
+        "ToolTypeID": 25,
+        "AttributeTypeID": 26
+      },
+      {
+        "ToolTypeID": 25,
+        "AttributeTypeID": 27
+      },
+      {
+        "ToolTypeID": 27,
+        "AttributeTypeID": 33
+      },
+      {
+        "ToolTypeID": 27,
+        "AttributeTypeID": 16
+      },
+      {
+        "ToolTypeID": 27,
+        "AttributeTypeID": 17
+      },
+      {
+        "ToolTypeID": 27,
+        "AttributeTypeID": 18
+      },
+      {
+        "ToolTypeID": 27,
+        "AttributeTypeID": 19
+      },
+      {
+        "ToolTypeID": 27,
+        "AttributeTypeID": 20
+      },
+      {
+        "ToolTypeID": 27,
+        "AttributeTypeID": 21
+      },
+      {
+        "ToolTypeID": 27,
+        "AttributeTypeID": 22
+      },
+      {
+        "ToolTypeID": 27,
+        "AttributeTypeID": 23
+      },
+      {
+        "ToolTypeID": 27,
+        "AttributeTypeID": 24
+      },
+      {
+        "ToolTypeID": 27,
+        "AttributeTypeID": 25
+      },
+      {
+        "ToolTypeID": 27,
+        "AttributeTypeID": 26
+      },
+      {
+        "ToolTypeID": 27,
+        "AttributeTypeID": 27
+      },
+      {
+        "ToolTypeID": 15,
+        "AttributeTypeID": 4
+      },
+      {
+        "ToolTypeID": 16,
+        "AttributeTypeID": 4
+      },
+      {
+        "ToolTypeID": 17,
+        "AttributeTypeID": 4
+      },
+      {
+        "ToolTypeID": 18,
+        "AttributeTypeID": 4
+      },
+      {
+        "ToolTypeID": 19,
+        "AttributeTypeID": 4
+      },
+      {
+        "ToolTypeID": 20,
+        "AttributeTypeID": 4
+      },
+      {
+        "ToolTypeID": 21,
+        "AttributeTypeID": 4
+      },
+      {
+        "ToolTypeID": 22,
+        "AttributeTypeID": 4
+      },
+      {
+        "ToolTypeID": 23,
+        "AttributeTypeID": 4
+      },
+      {
+        "ToolTypeID": 24,
+        "AttributeTypeID": 4
+      },
+      {
+        "ToolTypeID": 25,
+        "AttributeTypeID": 4
+      },
+      {
+        "ToolTypeID": 27,
+        "AttributeTypeID": 4
+      },
+      {
+        "ToolTypeID": 27,
+        "AttributeTypeID": 11
+      },
+      {
+        "ToolTypeID": 7,
+        "AttributeTypeID": 28
+      },
+      {
+        "ToolTypeID": 8,
+        "AttributeTypeID": 28
+      },
+      {
+        "ToolTypeID": 15,
+        "AttributeTypeID": 28
+      },
+      {
+        "ToolTypeID": 16,
+        "AttributeTypeID": 28
+      },
+      {
+        "ToolTypeID": 17,
+        "AttributeTypeID": 28
+      },
+      {
+        "ToolTypeID": 18,
+        "AttributeTypeID": 28
+      },
+      {
+        "ToolTypeID": 19,
+        "AttributeTypeID": 28
+      },
+      {
+        "ToolTypeID": 20,
+        "AttributeTypeID": 28
+      },
+      {
+        "ToolTypeID": 21,
+        "AttributeTypeID": 28
+      },
+      {
+        "ToolTypeID": 22,
+        "AttributeTypeID": 28
+      },
+      {
+        "ToolTypeID": 23,
+        "AttributeTypeID": 28
+      },
+      {
+        "ToolTypeID": 24,
+        "AttributeTypeID": 28
+      },
+      {
+        "ToolTypeID": 25,
+        "AttributeTypeID": 28
+      },
+      {
+        "ToolTypeID": 27,
+        "AttributeTypeID": 28
+      },
+      {
+        "ToolTypeID": 7,
+        "AttributeTypeID": 29
+      },
+      {
+        "ToolTypeID": 8,
+        "AttributeTypeID": 29
+      },
+      {
+        "ToolTypeID": 15,
+        "AttributeTypeID": 29
+      },
+      {
+        "ToolTypeID": 16,
+        "AttributeTypeID": 29
+      },
+      {
+        "ToolTypeID": 17,
+        "AttributeTypeID": 29
+      },
+      {
+        "ToolTypeID": 18,
+        "AttributeTypeID": 29
+      },
+      {
+        "ToolTypeID": 19,
+        "AttributeTypeID": 29
+      },
+      {
+        "ToolTypeID": 20,
+        "AttributeTypeID": 29
+      },
+      {
+        "ToolTypeID": 21,
+        "AttributeTypeID": 29
+      },
+      {
+        "ToolTypeID": 22,
+        "AttributeTypeID": 29
+      },
+      {
+        "ToolTypeID": 23,
+        "AttributeTypeID": 29
+      },
+      {
+        "ToolTypeID": 24,
+        "AttributeTypeID": 29
+      },
+      {
+        "ToolTypeID": 25,
+        "AttributeTypeID": 29
+      },
+      {
+        "ToolTypeID": 27,
+        "AttributeTypeID": 29
+      },
+      {
+        "ToolTypeID": 7,
+        "AttributeTypeID": 30
+      },
+      {
+        "ToolTypeID": 8,
+        "AttributeTypeID": 30
+      },
+      {
+        "ToolTypeID": 15,
+        "AttributeTypeID": 30
+      },
+      {
+        "ToolTypeID": 16,
+        "AttributeTypeID": 30
+      },
+      {
+        "ToolTypeID": 17,
+        "AttributeTypeID": 30
+      },
+      {
+        "ToolTypeID": 18,
+        "AttributeTypeID": 30
+      },
+      {
+        "ToolTypeID": 19,
+        "AttributeTypeID": 30
+      },
+      {
+        "ToolTypeID": 20,
+        "AttributeTypeID": 30
+      },
+      {
+        "ToolTypeID": 21,
+        "AttributeTypeID": 30
+      },
+      {
+        "ToolTypeID": 22,
+        "AttributeTypeID": 30
+      },
+      {
+        "ToolTypeID": 23,
+        "AttributeTypeID": 30
+      },
+      {
+        "ToolTypeID": 24,
+        "AttributeTypeID": 30
+      },
+      {
+        "ToolTypeID": 25,
+        "AttributeTypeID": 30
+      },
+      {
+        "ToolTypeID": 27,
+        "AttributeTypeID": 30
+      },
+      {
+        "ToolTypeID": 16,
+        "AttributeTypeID": 31
+      },
+      {
+        "ToolTypeID": 17,
+        "AttributeTypeID": 31
+      },
+      {
+        "ToolTypeID": 18,
+        "AttributeTypeID": 31
+      },
+      {
+        "ToolTypeID": 19,
+        "AttributeTypeID": 31
+      },
+      {
+        "ToolTypeID": 20,
+        "AttributeTypeID": 31
+      },
+      {
+        "ToolTypeID": 21,
+        "AttributeTypeID": 31
+      },
+      {
+        "ToolTypeID": 22,
+        "AttributeTypeID": 31
+      },
+      {
+        "ToolTypeID": 23,
+        "AttributeTypeID": 31
+      },
+      {
+        "ToolTypeID": 24,
+        "AttributeTypeID": 31
+      },
+      {
+        "ToolTypeID": 25,
+        "AttributeTypeID": 31
+      },
+      {
+        "ToolTypeID": 27,
+        "AttributeTypeID": 31
+      },
+      {
+        "ToolTypeID": 29,
+        "AttributeTypeID": 1
+      },
+      {
+        "ToolTypeID": 29,
+        "AttributeTypeID": 2
+      },
+      {
+        "ToolTypeID": 29,
+        "AttributeTypeID": 4
+      },
+      {
+        "ToolTypeID": 29,
+        "AttributeTypeID": 6
+      },
+      {
+        "ToolTypeID": 29,
+        "AttributeTypeID": 11
+      },
+      {
+        "ToolTypeID": 29,
+        "AttributeTypeID": 16
+      },
+      {
+        "ToolTypeID": 29,
+        "AttributeTypeID": 17
+      },
+      {
+        "ToolTypeID": 29,
+        "AttributeTypeID": 18
+      },
+      {
+        "ToolTypeID": 29,
+        "AttributeTypeID": 21
+      },
+      {
+        "ToolTypeID": 29,
+        "AttributeTypeID": 22
+      },
+      {
+        "ToolTypeID": 29,
+        "AttributeTypeID": 23
+      },
+      {
+        "ToolTypeID": 29,
+        "AttributeTypeID": 24
+      },
+      {
+        "ToolTypeID": 29,
+        "AttributeTypeID": 25
+      },
+      {
+        "ToolTypeID": 29,
+        "AttributeTypeID": 26
+      },
+      {
+        "ToolTypeID": 29,
+        "AttributeTypeID": 27
+      },
+      {
+        "ToolTypeID": 29,
+        "AttributeTypeID": 28
+      },
+      {
+        "ToolTypeID": 29,
+        "AttributeTypeID": 29
+      },
+      {
+        "ToolTypeID": 29,
+        "AttributeTypeID": 30
+      },
+      {
+        "ToolTypeID": 29,
+        "AttributeTypeID": 31
+      }
+    ],
+    "ToolSetupUDPDefinitions": [
+      {
+        "MachineID": 0,
+        "Name": "PrimaryCode",
+        "Display": "Primary Codse",
+        "Default": "o",
+        "DataType": "String",
+        "Visible": true
+      }
+    ],
+    "ToolSetupUDPValues": [
+      {
+        "ID": 1,
+        "ToolSetupID": 82,
+        "ToolSetupMemberID": 1533,
+        "ParameterName": "PrimaryCode",
+        "Value": "P3"
+      },
+      {
+        "ID": 1,
+        "ToolSetupID": 82,
+        "ToolSetupMemberID": 1533,
+        "ParameterName": "PrimaryCode",
+        "Value": "P3"
+      }
+    ],
+    "Stations": [
+      {
+        "ID": 818,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 101,
+        "PrimaryCode": "P1",
+        "SecondaryCode": "S1",
+        "StationSize": "A",
+        "Properties": {}
+      },
+      {
+        "ID": 819,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 102,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 820,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 103,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 821,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 104,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 822,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": true,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 105,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 823,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 106,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 824,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 107,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 825,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 108,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 826,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 109,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 827,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 110,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 828,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 111,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 829,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 112,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 830,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 113,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 831,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 114,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 832,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 115,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 833,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 116,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 834,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 117,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 835,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 118,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 836,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 119,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 837,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 203,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 838,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 204,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 839,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": true,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 205,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 840,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 206,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 841,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 207,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 842,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 208,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 843,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 209,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 844,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 210,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 845,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": true,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 211,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 846,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 212,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 847,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": true,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 213,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 848,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 214,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 849,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 215,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 850,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 216,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 851,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": true,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 217,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 852,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 218,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 853,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 219,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 854,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 300,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 855,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 301,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 856,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 302,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 857,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 303,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 858,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": true,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 304,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 859,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 305,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 860,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 306,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 861,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 307,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 862,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 308,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 863,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 309,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 864,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": true,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 310,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 865,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 311,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 866,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 312,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 869,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": true,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 315,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 872,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 318,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      },
+      {
+        "ID": 873,
+        "MachineID": 6,
+        "WorkplaneID": 1,
+        "StationLocationX": 0.0,
+        "StationLocationY": 0.0,
+        "AutoIndex": false,
+        "Description": null,
+        "Position": null,
+        "NCCodeNumber": 319,
+        "PrimaryCode": "0",
+        "SecondaryCode": "0",
+        "StationSize": "0",
+        "Properties": {}
+      }
+    ],
+    "Material": {
+      "X": 0.0,
+      "Y": 0.0,
+      "ID": 6,
+      "TypeID": 2,
+      "Values": [
+        {
+          "Name": "Type ID",
+          "Display": "Type ID",
+          "Value": 2,
+          "DataType": 1,
+          "DefaultValue": 2,
+          "Visible": true
+        },
+        {
+          "Name": "Description",
+          "Display": "Description",
+          "Value": "12 X 12 16GA CRS",
+          "DataType": 0,
+          "DefaultValue": "12 X 12 16GA CRS",
+          "Visible": true
+        },
+        {
+          "Name": "Length",
+          "Display": "Length",
+          "Value": 12.0,
+          "DataType": 7,
+          "DefaultValue": 12.0,
+          "Visible": true
+        },
+        {
+          "Name": "Width",
+          "Display": "Width",
+          "Value": 12.0,
+          "DataType": 7,
+          "DefaultValue": 0.0325,
+          "Visible": true
+        },
+        {
+          "Name": "Thickness",
+          "Display": "Thickness",
+          "Value": 0.0625,
+          "DataType": 7,
+          "DefaultValue": 0.0625,
+          "Visible": true
+        },
+        {
+          "Name": "Quantity",
+          "Display": "Quantity",
+          "Value": -1,
+          "DataType": 7,
+          "DefaultValue": -1,
+          "Visible": true
+        }
+      ]
+    },
+    "MaterialType": {
+      "ID": 2,
+      "Description": "CRS",
+      "Display": "CRS",
+      "IsActive": true
+    },
+    "LayerSetup": {
+      "ID": 17,
+      "Description": "Master Layer Setup Test",
+      "MachineID": 6,
+      "ToolSetupID": 82,
+      "RequiresToolIDVerification": false,
+      "ZLevelMode": 0.0,
+      "GapTolerance": 0.05,
+      "CleanTolerance": 0.1,
+      "FilterTolerance": 0.002,
+      "SharpAngle": 0.0,
+      "ProcessText": false,
+      "Restrict_Offset": false,
+      "Color": "Black",
+      "Visible": true,
+      "Direction": 0,
+      "Parameters": {},
+      "Layers": [
+        {
+          "ID": 25,
+          "LayerSetupID": 17,
+          "CADLayer": "*DEFAULT*",
+          "CAMLayer": "GEO TEST",
+          "CutSide": 1,
+          "CutDirection": 2,
+          "Color": 16777088,
+          "DisplayColor": "#FF80FFFF",
+          "ZLevel": 0.0,
+          "Station": "**Auto**",
+          "ToolType": null,
+          "Distance": 0.0,
+          "ToolID": 0
+        }
+      ]
+    },
+    "MachineConfiguration": {
+      "ID": 6,
+      "Description": "WE=CIM 355",
+      "Category": null,
+      "TypeID": 1,
+      "WorkplaneTypeID": 0,
+      "Units": 0,
+      "CodePartProfile": false,
+      "HoldDown_CTG": "C:\\Program Files (x86)\\WE-CIM\\25.0\\CTG",
+      "Clamp_CTG": "C:\\CTG\\Clamp357.ctg",
+      "Table_CTG": null,
+      "CNC_Folder": "C:\\Program Files (x86)\\WE-CIM\\25.0\\CodeGen",
+      "CodeGenerationFile": "C:\\Program Files (x86)\\WE-CIM\\25.0\\CodeGen"
+    },
+    "MachineType": {
+      "ID": 1,
+      "Description": "Punch",
+      "Display": "Punch"
+    },
+    "MachineTypeAttributes": [
+      {
+        "ID": 1,
+        "MachineTypeID": 1,
+        "AttributeTypeID": 1
+      },
+      {
+        "ID": 2,
+        "MachineTypeID": 1,
+        "AttributeTypeID": 2
+      },
+      {
+        "ID": 3,
+        "MachineTypeID": 1,
+        "AttributeTypeID": 3
+      },
+      {
+        "ID": 4,
+        "MachineTypeID": 1,
+        "AttributeTypeID": 4
+      },
+      {
+        "ID": 5,
+        "MachineTypeID": 1,
+        "AttributeTypeID": 7
+      },
+      {
+        "ID": 6,
+        "MachineTypeID": 1,
+        "AttributeTypeID": 8
+      },
+      {
+        "ID": 7,
+        "MachineTypeID": 1,
+        "AttributeTypeID": 9
+      },
+      {
+        "ID": 8,
+        "MachineTypeID": 1,
+        "AttributeTypeID": 10
+      },
+      {
+        "ID": 9,
+        "MachineTypeID": 1,
+        "AttributeTypeID": 11
+      },
+      {
+        "ID": 10,
+        "MachineTypeID": 1,
+        "AttributeTypeID": 12
+      },
+      {
+        "ID": 11,
+        "MachineTypeID": 1,
+        "AttributeTypeID": 13
+      },
+      {
+        "ID": 12,
+        "MachineTypeID": 1,
+        "AttributeTypeID": 14
+      },
+      {
+        "ID": 15,
+        "MachineTypeID": 1,
+        "AttributeTypeID": 20
+      },
+      {
+        "ID": 16,
+        "MachineTypeID": 1,
+        "AttributeTypeID": 21
+      },
+      {
+        "ID": 17,
+        "MachineTypeID": 1,
+        "AttributeTypeID": 29
+      },
+      {
+        "ID": 19,
+        "MachineTypeID": 1,
+        "AttributeTypeID": 31
+      },
+      {
+        "ID": 20,
+        "MachineTypeID": 1,
+        "AttributeTypeID": 32
+      },
+      {
+        "ID": 21,
+        "MachineTypeID": 1,
+        "AttributeTypeID": 33
+      },
+      {
+        "ID": 22,
+        "MachineTypeID": 1,
+        "AttributeTypeID": 34
+      },
+      {
+        "ID": 23,
+        "MachineTypeID": 1,
+        "AttributeTypeID": 35
+      },
+      {
+        "ID": 164,
+        "MachineTypeID": 1,
+        "AttributeTypeID": 37
+      },
+      {
+        "ID": 165,
+        "MachineTypeID": 1,
+        "AttributeTypeID": 38
+      },
+      {
+        "ID": 166,
+        "MachineTypeID": 1,
+        "AttributeTypeID": 39
+      },
+      {
+        "ID": 167,
+        "MachineTypeID": 1,
+        "AttributeTypeID": 40
+      },
+      {
+        "ID": 188,
+        "MachineTypeID": 1,
+        "AttributeTypeID": 45
+      },
+      {
+        "ID": 189,
+        "MachineTypeID": 1,
+        "AttributeTypeID": 46
+      },
+      {
+        "ID": 206,
+        "MachineTypeID": 1,
+        "AttributeTypeID": 47
+      },
+      {
+        "ID": 210,
+        "MachineTypeID": 1,
+        "AttributeTypeID": 48
+      },
+      {
+        "ID": 214,
+        "MachineTypeID": 1,
+        "AttributeTypeID": 49
+      },
+      {
+        "ID": 215,
+        "MachineTypeID": 1,
+        "AttributeTypeID": 50
+      },
+      {
+        "ID": 222,
+        "MachineTypeID": 1,
+        "AttributeTypeID": 51
+      }
+    ],
+    "MachineToolTypes": [
+      {
+        "MachineTypeID": 1,
+        "ToolTypeID": 7
+      },
+      {
+        "MachineTypeID": 1,
+        "ToolTypeID": 8
+      },
+      {
+        "MachineTypeID": 1,
+        "ToolTypeID": 15
+      },
+      {
+        "MachineTypeID": 1,
+        "ToolTypeID": 16
+      },
+      {
+        "MachineTypeID": 1,
+        "ToolTypeID": 17
+      },
+      {
+        "MachineTypeID": 1,
+        "ToolTypeID": 18
+      },
+      {
+        "MachineTypeID": 1,
+        "ToolTypeID": 19
+      },
+      {
+        "MachineTypeID": 1,
+        "ToolTypeID": 20
+      },
+      {
+        "MachineTypeID": 1,
+        "ToolTypeID": 21
+      },
+      {
+        "MachineTypeID": 1,
+        "ToolTypeID": 22
+      },
+      {
+        "MachineTypeID": 1,
+        "ToolTypeID": 23
+      },
+      {
+        "MachineTypeID": 1,
+        "ToolTypeID": 24
+      },
+      {
+        "MachineTypeID": 1,
+        "ToolTypeID": 25
+      },
+      {
+        "MachineTypeID": 1,
+        "ToolTypeID": 26
+      },
+      {
+        "MachineTypeID": 1,
+        "ToolTypeID": 27
+      },
+      {
+        "MachineTypeID": 1,
+        "ToolTypeID": 29
+      }
+    ],
+    "MachineAttributes": [
+      {
+        "ID": 425,
+        "MachineID": 6,
+        "AttributeTypeID": 1,
+        "Value": "0"
+      },
+      {
+        "ID": 426,
+        "MachineID": 6,
+        "AttributeTypeID": 2,
+        "Value": "50"
+      },
+      {
+        "ID": 427,
+        "MachineID": 6,
+        "AttributeTypeID": 3,
+        "Value": "0"
+      },
+      {
+        "ID": 428,
+        "MachineID": 6,
+        "AttributeTypeID": 4,
+        "Value": "50"
+      },
+      {
+        "ID": 429,
+        "MachineID": 6,
+        "AttributeTypeID": 7,
+        "Value": "96"
+      },
+      {
+        "ID": 430,
+        "MachineID": 6,
+        "AttributeTypeID": 8,
+        "Value": "48"
+      },
+      {
+        "ID": 431,
+        "MachineID": 6,
+        "AttributeTypeID": 9,
+        "Value": "0.125"
+      },
+      {
+        "ID": 432,
+        "MachineID": 6,
+        "AttributeTypeID": 10,
+        "Value": "165"
+      },
+      {
+        "ID": 433,
+        "MachineID": 6,
+        "AttributeTypeID": 11,
+        "Value": "2"
+      },
+      {
+        "ID": 434,
+        "MachineID": 6,
+        "AttributeTypeID": 12,
+        "Value": "5"
+      },
+      {
+        "ID": 435,
+        "MachineID": 6,
+        "AttributeTypeID": 13,
+        "Value": "1.5"
+      },
+      {
+        "ID": 436,
+        "MachineID": 6,
+        "AttributeTypeID": 14,
+        "Value": "2.5"
+      },
+      {
+        "ID": 437,
+        "MachineID": 6,
+        "AttributeTypeID": 20,
+        "Value": "0"
+      },
+      {
+        "ID": 438,
+        "MachineID": 6,
+        "AttributeTypeID": 21,
+        "Value": "0"
+      },
+      {
+        "ID": 439,
+        "MachineID": 6,
+        "AttributeTypeID": 29,
+        "Value": "30"
+      },
+      {
+        "ID": 441,
+        "MachineID": 6,
+        "AttributeTypeID": 32,
+        "Value": "-14.625"
+      },
+      {
+        "ID": 442,
+        "MachineID": 6,
+        "AttributeTypeID": 33,
+        "Value": "14.625"
+      },
+      {
+        "ID": 443,
+        "MachineID": 6,
+        "AttributeTypeID": 34,
+        "Value": "-4"
+      },
+      {
+        "ID": 444,
+        "MachineID": 6,
+        "AttributeTypeID": 35,
+        "Value": "2"
+      },
+      {
+        "ID": 445,
+        "MachineID": 6,
+        "AttributeTypeID": 37,
+        "Value": "0"
+      },
+      {
+        "ID": 446,
+        "MachineID": 6,
+        "AttributeTypeID": 38,
+        "Value": "0"
+      },
+      {
+        "ID": 447,
+        "MachineID": 6,
+        "AttributeTypeID": 39,
+        "Value": "0"
+      },
+      {
+        "ID": 448,
+        "MachineID": 6,
+        "AttributeTypeID": 40,
+        "Value": "0"
+      },
+      {
+        "ID": 449,
+        "MachineID": 6,
+        "AttributeTypeID": 45,
+        "Value": "0.005"
+      },
+      {
+        "ID": 450,
+        "MachineID": 6,
+        "AttributeTypeID": 46,
+        "Value": "0.005"
+      },
+      {
+        "ID": 451,
+        "MachineID": 6,
+        "AttributeTypeID": 47,
+        "Value": "0"
+      },
+      {
+        "ID": 452,
+        "MachineID": 6,
+        "AttributeTypeID": 48,
+        "Value": "0.5"
+      },
+      {
+        "ID": 453,
+        "MachineID": 6,
+        "AttributeTypeID": 49,
+        "Value": "8"
+      },
+      {
+        "ID": 454,
+        "MachineID": 6,
+        "AttributeTypeID": 50,
+        "Value": "6"
+      },
+      {
+        "ID": 455,
+        "MachineID": 6,
+        "AttributeTypeID": 51,
+        "Value": "0"
+      }
+    ],
+    "MachineAttributeTypes": [
+      {
+        "ID": 1,
+        "DataType": 7,
+        "Display": "Min Travel Limit X",
+        "Description": "Min_Travel_Limit_X",
+        "Category": "02 - Travel Limits",
+        "Options": null,
+        "DefaultValue": null
+      },
+      {
+        "ID": 2,
+        "DataType": 7,
+        "Display": "Max Travel Limit X",
+        "Description": "Max_Travel_Limit_X",
+        "Category": "02 - Travel Limits",
+        "Options": null,
+        "DefaultValue": null
+      },
+      {
+        "ID": 3,
+        "DataType": 7,
+        "Display": "Min Travel Limit Y",
+        "Description": "Min_Travel_Limit_Y",
+        "Category": "02 - Travel Limits",
+        "Options": null,
+        "DefaultValue": null
+      },
+      {
+        "ID": 4,
+        "DataType": 7,
+        "Display": "Max Travel Limit Y",
+        "Description": "Max_Travel_Limit_Y",
+        "Category": "02 - Travel Limits",
+        "Options": null,
+        "DefaultValue": null
+      },
+      {
+        "ID": 7,
+        "DataType": 7,
+        "Display": "Max Material Length",
+        "Description": "Max_Material_Length",
+        "Category": "03 - Material Capacity",
+        "Options": null,
+        "DefaultValue": null
+      },
+      {
+        "ID": 8,
+        "DataType": 7,
+        "Display": "Max Material Width",
+        "Description": "Max_Material_Width",
+        "Category": "03 - Material Capacity",
+        "Options": null,
+        "DefaultValue": null
+      },
+      {
+        "ID": 9,
+        "DataType": 7,
+        "Display": "Max Material Thickness",
+        "Description": "Max_Material_Thickness",
+        "Category": "03 - Material Capacity",
+        "Options": null,
+        "DefaultValue": null
+      },
+      {
+        "ID": 10,
+        "DataType": 7,
+        "Display": "Max Material Weight",
+        "Description": "Max_Material_Weight",
+        "Category": "03 - Material Capacity",
+        "Options": null,
+        "DefaultValue": null
+      },
+      {
+        "ID": 11,
+        "DataType": 4,
+        "Display": "Number of Clamps",
+        "Description": "Number_of_Clamps",
+        "Category": "04 - Clamps",
+        "Options": null,
+        "DefaultValue": null
+      },
+      {
+        "ID": 12,
+        "DataType": 7,
+        "Display": "Punch Clamp Deadzone Length",
+        "Description": "Punch_Clamp_Deadzone_Length",
+        "Category": "04 - Clamps",
+        "Options": null,
+        "DefaultValue": null
+      },
+      {
+        "ID": 13,
+        "DataType": 7,
+        "Display": "Punch Clamp Deadzone Width",
+        "Description": "Punch_Clamp_Deadzone_Width",
+        "Category": "04 - Clamps",
+        "Options": null,
+        "DefaultValue": null
+      },
+      {
+        "ID": 14,
+        "DataType": 7,
+        "Display": "Punch Clamp Deadzone Center",
+        "Description": "Punch_Clamp_Deadzone_Center",
+        "Category": "06 - Punch Parameters",
+        "Options": null,
+        "DefaultValue": null
+      },
+      {
+        "ID": 20,
+        "DataType": 7,
+        "Display": "Punch Dropdoor Location X",
+        "Description": "Punch_Dropdoor_Location_X",
+        "Category": "06 - Punch Parameters",
+        "Options": null,
+        "DefaultValue": null
+      },
+      {
+        "ID": 21,
+        "DataType": 7,
+        "Display": "Punch Dropdoor Location Y",
+        "Description": "Punch_Dropdoor_Location_Y",
+        "Category": "06 - Punch Parameters",
+        "Options": null,
+        "DefaultValue": null
+      },
+      {
+        "ID": 29,
+        "DataType": 7,
+        "Display": "Max Tonnage",
+        "Description": "Max_Tonnage",
+        "Category": "06 - Punch Parameters",
+        "Options": null,
+        "DefaultValue": null
+      },
+      {
+        "ID": 32,
+        "DataType": 7,
+        "Display": "First Holddown Location X",
+        "Description": "Holddown_Location_X1",
+        "Category": "05 - HoldDowns",
+        "Options": null,
+        "DefaultValue": null
+      },
+      {
+        "ID": 33,
+        "DataType": 7,
+        "Display": "Second Holddown Location X",
+        "Description": "Holddown_Location_X2",
+        "Category": "05 - HoldDowns",
+        "Options": null,
+        "DefaultValue": null
+      },
+      {
+        "ID": 34,
+        "DataType": 7,
+        "Display": "Holddown Location Y",
+        "Description": "Holddown_Location_Y",
+        "Category": "05 - HoldDowns",
+        "Options": null,
+        "DefaultValue": null
+      },
+      {
+        "ID": 35,
+        "DataType": 7,
+        "Display": "Holddown Diameter",
+        "Description": "Holddown_Diameter",
+        "Category": "05 - HoldDowns",
+        "Options": null,
+        "DefaultValue": null
+      },
+      {
+        "ID": 37,
+        "DataType": 7,
+        "Display": "Punch Dropdoor Minimum Length",
+        "Description": "Punch_Dropdoor_Min_Length",
+        "Category": "06 - Punch Parameters",
+        "Options": null,
+        "DefaultValue": null
+      },
+      {
+        "ID": 38,
+        "DataType": 7,
+        "Display": "Punch Dropdoor Maximum Length",
+        "Description": "Punch_Dropdoor_Max_Length",
+        "Category": "06 - Punch Parameters",
+        "Options": null,
+        "DefaultValue": null
+      },
+      {
+        "ID": 39,
+        "DataType": 7,
+        "Display": "Punch Dropdoor Minimum Width",
+        "Description": "Punch_Dropdoor_Min_Width",
+        "Category": "06 - Punch Parameters",
+        "Options": null,
+        "DefaultValue": null
+      },
+      {
+        "ID": 40,
+        "DataType": 7,
+        "Display": "Punch Dropdoor Maximum Width",
+        "Description": "Punch_Dropdoor_Max_Width",
+        "Category": "06 - Punch Parameters",
+        "Options": null,
+        "DefaultValue": null
+      },
+      {
+        "ID": 45,
+        "DataType": 7,
+        "Display": "Hole Minus Tolerance",
+        "Description": "Hole_Minus_Tolerance",
+        "Category": "06 - Punch Parameters",
+        "Options": null,
+        "DefaultValue": null
+      },
+      {
+        "ID": 46,
+        "DataType": 7,
+        "Display": "Hole Plus Tolerance",
+        "Description": "Hole_Plus_Tolerance",
+        "Category": "06 - Punch Parameters",
+        "Options": null,
+        "DefaultValue": null
+      },
+      {
+        "ID": 47,
+        "DataType": 4,
+        "Display": "Holddown Type",
+        "Description": "Holddown_Type",
+        "Category": null,
+        "Options": null,
+        "DefaultValue": null
+      },
+      {
+        "ID": 48,
+        "DataType": 7,
+        "Display": "Clamp Deadzone Buffer",
+        "Description": "Clamp_Buffer",
+        "Category": null,
+        "Options": null,
+        "DefaultValue": null
+      },
+      {
+        "ID": 49,
+        "DataType": 7,
+        "Display": "Clamp Minimum Split Length",
+        "Description": "Clamp_Min_Split_Length",
+        "Category": null,
+        "Options": null,
+        "DefaultValue": null
+      },
+      {
+        "ID": 50,
+        "DataType": 7,
+        "Display": "Clamp Minimum Split Width",
+        "Description": "Clamp_Min_Split_Width",
+        "Category": null,
+        "Options": null,
+        "DefaultValue": null
+      },
+      {
+        "ID": 51,
+        "DataType": 4,
+        "Display": "Output Indv. Hits for Lines/Arcs",
+        "Description": "Ind_Hits",
+        "Category": "06 - Punch Parameters",
+        "Options": null,
+        "DefaultValue": null
+      }
+    ]
+  },
+  "ManufacturingModel": {
+    "FormatVersion": 1,
+    "WorkZones": [
+      {
+        "Index": 0,
+        "RepositionDistanceX": 0.0,
+        "XMin": 0.0,
+        "XMax": 0.0,
+        "YMin": 0.0,
+        "YMax": 12.0,
+        "MaterialWidth": 0.0,
+        "HoldX": 0.0,
+        "HoldY": 0.0,
+        "RepositionOffsetX": 0.0,
+        "Clamps": [],
+        "IsActive": true
+      }
+    ],
+    "MaterialSheetID": 6,
+    "Length": 12.0,
+    "Width": 12.0,
+    "Clamps": [],
+    "Parts": [
+      {
+        "ID": 0,
+        "Description": "Untitled",
+        "GeometryIDs": [
+          112,
+          118,
+          121,
+          127,
+          130,
+          149,
+          159,
+          162,
+          170,
+          198,
+          201,
+          204,
+          207,
+          210,
+          213,
+          215
+        ],
+        "GeoProfileIDs": [],
+        "FeatureIDs": []
+      }
+    ],
+    "Patterns": [],
+    "PatternInstances": [],
+    "Geometry": [
+      {
+        "ID": 112,
+        "GeometryType": "GeoLine",
+        "X": 0.0,
+        "Y": 0.0,
+        "StartPointID": 113,
+        "EndPointID": 114,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": "Layer",
+        "AssociationID": 1,
+        "AssociationReferenceID": 1
+      },
+      {
+        "ID": 118,
+        "GeometryType": "GeoLine",
+        "X": 0.0,
+        "Y": 0.0,
+        "StartPointID": 119,
+        "EndPointID": 120,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": "Layer",
+        "AssociationID": 1,
+        "AssociationReferenceID": 1
+      },
+      {
+        "ID": 121,
+        "GeometryType": "GeoLine",
+        "X": 0.0,
+        "Y": 0.0,
+        "StartPointID": 122,
+        "EndPointID": 123,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": "Layer",
+        "AssociationID": 1,
+        "AssociationReferenceID": 1
+      },
+      {
+        "ID": 127,
+        "GeometryType": "GeoLine",
+        "X": 0.0,
+        "Y": 0.0,
+        "StartPointID": 128,
+        "EndPointID": 129,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": "Layer",
+        "AssociationID": 1,
+        "AssociationReferenceID": 1
+      },
+      {
+        "ID": 130,
+        "GeometryType": "GeoLine",
+        "X": 0.0,
+        "Y": 0.0,
+        "StartPointID": 131,
+        "EndPointID": 132,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": "Layer",
+        "AssociationID": 1,
+        "AssociationReferenceID": 1
+      },
+      {
+        "ID": 149,
+        "GeometryType": "GeoArc",
+        "X": 0.0,
+        "Y": 0.0,
+        "StartPointID": 150,
+        "EndPointID": 151,
+        "CenterPointID": 152,
+        "Radius": 1.3811128502970618,
+        "StartAngle": 200.92863415340389,
+        "EndAngle": 339.75753401299147,
+        "IsClockwise": true,
+        "AssociationType": "Layer",
+        "AssociationID": 1,
+        "AssociationReferenceID": 1
+      },
+      {
+        "ID": 159,
+        "GeometryType": "GeoLine",
+        "X": 0.0,
+        "Y": 0.0,
+        "StartPointID": 160,
+        "EndPointID": 161,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": "Layer",
+        "AssociationID": 1,
+        "AssociationReferenceID": 1
+      },
+      {
+        "ID": 162,
+        "GeometryType": "GeoArc",
+        "X": 0.0,
+        "Y": 0.0,
+        "StartPointID": 163,
+        "EndPointID": 164,
+        "CenterPointID": 165,
+        "Radius": 0.86807854016938812,
+        "StartAngle": 59.412745412043172,
+        "EndAngle": 166.31627648570148,
+        "IsClockwise": true,
+        "AssociationType": "Layer",
+        "AssociationID": 1,
+        "AssociationReferenceID": 1
+      },
+      {
+        "ID": 170,
+        "GeometryType": "GeoArc",
+        "X": 0.0,
+        "Y": 0.0,
+        "StartPointID": 171,
+        "EndPointID": 172,
+        "CenterPointID": 173,
+        "Radius": 0.73604135308148377,
+        "StartAngle": 54.590391119827771,
+        "EndAngle": 287.81475913104975,
+        "IsClockwise": false,
+        "AssociationType": "Layer",
+        "AssociationID": 1,
+        "AssociationReferenceID": 1
+      },
+      {
+        "ID": 198,
+        "GeometryType": "GeoLine",
+        "X": 0.0,
+        "Y": 0.0,
+        "StartPointID": 199,
+        "EndPointID": 200,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": "Layer",
+        "AssociationID": 1,
+        "AssociationReferenceID": 1
+      },
+      {
+        "ID": 201,
+        "GeometryType": "GeoLine",
+        "X": 0.0,
+        "Y": 0.0,
+        "StartPointID": 202,
+        "EndPointID": 203,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": "Tool",
+        "AssociationID": 145,
+        "AssociationReferenceID": null
+      },
+      {
+        "ID": 204,
+        "GeometryType": "GeoLine",
+        "X": 0.0,
+        "Y": 0.0,
+        "StartPointID": 205,
+        "EndPointID": 206,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": "Tool",
+        "AssociationID": 145,
+        "AssociationReferenceID": null
+      },
+      {
+        "ID": 207,
+        "GeometryType": "GeoLine",
+        "X": 0.0,
+        "Y": 0.0,
+        "StartPointID": 208,
+        "EndPointID": 209,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": "Tool",
+        "AssociationID": 145,
+        "AssociationReferenceID": null
+      },
+      {
+        "ID": 210,
+        "GeometryType": "GeoLine",
+        "X": 0.0,
+        "Y": 0.0,
+        "StartPointID": 211,
+        "EndPointID": 212,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": "Tool",
+        "AssociationID": 145,
+        "AssociationReferenceID": null
+      },
+      {
+        "ID": 213,
+        "GeometryType": "GeoCircle",
+        "X": 0.0,
+        "Y": 0.0,
+        "StartPointID": null,
+        "EndPointID": null,
+        "CenterPointID": 214,
+        "Radius": 1.0,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": true,
+        "AssociationType": "Tool",
+        "AssociationID": 145,
+        "AssociationReferenceID": null
+      },
+      {
+        "ID": 215,
+        "GeometryType": "GeoArc",
+        "X": 0.0,
+        "Y": 0.0,
+        "StartPointID": 216,
+        "EndPointID": 217,
+        "CenterPointID": 218,
+        "Radius": 1.0939809853075513,
+        "StartAngle": 160.25567350780028,
+        "EndAngle": 17.179274610321063,
+        "IsClockwise": true,
+        "AssociationType": "Tool",
+        "AssociationID": 145,
+        "AssociationReferenceID": null
+      }
+    ],
+    "GeometryPoints": [
+      {
+        "ID": 113,
+        "GeometryType": "GeoPoint",
+        "X": 2.5651612281799316,
+        "Y": 1.0,
+        "StartPointID": null,
+        "EndPointID": null,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": null,
+        "AssociationID": null,
+        "AssociationReferenceID": null
+      },
+      {
+        "ID": 114,
+        "GeometryType": "GeoPoint",
+        "X": 2.5651612281799321,
+        "Y": 5.0,
+        "StartPointID": null,
+        "EndPointID": null,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": null,
+        "AssociationID": null,
+        "AssociationReferenceID": null
+      },
+      {
+        "ID": 119,
+        "GeometryType": "GeoPoint",
+        "X": 1.0,
+        "Y": 3.0,
+        "StartPointID": null,
+        "EndPointID": null,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": null,
+        "AssociationID": null,
+        "AssociationReferenceID": null
+      },
+      {
+        "ID": 120,
+        "GeometryType": "GeoPoint",
+        "X": 4.0,
+        "Y": 3.0,
+        "StartPointID": null,
+        "EndPointID": null,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": null,
+        "AssociationID": null,
+        "AssociationReferenceID": null
+      },
+      {
+        "ID": 122,
+        "GeometryType": "GeoPoint",
+        "X": 1.0,
+        "Y": 4.0,
+        "StartPointID": null,
+        "EndPointID": null,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": null,
+        "AssociationID": null,
+        "AssociationReferenceID": null
+      },
+      {
+        "ID": 123,
+        "GeometryType": "GeoPoint",
+        "X": 4.0,
+        "Y": 4.0,
+        "StartPointID": null,
+        "EndPointID": null,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": null,
+        "AssociationID": null,
+        "AssociationReferenceID": null
+      },
+      {
+        "ID": 128,
+        "GeometryType": "GeoPoint",
+        "X": 1.0,
+        "Y": 6.0,
+        "StartPointID": null,
+        "EndPointID": null,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": null,
+        "AssociationID": null,
+        "AssociationReferenceID": null
+      },
+      {
+        "ID": 129,
+        "GeometryType": "GeoPoint",
+        "X": 3.0,
+        "Y": 6.0,
+        "StartPointID": null,
+        "EndPointID": null,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": null,
+        "AssociationID": null,
+        "AssociationReferenceID": null
+      },
+      {
+        "ID": 131,
+        "GeometryType": "GeoPoint",
+        "X": 4.0,
+        "Y": 8.0,
+        "StartPointID": null,
+        "EndPointID": null,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": null,
+        "AssociationID": null,
+        "AssociationReferenceID": null
+      },
+      {
+        "ID": 132,
+        "GeometryType": "GeoPoint",
+        "X": 4.0,
+        "Y": 10.0,
+        "StartPointID": null,
+        "EndPointID": null,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": null,
+        "AssociationID": null,
+        "AssociationReferenceID": null
+      },
+      {
+        "ID": 150,
+        "GeometryType": "GeoPoint",
+        "X": 5.4270968437194824,
+        "Y": 1.889032244682312,
+        "StartPointID": null,
+        "EndPointID": null,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": null,
+        "AssociationID": null,
+        "AssociationReferenceID": null
+      },
+      {
+        "ID": 151,
+        "GeometryType": "GeoPoint",
+        "X": 8.0129032135009766,
+        "Y": 1.9045161008834839,
+        "StartPointID": null,
+        "EndPointID": null,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": null,
+        "AssociationID": null,
+        "AssociationReferenceID": null
+      },
+      {
+        "ID": 152,
+        "GeometryType": "GeoPoint",
+        "X": 6.7170922572974581,
+        "Y": 2.3823724297508519,
+        "StartPointID": null,
+        "EndPointID": null,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": null,
+        "AssociationID": null,
+        "AssociationReferenceID": null
+      },
+      {
+        "ID": 160,
+        "GeometryType": "GeoPoint",
+        "X": 4.838709831237793,
+        "Y": 2.89548397064209,
+        "StartPointID": null,
+        "EndPointID": null,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": null,
+        "AssociationID": null,
+        "AssociationReferenceID": null
+      },
+      {
+        "ID": 161,
+        "GeometryType": "GeoPoint",
+        "X": 8.838709831237793,
+        "Y": 2.89548397064209,
+        "StartPointID": null,
+        "EndPointID": null,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": null,
+        "AssociationID": null,
+        "AssociationReferenceID": null
+      },
+      {
+        "ID": 163,
+        "GeometryType": "GeoPoint",
+        "X": 6.24774169921875,
+        "Y": 6.4567742347717285,
+        "StartPointID": null,
+        "EndPointID": null,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": null,
+        "AssociationID": null,
+        "AssociationReferenceID": null
+      },
+      {
+        "ID": 164,
+        "GeometryType": "GeoPoint",
+        "X": 4.962580680847168,
+        "Y": 5.9148387908935547,
+        "StartPointID": null,
+        "EndPointID": null,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": null,
+        "AssociationID": null,
+        "AssociationReferenceID": null
+      },
+      {
+        "ID": 165,
+        "GeometryType": "GeoPoint",
+        "X": 5.80601999342507,
+        "Y": 5.7094842732886786,
+        "StartPointID": null,
+        "EndPointID": null,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": null,
+        "AssociationID": null,
+        "AssociationReferenceID": null
+      },
+      {
+        "ID": 171,
+        "GeometryType": "GeoPoint",
+        "X": 7.440000057220459,
+        "Y": 6.2245159149169922,
+        "StartPointID": null,
+        "EndPointID": null,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": null,
+        "AssociationID": null,
+        "AssociationReferenceID": null
+      },
+      {
+        "ID": 172,
+        "GeometryType": "GeoPoint",
+        "X": 7.2387094497680664,
+        "Y": 4.9238710403442383,
+        "StartPointID": null,
+        "EndPointID": null,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": null,
+        "AssociationID": null,
+        "AssociationReferenceID": null
+      },
+      {
+        "ID": 173,
+        "GeometryType": "GeoPoint",
+        "X": 7.0135245467592444,
+        "Y": 5.624619663534415,
+        "StartPointID": null,
+        "EndPointID": null,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": null,
+        "AssociationID": null,
+        "AssociationReferenceID": null
+      },
+      {
+        "ID": 199,
+        "GeometryType": "GeoPoint",
+        "X": 9.0,
+        "Y": 4.0,
+        "StartPointID": null,
+        "EndPointID": null,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": null,
+        "AssociationID": null,
+        "AssociationReferenceID": null
+      },
+      {
+        "ID": 200,
+        "GeometryType": "GeoPoint",
+        "X": 11.0,
+        "Y": 4.0,
+        "StartPointID": null,
+        "EndPointID": null,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": null,
+        "AssociationID": null,
+        "AssociationReferenceID": null
+      },
+      {
+        "ID": 202,
+        "GeometryType": "GeoPoint",
+        "X": 8.5858068466186523,
+        "Y": 5.4038710594177246,
+        "StartPointID": null,
+        "EndPointID": null,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": null,
+        "AssociationID": null,
+        "AssociationReferenceID": null
+      },
+      {
+        "ID": 203,
+        "GeometryType": "GeoPoint",
+        "X": 11.585806846618652,
+        "Y": 5.4038710594177246,
+        "StartPointID": null,
+        "EndPointID": null,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": null,
+        "AssociationID": null,
+        "AssociationReferenceID": null
+      },
+      {
+        "ID": 205,
+        "GeometryType": "GeoPoint",
+        "X": 3.6309678554534912,
+        "Y": 6.6735482215881348,
+        "StartPointID": null,
+        "EndPointID": null,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": null,
+        "AssociationID": null,
+        "AssociationReferenceID": null
+      },
+      {
+        "ID": 206,
+        "GeometryType": "GeoPoint",
+        "X": 5.1889433379288938,
+        "Y": 5.0989298095884541,
+        "StartPointID": null,
+        "EndPointID": null,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": null,
+        "AssociationID": null,
+        "AssociationReferenceID": null
+      },
+      {
+        "ID": 208,
+        "GeometryType": "GeoPoint",
+        "X": 5.6373314751997494,
+        "Y": 3.2435282569386024,
+        "StartPointID": null,
+        "EndPointID": null,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": null,
+        "AssociationID": null,
+        "AssociationReferenceID": null
+      },
+      {
+        "ID": 209,
+        "GeometryType": "GeoPoint",
+        "X": 6.6193547248840332,
+        "Y": 4.4748387336730957,
+        "StartPointID": null,
+        "EndPointID": null,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": null,
+        "AssociationID": null,
+        "AssociationReferenceID": null
+      },
+      {
+        "ID": 211,
+        "GeometryType": "GeoPoint",
+        "X": 7.4892450010316036,
+        "Y": 3.5274719213233117,
+        "StartPointID": null,
+        "EndPointID": null,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": null,
+        "AssociationID": null,
+        "AssociationReferenceID": null
+      },
+      {
+        "ID": 212,
+        "GeometryType": "GeoPoint",
+        "X": 5.3206945354624189,
+        "Y": 4.9897485219493705,
+        "StartPointID": null,
+        "EndPointID": null,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": null,
+        "AssociationID": null,
+        "AssociationReferenceID": null
+      },
+      {
+        "ID": 214,
+        "GeometryType": "GeoPoint",
+        "X": 1.695483922958374,
+        "Y": 8.2374191284179688,
+        "StartPointID": null,
+        "EndPointID": null,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": null,
+        "AssociationID": null,
+        "AssociationReferenceID": null
+      },
+      {
+        "ID": 216,
+        "GeometryType": "GeoPoint",
+        "X": 0.54967743158340454,
+        "Y": 10.064516067504883,
+        "StartPointID": null,
+        "EndPointID": null,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": null,
+        "AssociationID": null,
+        "AssociationReferenceID": null
+      },
+      {
+        "ID": 217,
+        "GeometryType": "GeoPoint",
+        "X": 2.6245160102844238,
+        "Y": 10.018064498901367,
+        "StartPointID": null,
+        "EndPointID": null,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": null,
+        "AssociationID": null,
+        "AssociationReferenceID": null
+      },
+      {
+        "ID": 218,
+        "GeometryType": "GeoPoint",
+        "X": 1.5793426967332152,
+        "Y": 9.6949435604667489,
+        "StartPointID": null,
+        "EndPointID": null,
+        "CenterPointID": null,
+        "Radius": null,
+        "StartAngle": null,
+        "EndAngle": null,
+        "IsClockwise": null,
+        "AssociationType": null,
+        "AssociationID": null,
+        "AssociationReferenceID": null
+      }
+    ],
+    "Layers": [
+      {
+        "ReferenceID": 1,
+        "ID": 1,
+        "Name": "Layer_1",
+        "Color": -23296,
+        "Visible": true
+      },
+      {
+        "ReferenceID": 2,
+        "ID": 2,
+        "Name": "Part_Outline",
+        "Color": -256,
+        "Visible": true
+      },
+      {
+        "ReferenceID": 3,
+        "ID": 3,
+        "Name": "GEO TEST",
+        "Color": -8323073,
+        "Visible": true
+      }
+    ],
+    "ActiveLayerReferenceID": null,
+    "GeoProfiles": [],
+    "ManufacturingFeatures": [
+      {
+        "ID": 1,
+        "FeatureType": 0,
+        "ConcreteType": "ContourFeature",
+        "Description": "Linear Contour",
+        "ToolSetupMemberID": 1540,
+        "Data": {
+          "IsLogicallyClosed": false,
+          "ToolIndexAngle": null,
+          "OverLap": 0.02,
+          "DOff": 0,
+          "Path": [
+            {
+              "SegmentType": 0,
+              "StartX": 9.2361288070678711,
+              "StartY": 2.9264516830444336,
+              "EndX": 11.481289863586426,
+              "EndY": 2.9264516830444336,
+              "CenterX": 0.0,
+              "CenterY": 0.0,
+              "Radius": 0.0,
+              "StartAngle": 0.0,
+              "EndAngle": 0.0,
+              "IsClockwise": false
+            }
+          ]
+        }
+      },
+      {
+        "ID": 2,
+        "FeatureType": 0,
+        "ConcreteType": "ContourFeature",
+        "Description": "Linear Contour",
+        "ToolSetupMemberID": 1540,
+        "Data": {
+          "IsLogicallyClosed": false,
+          "ToolIndexAngle": null,
+          "OverLap": 0.02,
+          "DOff": 0,
+          "Path": [
+            {
+              "SegmentType": 0,
+              "StartX": 10.236128807067871,
+              "StartY": 1.9264516830444336,
+              "EndX": 10.236128807067871,
+              "EndY": 3.9264516830444336,
+              "CenterX": 0.0,
+              "CenterY": 0.0,
+              "Radius": 0.0,
+              "StartAngle": 0.0,
+              "EndAngle": 0.0,
+              "IsClockwise": false
+            }
+          ]
+        }
+      },
+      {
+        "ID": 3,
+        "FeatureType": 0,
+        "ConcreteType": "ContourFeature",
+        "Description": "Linear Contour",
+        "ToolSetupMemberID": 1540,
+        "Data": {
+          "IsLogicallyClosed": false,
+          "ToolIndexAngle": null,
+          "OverLap": 0.02,
+          "DOff": 0,
+          "Path": [
+            {
+              "SegmentType": 0,
+              "StartX": 9.0,
+              "StartY": 4.0,
+              "EndX": 11.0,
+              "EndY": 4.0,
+              "CenterX": 0.0,
+              "CenterY": 0.0,
+              "Radius": 0.0,
+              "StartAngle": 0.0,
+              "EndAngle": 0.0,
+              "IsClockwise": false
+            }
+          ]
+        }
+      }
+    ],
+    "WorkZoneAssignments": [],
+    "PartGeometryIDs": [
+      112,
+      118,
+      121,
+      127,
+      130,
+      149,
+      159,
+      162,
+      170,
+      198,
+      201,
+      204,
+      207,
+      210,
+      213,
+      215
+    ],
+    "ManufacturingGeometryIDs": [
+      1,
+      2,
+      3
+    ]
+  },
+  "NCCodeGeneration": {},
+  "ObjectReferences": {}
+}

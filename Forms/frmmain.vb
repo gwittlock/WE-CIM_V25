@@ -31,6 +31,8 @@ Public Class frmMain
     Private _moveForm As frmMove
     Private _copyForm As frmCopy
     Private _rotateForm As frmRotate
+    Private _trimExtendForm As frmTrimExtend
+
     Private ReadOnly _modelEditHistory As New UndoRedoHistory
     Private _refreshingModelEdit As Boolean = False
     Private _expectedEditState As List(Of Object)
@@ -592,7 +594,578 @@ Public Class frmMain
         ' --------------------------
         DrawHoverLineArrow(g)
 
+        ' --------------------------
+        ' 5) Trim / Extend preview
+        ' --------------------------
+        DrawTrimExtendPreview(g)
+
     End Sub
+    Private Sub DrawTrimExtendPreview(g As Graphics)
+
+        If Not IsTrimExtendOperationActive() Then Return
+
+        If Not _trimExtendForm.ShowSolutions Then Return
+
+        If Not _trimExtendForm.HasBothEntities Then Return
+
+        ' PartGeo preview.
+        Using previewPen As New Pen(Color.Cyan, 2.0F)
+
+            DrawTrimExtendPartLineSolution(g, 1, previewPen)
+            DrawTrimExtendPartLineSolution(g, 2, previewPen)
+
+            DrawTrimExtendPartArcSolution(g, 1, previewPen)
+            DrawTrimExtendPartArcSolution(g, 2, previewPen)
+
+        End Using
+
+        ' ManufacturingGeo preview.
+        Using previewPen As New Pen(Color.Cyan, 2.0F)
+
+            previewPen.DashStyle = Drawing2D.DashStyle.Dash
+
+            DrawTrimExtendManufacturingLineSolution(g, 1, previewPen)
+            DrawTrimExtendManufacturingLineSolution(g, 2, previewPen)
+
+            DrawTrimExtendManufacturingArcSolution(g, 1, previewPen)
+            DrawTrimExtendManufacturingArcSolution(g, 2, previewPen)
+
+        End Using
+
+    End Sub
+    Private Sub DrawTrimExtendPreviewLine(
+    g As Graphics,
+    startX As Double,
+    startY As Double,
+    endX As Double,
+    endY As Double,
+    previewPen As Pen)
+
+        Dim screenStart As PointF =
+        WorldToScreen(
+            startX,
+            startY,
+            myTransform,
+            pnlPicmodeler.ClientSize.Height)
+
+        Dim screenEnd As PointF =
+        WorldToScreen(
+            endX,
+            endY,
+            myTransform,
+            pnlPicmodeler.ClientSize.Height)
+
+        g.DrawLine(previewPen, screenStart, screenEnd)
+
+    End Sub
+    Private Sub DrawTrimExtendPreviewArc(
+    g As Graphics,
+    centerX As Double,
+    centerY As Double,
+    radius As Double,
+    startAngle As Double,
+    endAngle As Double,
+    isClockwise As Boolean,
+    previewPen As Pen)
+
+        DrawArcCenterline(
+        g,
+        centerX,
+        centerY,
+        radius,
+        startAngle,
+        endAngle,
+        isClockwise,
+        myTransform,
+        pnlPicmodeler.ClientSize.Height,
+        previewPen)
+
+    End Sub
+
+    Private Sub DrawArcCenterline(
+    g As Graphics,
+    centerX As Double,
+    centerY As Double,
+    radius As Double,
+    startAngle As Double,
+    endAngle As Double,
+    isClockwise As Boolean,
+    vt As ViewTransform,
+    panelHeight As Integer,
+    arcPen As Pen)
+
+        If radius <= 0.0R Then Return
+
+        Dim sweep As Double =
+        ToolShapes.Geometry2D.GetDirectedArcSweep(
+            startAngle,
+            endAngle,
+            isClockwise)
+
+        If Double.IsNaN(sweep) OrElse
+       Double.IsInfinity(sweep) OrElse
+       sweep <= 0.0R Then Return
+
+        Dim centerScreen As PointF =
+        WorldToScreen(
+            centerX,
+            centerY,
+            vt,
+            panelHeight)
+
+        Dim r As Single =
+        CSng(radius * vt.Scale)
+
+        If r <= 0.0F Then Return
+
+        Dim p1 As New PointF(
+        centerScreen.X - r,
+        centerScreen.Y - r)
+
+        Dim p2 As New PointF(
+        centerScreen.X + r,
+        centerScreen.Y + r)
+
+        Dim rect As RectangleF =
+        HelperFunctions.RectFromPoints(p1, p2)
+
+        Dim screenStartAngle As Single =
+        CSng(-startAngle * 180.0R / Math.PI)
+
+        Dim screenSweepAngle As Single =
+        CSng(sweep * 180.0R / Math.PI)
+
+        If Not isClockwise Then
+            screenSweepAngle = -screenSweepAngle
+        End If
+
+        g.DrawArc(
+        arcPen,
+        rect,
+        screenStartAngle,
+        screenSweepAngle)
+
+    End Sub
+
+    Private Sub DrawTrimExtendPartArcSolution(
+    g As Graphics,
+    entitySlot As Integer,
+    previewPen As Pen)
+
+        Dim partEntity As GeoEntity = Nothing
+        Dim manufacturingContour As ContourFeature = Nothing
+        Dim segmentIndex As Integer = -1
+
+        If Not _trimExtendForm.TryGetSelectedEntity(
+        entitySlot,
+        partEntity,
+        manufacturingContour,
+        segmentIndex) Then Return
+
+        If Not TypeOf partEntity Is GeoArc Then Return
+
+        Dim originalGeometry As (
+        IsArc As Boolean,
+        StartX As Double,
+        StartY As Double,
+        EndX As Double,
+        EndY As Double,
+        CenterX As Double,
+        CenterY As Double,
+        Radius As Double,
+        StartAngle As Double,
+        EndAngle As Double,
+        IsClockwise As Boolean)
+
+        If Not _trimExtendForm.TryGetOriginalGeometry(
+        entitySlot, originalGeometry) Then Return
+
+        Dim solution As (
+        MoveStart As Boolean?,
+        TargetX As Double,
+        TargetY As Double)
+
+        If Not _trimExtendForm.TryGetCurrentSolution(
+        entitySlot, solution) Then Return
+
+        Dim startAngle As Double = originalGeometry.StartAngle
+        Dim endAngle As Double = originalGeometry.EndAngle
+
+        If solution.MoveStart.HasValue Then
+
+            Dim proposedAngle As Double
+
+            If Not ToolShapes.Geometry2D.TryGetTrimExtendArcEndpointAngle(
+            originalGeometry.CenterX,
+            originalGeometry.CenterY,
+            originalGeometry.Radius,
+            originalGeometry.StartAngle,
+            originalGeometry.EndAngle,
+            originalGeometry.IsClockwise,
+            solution.TargetX,
+            solution.TargetY,
+            solution.MoveStart.Value,
+            proposedAngle) Then Return
+
+            If solution.MoveStart.Value Then
+
+                startAngle = proposedAngle
+
+            Else
+
+                endAngle = proposedAngle
+
+            End If
+
+        End If
+
+        DrawTrimExtendPreviewArc(
+        g,
+        originalGeometry.CenterX,
+        originalGeometry.CenterY,
+        originalGeometry.Radius,
+        startAngle,
+        endAngle,
+        originalGeometry.IsClockwise,
+        previewPen)
+
+    End Sub
+
+    Private Sub DrawTrimExtendManufacturingArcSolution(
+    g As Graphics,
+    entitySlot As Integer,
+    previewPen As Pen)
+
+        Dim partEntity As GeoEntity = Nothing
+        Dim manufacturingContour As ContourFeature = Nothing
+        Dim segmentIndex As Integer = -1
+
+        If Not _trimExtendForm.TryGetSelectedEntity(
+        entitySlot,
+        partEntity,
+        manufacturingContour,
+        segmentIndex) Then Return
+
+        If manufacturingContour Is Nothing Then Return
+
+        If segmentIndex < 0 Then Return
+
+        Dim originalGeometry As (
+        IsArc As Boolean,
+        StartX As Double,
+        StartY As Double,
+        EndX As Double,
+        EndY As Double,
+        CenterX As Double,
+        CenterY As Double,
+        Radius As Double,
+        StartAngle As Double,
+        EndAngle As Double,
+        IsClockwise As Boolean)
+
+        If Not _trimExtendForm.TryGetOriginalGeometry(
+        entitySlot, originalGeometry) Then Return
+
+        If Not originalGeometry.IsArc Then Return
+
+        Dim solution As (
+        MoveStart As Boolean?,
+        TargetX As Double,
+        TargetY As Double)
+
+        If Not _trimExtendForm.TryGetCurrentSolution(
+        entitySlot, solution) Then Return
+
+        Dim startAngle As Double = originalGeometry.StartAngle
+        Dim endAngle As Double = originalGeometry.EndAngle
+
+        If solution.MoveStart.HasValue Then
+
+            Dim proposedAngle As Double
+
+            If Not ToolShapes.Geometry2D.TryGetTrimExtendArcEndpointAngle(
+            originalGeometry.CenterX,
+            originalGeometry.CenterY,
+            originalGeometry.Radius,
+            originalGeometry.StartAngle,
+            originalGeometry.EndAngle,
+            originalGeometry.IsClockwise,
+            solution.TargetX,
+            solution.TargetY,
+            solution.MoveStart.Value,
+            proposedAngle) Then Return
+
+            If solution.MoveStart.Value Then
+
+                startAngle = proposedAngle
+
+            Else
+
+                endAngle = proposedAngle
+
+            End If
+
+        End If
+
+        DrawTrimExtendPreviewArc(
+        g,
+        originalGeometry.CenterX,
+        originalGeometry.CenterY,
+        originalGeometry.Radius,
+        startAngle,
+        endAngle,
+        originalGeometry.IsClockwise,
+        previewPen)
+
+        Dim tool As Tool = Nothing
+        Dim shape As ToolShape = Nothing
+
+        If Not ToolShapeResolver.TryResolve(
+            manufacturingContour.ToolSetupMemberID,
+            tool,
+            shape) Then Return
+
+        Dim toolMember = AppData.ToolSetupMembers.
+            FirstOrDefault(
+                Function(m) m.ID =
+                    manufacturingContour.ToolSetupMemberID)
+
+        If toolMember Is Nothing Then Return
+
+        Dim indexAngle As Double =
+            If(manufacturingContour.ToolIndexAngle.HasValue,
+               manufacturingContour.ToolIndexAngle.Value,
+               toolMember.IndexAngle)
+
+        ' Calculate the proposed arc starting point.
+        Dim startX As Double =
+            originalGeometry.CenterX +
+            originalGeometry.Radius * Math.Cos(startAngle)
+
+        Dim startY As Double =
+            originalGeometry.CenterY +
+            originalGeometry.Radius * Math.Sin(startAngle)
+
+        Using toolPen As New Pen(
+            previewPen.Color,
+            previewPen.Width)
+
+            toolPen.DashStyle = Drawing2D.DashStyle.Solid
+
+            DrawToolCuttingProfile(
+                g,
+                shape,
+                startX,
+                startY,
+                indexAngle,
+                myTransform,
+                pnlPicmodeler.ClientSize.Height,
+                toolPen)
+
+        End Using
+
+    End Sub
+
+    Private Sub DrawTrimExtendPartLineSolution(
+    g As Graphics,
+    entitySlot As Integer,
+    previewPen As Pen)
+
+        Dim partEntity As GeoEntity = Nothing
+        Dim manufacturingContour As ContourFeature = Nothing
+        Dim segmentIndex As Integer = -1
+
+        If Not _trimExtendForm.TryGetSelectedEntity(
+        entitySlot,
+        partEntity,
+        manufacturingContour,
+        segmentIndex) Then Return
+
+        If Not TypeOf partEntity Is GeoLine Then Return
+
+        Dim originalGeometry As (
+        IsArc As Boolean,
+        StartX As Double,
+        StartY As Double,
+        EndX As Double,
+        EndY As Double,
+        CenterX As Double,
+        CenterY As Double,
+        Radius As Double,
+        StartAngle As Double,
+        EndAngle As Double,
+        IsClockwise As Boolean)
+
+        If Not _trimExtendForm.TryGetOriginalGeometry(
+        entitySlot, originalGeometry) Then Return
+
+        Dim solution As (
+        MoveStart As Boolean?,
+        TargetX As Double,
+        TargetY As Double)
+
+        If Not _trimExtendForm.TryGetCurrentSolution(
+        entitySlot, solution) Then Return
+
+        '' Unchanged solution requires no preview.
+        'If Not solution.MoveStart.HasValue Then Return
+
+        Dim startX As Double = originalGeometry.StartX
+        Dim startY As Double = originalGeometry.StartY
+        Dim endX As Double = originalGeometry.EndX
+        Dim endY As Double = originalGeometry.EndY
+
+        If solution.MoveStart.HasValue Then
+
+            If solution.MoveStart.Value Then
+
+                startX = solution.TargetX
+                startY = solution.TargetY
+
+            Else
+
+                endX = solution.TargetX
+                endY = solution.TargetY
+
+            End If
+
+        End If
+
+        DrawTrimExtendPreviewLine(
+        g,
+        startX,
+        startY,
+        endX,
+        endY,
+        previewPen)
+
+    End Sub
+
+    Private Sub DrawTrimExtendManufacturingLineSolution(
+    g As Graphics,
+    entitySlot As Integer,
+    previewPen As Pen)
+
+        Dim partEntity As GeoEntity = Nothing
+        Dim manufacturingContour As ContourFeature = Nothing
+        Dim segmentIndex As Integer = -1
+
+        If Not _trimExtendForm.TryGetSelectedEntity(
+        entitySlot,
+        partEntity,
+        manufacturingContour,
+        segmentIndex) Then Return
+
+        If manufacturingContour Is Nothing Then Return
+
+        If segmentIndex < 0 Then Return
+
+        Dim originalGeometry As (
+        IsArc As Boolean,
+        StartX As Double,
+        StartY As Double,
+        EndX As Double,
+        EndY As Double,
+        CenterX As Double,
+        CenterY As Double,
+        Radius As Double,
+        StartAngle As Double,
+        EndAngle As Double,
+        IsClockwise As Boolean)
+
+        If Not _trimExtendForm.TryGetOriginalGeometry(
+        entitySlot, originalGeometry) Then Return
+
+        If originalGeometry.IsArc Then Return
+
+        Dim solution As (
+        MoveStart As Boolean?,
+        TargetX As Double,
+        TargetY As Double)
+
+        If Not _trimExtendForm.TryGetCurrentSolution(
+        entitySlot, solution) Then Return
+
+        Dim startX As Double = originalGeometry.StartX
+        Dim startY As Double = originalGeometry.StartY
+        Dim endX As Double = originalGeometry.EndX
+        Dim endY As Double = originalGeometry.EndY
+
+        If solution.MoveStart.HasValue Then
+
+            If solution.MoveStart.Value Then
+
+                startX = solution.TargetX
+                startY = solution.TargetY
+
+            Else
+
+                endX = solution.TargetX
+                endY = solution.TargetY
+
+            End If
+
+        End If
+
+        DrawTrimExtendPreviewLine(
+        g,
+        startX,
+        startY,
+        endX,
+        endY,
+        previewPen)
+
+        ' Resolve the existing manufacturing tool.
+        Dim tool As Tool = Nothing
+        Dim shape As ToolShape = Nothing
+
+        If Not ToolShapeResolver.TryResolve(
+            manufacturingContour.ToolSetupMemberID,
+            tool,
+            shape) Then Return
+
+        Dim toolMember = AppData.ToolSetupMembers.
+            FirstOrDefault(
+                Function(m) m.ID =
+                    manufacturingContour.ToolSetupMemberID)
+
+        If toolMember Is Nothing Then Return
+
+        Dim indexAngle As Double =
+            If(manufacturingContour.ToolIndexAngle.HasValue,
+               manufacturingContour.ToolIndexAngle.Value,
+               toolMember.IndexAngle)
+
+        Dim startPoint As New PointF(
+            CSng(startX),
+            CSng(startY))
+
+        Dim endPoint As New PointF(
+            CSng(endX),
+            CSng(endY))
+
+        ' Draw the proposed physical punch outlines.
+        Using toolPen As New Pen(
+            previewPen.Color,
+            previewPen.Width)
+
+            toolPen.DashStyle = Drawing2D.DashStyle.Solid
+
+            DrawManufacturingLinePunchOutlines(
+                g,
+                manufacturingContour,
+                shape,
+                indexAngle,
+                startPoint,
+                endPoint,
+                myTransform,
+                pnlPicmodeler.ClientSize.Height,
+                toolPen)
+
+        End Using
+
+    End Sub
+
 
     ''' <summary>
     ''' Draw a simple overlay text with background for readability.
@@ -2569,6 +3142,10 @@ Public Class frmMain
    Not _selectionEnabled AndAlso
    _currentTool = "None" Then
 
+            If TryReturnGraphicEntityToTrimExtendControl(e.Location) Then
+                Return
+            End If
+
             If TryReturnGraphicPointToScaleControl(e.Location) Then
                 Return
             End If
@@ -3893,6 +4470,127 @@ Public Class frmMain
 
     End Sub
 
+    Private Sub ConsiderManufacturingContourSnap(
+    candidate As PointF,
+    snapKind As SnapType,
+    mouseWorld As PointF,
+    toleranceWorld As Single,
+    ByRef closestSnap As SnapResult?,
+    ByRef closestDistance As Single)
+
+        Dim dx As Single = candidate.X - mouseWorld.X
+        Dim dy As Single = candidate.Y - mouseWorld.Y
+
+        Dim distance As Single =
+        CSng(Math.Sqrt((dx * dx) + (dy * dy)))
+
+        If Single.IsNaN(distance) OrElse
+       Single.IsInfinity(distance) Then
+
+            Return
+        End If
+
+        If distance > toleranceWorld OrElse
+       distance >= closestDistance Then
+
+            Return
+        End If
+
+        closestDistance = distance
+
+        closestSnap = New SnapResult With {
+        .Type = snapKind,
+        .WorldPoint = candidate,
+        .Entity = Nothing,
+        .Distance = distance
+    }
+
+    End Sub
+
+    Private Function GetManufacturingContourSnap(
+    mouseWorld As PointF,
+    toleranceWorld As Single) As SnapResult?
+
+        Dim closestSnap As SnapResult? = Nothing
+        Dim closestDistance As Single = Single.MaxValue
+
+        If CurrentProductionJob Is Nothing OrElse
+       CurrentProductionJob.JobSheets Is Nothing Then
+
+            Return Nothing
+        End If
+
+        For Each sheet As JobSheet In CurrentProductionJob.JobSheets
+
+            If sheet Is Nothing OrElse
+           sheet.ManufacturingModel Is Nothing OrElse
+           sheet.ManufacturingModel.ManufacturingGeometry Is Nothing Then
+
+                Continue For
+            End If
+
+            For Each feature As MachiningFeature In
+            sheet.ManufacturingModel.ManufacturingGeometry
+
+                Dim contour As ContourFeature =
+                TryCast(feature, ContourFeature)
+
+                If contour Is Nothing OrElse
+               contour.Path Is Nothing OrElse
+               contour.Path.Segments Is Nothing Then
+
+                    Continue For
+                End If
+
+                For Each segment As IPathSegment In contour.Path.Segments
+
+                    Dim line As LineSegment2D =
+                    TryCast(segment, LineSegment2D)
+
+                    If line Is Nothing Then Continue For
+
+                    ' Start endpoint.
+                    ConsiderManufacturingContourSnap(
+                    line.StartPoint,
+                    SnapType.Endpoint,
+                    mouseWorld,
+                    toleranceWorld,
+                    closestSnap,
+                    closestDistance)
+
+                    ' End endpoint.
+                    ConsiderManufacturingContourSnap(
+                    line.EndPoint,
+                    SnapType.Endpoint,
+                    mouseWorld,
+                    toleranceWorld,
+                    closestSnap,
+                    closestDistance)
+
+                    ' Midpoint.
+                    Dim midpoint As New PointF(
+                    CSng((line.StartPointD.X +
+                          line.EndPointD.X) / 2.0),
+                    CSng((line.StartPointD.Y +
+                          line.EndPointD.Y) / 2.0))
+
+                    ConsiderManufacturingContourSnap(
+                    midpoint,
+                    SnapType.Midpoint,
+                    mouseWorld,
+                    toleranceWorld,
+                    closestSnap,
+                    closestDistance)
+
+                Next
+
+            Next
+
+        Next
+
+        Return closestSnap
+
+    End Function
 
     Private Function GetManufacturingHoleSnap(
     mouseWorld As PointF,
@@ -4028,6 +4726,23 @@ Public Class frmMain
         GetManufacturingHoleSnap(
             mouseWorld,
             tolWorld)
+
+        Dim contourSnap As SnapResult? =
+    GetManufacturingContourSnap(
+        mouseWorld,
+        tolWorld)
+
+        If contourSnap.HasValue Then
+
+            If Not manufacturingSnap.HasValue OrElse
+       contourSnap.Value.Distance <
+       manufacturingSnap.Value.Distance Then
+
+                manufacturingSnap = contourSnap
+
+            End If
+
+        End If
 
         If Not cadSnap.HasValue Then
             Return manufacturingSnap
@@ -5281,6 +5996,51 @@ Public Class frmMain
 
             For Each segment As IPathSegment In contour.Path.Segments
 
+                ' Draw ManufacturingGeo arc centerline.
+                Dim arc As ArcSegment2D =
+    TryCast(segment, ArcSegment2D)
+
+                If arc IsNot Nothing Then
+
+                    DrawArcCenterline(
+        g,
+        arc.CenterD.X,
+        arc.CenterD.Y,
+        arc.Radius,
+        arc.StartAngle,
+        arc.EndAngle,
+        arc.IsClockwise,
+        vt,
+        panelHeight,
+        pen)
+
+                    ' Draw the physical punch outline at the arc start.
+                    Using toolPen As New Pen(drawColor, drawWidth)
+
+                        toolPen.DashStyle = Drawing2D.DashStyle.Solid
+
+                        Dim indexAngle As Double =
+        If(contour.ToolIndexAngle.HasValue,
+           contour.ToolIndexAngle.Value,
+           toolMember.IndexAngle)
+
+                        DrawToolCuttingProfile(
+        g,
+        shape,
+        arc.StartPointD.X,
+        arc.StartPointD.Y,
+        indexAngle,
+        vt,
+        panelHeight,
+        toolPen)
+
+                    End Using
+
+                    Continue For
+
+                End If
+
+                ' Existing ManufacturingGeo line rendering.
                 If segment.SegmentType <> PathSegmentType.Line Then
                     Continue For
                 End If
@@ -5311,63 +6071,16 @@ Public Class frmMain
                            contour.ToolIndexAngle.Value,
                            toolMember.IndexAngle)
 
-                    Dim hitPositions As New List(Of PointF)
-
-                    If BarShowNibbleHits.Checked Then
-
-                        Dim dx As Double =
-                            CDbl(segment.EndPoint.X) - segment.StartPoint.X
-
-                        Dim dy As Double =
-                            CDbl(segment.EndPoint.Y) - segment.StartPoint.Y
-
-                        Dim lineAngle As Double =
-                            Math.Atan2(dy, dx) * 180.0 / Math.PI
-
-                        Dim bounds As RectangleF =
-                            Geometry2D.ComputeTransformedBoundingBox(
-                                shape.CuttingProfile.Segments,
-                                0.0,
-                                0.0,
-                                indexAngle - lineAngle)
-
-                        Dim cuttingLength As Double = bounds.Width
-
-                        If cuttingLength > 0.0 AndAlso
-                           contour.OverLap >= 0.0 AndAlso
-                           contour.OverLap < cuttingLength Then
-
-                            hitPositions =
-                                Geometry2D.GetLinearNibbleHitPositions(
-                                    segment.StartPoint,
-                                    segment.EndPoint,
-                                    cuttingLength,
-                                    contour.OverLap)
-
-                        Else
-
-                            hitPositions.Add(segment.StartPoint)
-
-                        End If
-
-                    Else
-
-                        hitPositions.Add(segment.StartPoint)
-
-                    End If
-
-                    For Each hit As PointF In hitPositions
-
-                        DrawToolCuttingProfile(
-                            g,
-                            shape,
-                            CDbl(hit.X),
-                            CDbl(hit.Y),
-                            indexAngle,
-                            vt,
-                            panelHeight,
-                            toolPen)
-                    Next
+                    DrawManufacturingLinePunchOutlines(
+                        g,
+                        contour,
+                        shape,
+                        indexAngle,
+                        segment.StartPoint,
+                        segment.EndPoint,
+                        vt,
+                        panelHeight,
+                        toolPen)
 
                 End Using
 
@@ -5375,6 +6088,78 @@ Public Class frmMain
 
         End Using
 
+
+    End Sub
+
+    Private Sub DrawManufacturingLinePunchOutlines(
+    g As Graphics,
+    contour As ContourFeature,
+    shape As ToolShape,
+    indexAngle As Double,
+    startPoint As PointF,
+    endPoint As PointF,
+    vt As ViewTransform,
+    panelHeight As Integer,
+    toolPen As Pen)
+
+        Dim hitPositions As New List(Of PointF)
+
+        If BarShowNibbleHits.Checked Then
+
+            Dim dx As Double =
+            CDbl(endPoint.X) - startPoint.X
+
+            Dim dy As Double =
+            CDbl(endPoint.Y) - startPoint.Y
+
+            Dim lineAngle As Double =
+            Math.Atan2(dy, dx) * 180.0 / Math.PI
+
+            Dim bounds As RectangleF =
+            Geometry2D.ComputeTransformedBoundingBox(
+                shape.CuttingProfile.Segments,
+                0.0,
+                0.0,
+                indexAngle - lineAngle)
+
+            Dim cuttingLength As Double = bounds.Width
+
+            If cuttingLength > 0.0 AndAlso
+           contour.OverLap >= 0.0 AndAlso
+           contour.OverLap < cuttingLength Then
+
+                hitPositions =
+                Geometry2D.GetLinearNibbleHitPositions(
+                    startPoint,
+                    endPoint,
+                    cuttingLength,
+                    contour.OverLap)
+
+            Else
+
+                hitPositions.Add(startPoint)
+
+            End If
+
+        Else
+
+            hitPositions.Add(startPoint)
+
+        End If
+
+        For Each hit As PointF In hitPositions
+
+            DrawToolCuttingProfile(
+            g,
+            shape,
+            CDbl(hit.X),
+            CDbl(hit.Y),
+            indexAngle,
+            vt,
+            panelHeight,
+            toolPen)
+
+        Next
 
     End Sub
 
@@ -6633,6 +7418,11 @@ Public Class frmMain
         ToolShapes.Geometry2D.TestTrimExtendLineSolutions()
         ToolShapes.Geometry2D.TestTrimExtendArcSolutions()
         modEdit.TestTrimExtendPartGeometry()
+        modEdit.TestManufacturingLogicalClosure()
+        modEdit.TestTrimExtendManufacturingGeometry()
+        modEdit.TestTrimExtendCombinedGeometry()
+        modEdit.TestTrimExtendCombinedArcs()
+        modEdit.TestTrimExtendCombinedIntegrity()
 
     End Sub
 
@@ -12424,14 +13214,92 @@ Public Class frmMain
 
         End If
 
-        newArc.Association = _activeAssociation
+        If TypeOf _activeAssociation Is Tool Then
 
-        If Not CommitCreatedPartGeometry(
-    targetPart,
-    newArc,
-    "Create Arc") Then
+            ' ManufacturingGeo arc creation currently supports
+            ' Center cutting only.
+            If _activeCutSide <> "Center" Then
 
-            Return
+                MessageBox.Show(
+            "Manufacturing arc creation currently supports " &
+            "Center Cut Side only.",
+            "Create Arc",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
+
+                Return
+
+            End If
+
+            Dim mm As MM3 = targetSheet.ManufacturingModel
+
+            If mm Is Nothing OrElse
+       mm.ManufacturingGeometry Is Nothing Then
+
+                MessageBox.Show(
+            "The Manufacturing Model is not available.",
+            "Create Arc",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
+
+                Return
+
+            End If
+
+            Dim factory As New ManufacturingFeatureFactory()
+
+            Dim contour As ContourFeature
+
+            Try
+
+                contour = factory.CreateArcContour(
+            newArc.Center.X,
+            newArc.Center.Y,
+            newArc.Radius,
+            newArc.StartAngle * Math.PI / 180.0R,
+            newArc.EndAngle * Math.PI / 180.0R,
+            newArc.IsClockwise)
+
+            Catch ex As ArgumentException
+
+                MessageBox.Show(
+            ex.Message,
+            "Create Arc",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
+
+                Return
+
+            End Try
+
+            contour.ID = mm.GetNextFeatureID()
+            contour.ToolSetupMemberID = _activeToolSetupMemberID
+            contour.ToolIndexAngle = _activeToolIndexAngle
+            contour.OverLap = _activeOverlap
+            contour.DOff = _activeDOff
+
+            If Not CommitCreatedManufacturingGeometry(
+        mm,
+        New MachiningFeature() {contour},
+        "Create Arc") Then
+
+                Return
+
+            End If
+
+        Else
+
+            ' Existing PartGeo arc creation.
+            newArc.Association = _activeAssociation
+
+            If Not CommitCreatedPartGeometry(
+        targetPart,
+        newArc,
+        "Create Arc") Then
+
+                Return
+
+            End If
 
         End If
 
@@ -14320,6 +15188,503 @@ Public Class frmMain
 
     End Sub
 
+    Private Sub HideTrimExtendPanel()
+
+        If _trimExtendForm Is Nothing OrElse
+       _trimExtendForm.IsDisposed Then Return
+
+        _trimExtendForm.Hide()
+
+        _trimExtendForm.ResetOperation()
+
+        pnlPicmodeler.Invalidate()
+
+    End Sub
+
+    Private Sub HandleTrimExtendCancelRequested(
+    sender As Object,
+    e As EventArgs)
+
+        If sender IsNot _trimExtendForm Then Return
+
+        HideTrimExtendPanel()
+
+        dpModify.Hide()
+
+    End Sub
+    Private Sub HandleTrimExtendAcceptRequested(
+    sender As Object,
+    e As EventArgs)
+
+        If _modelEditHistory.IsBusy Then Return
+
+        If Not Object.ReferenceEquals(
+        sender, _trimExtendForm) Then Return
+
+        If _trimExtendForm Is Nothing OrElse
+       _trimExtendForm.IsDisposed Then Return
+
+        Dim trimExtendRecorded As Boolean = False
+
+        Try
+
+            Dim sheet As JobSheet = GetCurrentJobSheet()
+
+            If sheet Is Nothing OrElse
+           sheet.Parts Is Nothing OrElse
+           sheet.Parts.Count <> 1 OrElse
+           sheet.Parts(0) Is Nothing OrElse
+           sheet.ManufacturingModel Is Nothing Then
+
+                MessageBox.Show(
+                Me,
+                "Trim/Extend requires a production job " &
+                "with one sheet and one Part.",
+                "Trim/Extend",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
+
+                Return
+
+            End If
+
+            Dim part As Part = sheet.Parts(0)
+            Dim mm As MM3 = sheet.ManufacturingModel
+
+            If part.Geometry Is Nothing OrElse
+           part.GeoProfiles Is Nothing OrElse
+           mm.ManufacturingGeometry Is Nothing OrElse
+           mm.WorkZoneAssignments Is Nothing Then
+
+                MessageBox.Show(
+                Me,
+                "The production geometry collections " &
+                "are not available.",
+                "Trim/Extend",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
+
+                Return
+
+            End If
+
+            If Not _trimExtendForm.HasBothEntities Then
+
+                MessageBox.Show(
+                Me,
+                "Select both entities before applying Trim/Extend.",
+                "Trim/Extend",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information)
+
+                Return
+
+            End If
+
+            For entitySlot As Integer = 1 To 2
+
+                If Not _trimExtendForm.IsSelectedEntityStillValid(
+                entitySlot) Then
+
+                    MessageBox.Show(
+                    Me,
+                    "Selected entity " &
+                    entitySlot.ToString() &
+                    " is no longer valid or its geometry has changed." &
+                    Environment.NewLine &
+                    "Please select the entity again.",
+                    "Trim/Extend",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning)
+
+                    Return
+
+                End If
+
+            Next
+
+            ' Validate ownership of both selected entities.
+            For entitySlot As Integer = 1 To 2
+
+                Dim partEntity As GeoEntity = Nothing
+                Dim manufacturingContour As ContourFeature = Nothing
+                Dim segmentIndex As Integer = -1
+
+                If Not _trimExtendForm.TryGetSelectedEntity(
+        entitySlot,
+        partEntity,
+        manufacturingContour,
+        segmentIndex) Then
+
+                    Return
+
+                End If
+
+                Dim belongsToCurrentModel As Boolean = False
+
+                If partEntity IsNot Nothing Then
+
+                    belongsToCurrentModel =
+            part.Geometry.Any(
+                Function(entity)
+                    Return Object.ReferenceEquals(
+                        entity, partEntity)
+                End Function)
+
+                ElseIf manufacturingContour IsNot Nothing Then
+
+                    belongsToCurrentModel =
+            mm.ManufacturingGeometry.Any(
+                Function(feature)
+                    Return Object.ReferenceEquals(
+                        feature, manufacturingContour)
+                End Function)
+
+                End If
+
+                If Not belongsToCurrentModel Then
+
+                    MessageBox.Show(
+            Me,
+            "Selected entity " &
+            entitySlot.ToString() &
+            " no longer belongs to the current production model." &
+            Environment.NewLine &
+            "Please select the entity again.",
+            "Trim/Extend",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
+
+                    Return
+
+                End If
+
+            Next
+
+            Dim partChanges As New List(Of (
+    Entity As GeoEntity,
+    MoveStart As Boolean,
+    TargetX As Double,
+    TargetY As Double))
+
+            Dim manufacturingChanges As New List(Of (
+    Contour As ContourFeature,
+    SegmentIndex As Integer,
+    MoveStart As Boolean,
+    TargetX As Double,
+    TargetY As Double))
+
+            For entitySlot As Integer = 1 To 2
+
+                Dim partEntity As GeoEntity = Nothing
+                Dim manufacturingContour As ContourFeature = Nothing
+                Dim segmentIndex As Integer = -1
+
+                If Not _trimExtendForm.TryGetSelectedEntity(
+        entitySlot,
+        partEntity,
+        manufacturingContour,
+        segmentIndex) Then
+
+                    Return
+
+                End If
+
+                Dim solution As (
+        MoveStart As Boolean?,
+        TargetX As Double,
+        TargetY As Double)
+
+                If Not _trimExtendForm.TryGetCurrentSolution(
+        entitySlot,
+        solution) Then
+
+                    MessageBox.Show(
+            Me,
+            "A valid Trim/Extend solution is not available.",
+            "Trim/Extend",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
+
+                    Return
+
+                End If
+
+                ' Unchanged solutions do not participate
+                ' in the editing transaction.
+                If Not solution.MoveStart.HasValue Then
+
+                    Continue For
+
+                End If
+
+                If Double.IsNaN(solution.TargetX) OrElse
+       Double.IsInfinity(solution.TargetX) OrElse
+       Double.IsNaN(solution.TargetY) OrElse
+       Double.IsInfinity(solution.TargetY) Then
+
+                    MessageBox.Show(
+            Me,
+            "The selected Trim/Extend solution is invalid.",
+            "Trim/Extend",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
+
+                    Return
+
+                End If
+
+                If partEntity IsNot Nothing Then
+
+                    partChanges.Add((
+            partEntity,
+            solution.MoveStart.Value,
+            solution.TargetX,
+            solution.TargetY))
+
+                ElseIf manufacturingContour IsNot Nothing Then
+
+                    manufacturingChanges.Add((
+            manufacturingContour,
+            segmentIndex,
+            solution.MoveStart.Value,
+            solution.TargetX,
+            solution.TargetY))
+
+                End If
+
+            Next
+
+            If partChanges.Count + manufacturingChanges.Count = 0 Then
+
+                Return
+
+            End If
+
+            Dim layerSetup As AppData.layersetup = Nothing
+
+            If AppData.LayerSetups IsNot Nothing Then
+
+                layerSetup = AppData.LayerSetups.FirstOrDefault(
+        Function(ls) ls IsNot Nothing AndAlso
+                     ls.ID = CurrentProductionJob.LayerSetupID)
+
+            End If
+
+            If layerSetup Is Nothing Then
+
+                MessageBox.Show(
+        Me,
+        "The current layer setup is not available. " &
+        "No geometry was changed.",
+        "Trim/Extend",
+        MessageBoxButtons.OK,
+        MessageBoxIcon.Warning)
+
+                Return
+
+            End If
+
+            Dim connectionTolerance As Double =
+    layerSetup.GapTolerance
+
+            If Double.IsNaN(connectionTolerance) OrElse
+   Double.IsInfinity(connectionTolerance) OrElse
+   connectionTolerance < 0.0R Then
+
+                MessageBox.Show(
+        Me,
+        "The current layer setup has an invalid Gap Tolerance. " &
+        "No geometry was changed.",
+        "Trim/Extend",
+        MessageBoxButtons.OK,
+        MessageBoxIcon.Warning)
+
+                Return
+
+            End If
+
+            CheckModelHistoryState()
+
+            If Not modEdit.TrimExtendGeometryWithUndo(
+                _modelEditHistory,
+                part.Geometry,
+                part.GeoProfiles,
+                mm.ManufacturingGeometry,
+                partChanges,
+                manufacturingChanges,
+                connectionTolerance) Then
+
+                MessageBox.Show(
+                    Me,
+                    "Trim/Extend could not be completed. " &
+                    "No geometry was changed.",
+                    "Trim/Extend",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Information)
+
+                Return
+
+            End If
+
+            RememberModelHistoryState()
+
+            trimExtendRecorded = _expectedEditState IsNot Nothing
+
+            RefreshAfterModelEdit()
+
+            HideTrimExtendPanel()
+
+            dpModify.Hide()
+
+        Catch ex As Exception
+
+            MessageBox.Show(
+            Me,
+            ex.Message,
+            "Trim/Extend",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Error)
+
+        Finally
+
+            UpdateModelHistoryButtons()
+
+        End Try
+
+    End Sub
+
+    Private Function IsTrimExtendOperationActive() As Boolean
+
+        If _trimExtendForm Is Nothing OrElse
+       _trimExtendForm.IsDisposed Then
+
+            Return False
+
+        End If
+
+        If Not _trimExtendForm.Visible Then Return False
+
+        If Not dpModify.Visible Then Return False
+
+        If dpModify.Text <> "Trim / Extend" Then Return False
+
+        If _selectionEnabled Then Return False
+
+        If _currentTool <> "None" Then Return False
+
+        If _activeCreateOperation <> "" Then Return False
+
+        Return True
+
+    End Function
+
+    Private Function TryReturnGraphicEntityToTrimExtendControl(
+    mouseScreen As Point) As Boolean
+
+        If Not IsTrimExtendOperationActive() Then Return False
+
+        ' Trim/Extend owns graphical input while active.
+        Dim entitySlot As Integer =
+        _trimExtendForm.ActiveEntitySlot
+
+        If entitySlot <> 1 AndAlso
+       entitySlot <> 2 Then
+
+            Return True
+
+        End If
+
+        ' Use the actual mouse location, not the snapped point.
+        Dim worldPoint As PointF =
+        ScreenToWorld(
+            mouseScreen,
+            myTransform,
+            pnlPicmodeler.ClientSize.Height)
+
+        Dim scale As Single =
+        Math.Max(CSng(myTransform.Scale), 0.0001F)
+
+        Dim tolWorld As Single =
+        Math.Max(HitTolerancePx / scale, 0.1F)
+
+        Dim partEntity As GeoEntity = Nothing
+        Dim manufacturingContour As ContourFeature = Nothing
+        Dim segmentIndex As Integer = -1
+        Dim isAmbiguous As Boolean = False
+
+        Dim hit As Boolean =
+        _selectionManager.HitTestTrimExtendGeometry(
+            worldPoint,
+            tolWorld,
+            _trimExtendForm.GeometryFilter,
+            partEntity,
+            manufacturingContour,
+            segmentIndex,
+            isAmbiguous)
+
+        If isAmbiguous Then
+
+            MessageBox.Show(
+            Me,
+            "Both PartGeo and ManufacturingGeo were detected." &
+            vbCrLf &
+            "Change the Geometry Filter and select the entity again.",
+            "Trim / Extend",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Information)
+
+            Return True
+
+        End If
+
+        If Not hit Then Return True
+
+        _trimExtendForm.SetSelectedEntity(
+        entitySlot,
+        partEntity,
+        manufacturingContour,
+        segmentIndex)
+
+        Return True
+
+    End Function
+    Public Sub InitializeTrimExtendPanel()
+
+        If _trimExtendForm IsNot Nothing AndAlso
+       Not _trimExtendForm.IsDisposed Then Return
+
+        _trimExtendForm = New frmTrimExtend()
+
+        AddHandler _trimExtendForm.PreviewChanged,
+        AddressOf HandleTrimExtendPreviewChanged
+
+        AddHandler _trimExtendForm.CancelRequested,
+        AddressOf HandleTrimExtendCancelRequested
+
+        AddHandler _trimExtendForm.AcceptRequested,
+        AddressOf HandleTrimExtendAcceptRequested
+
+        With _trimExtendForm
+
+            .TopLevel = False
+            .FormBorderStyle = FormBorderStyle.None
+            .Dock = DockStyle.Fill
+            .Parent = ControlContainer3
+
+        End With
+
+    End Sub
+
+    Private Sub HandleTrimExtendPreviewChanged(
+    sender As Object,
+    e As EventArgs)
+
+        If sender IsNot _trimExtendForm Then Return
+
+        pnlPicmodeler.Invalidate()
+
+    End Sub
 
     ' Nothing = no valid installed tool or station. A valid station
     ' without AutoIndex is fixed, following the existing hole-creation rule.
@@ -14825,22 +16190,35 @@ Public Class frmMain
         End Try
 
     End Sub
+    Private Sub bbModTrimExtend_ItemClick(
+    sender As Object,
+    e As ItemClickEventArgs
+    ) Handles bbModTrimExtend.ItemClick
 
-    Private Sub bbModTrimExtend_ItemClick(sender As Object, e As ItemClickEventArgs) Handles bbModTrimExtend.ItemClick
+        If _modelEditHistory.IsBusy Then Return
 
         If _moveForm IsNot Nothing AndAlso
        Not _moveForm.IsDisposed Then
+
             _moveForm.Hide()
+
         End If
 
         If _copyForm IsNot Nothing AndAlso
        Not _copyForm.IsDisposed Then
+
             _copyForm.Hide()
+
         End If
 
-        InitializeRotatePanel()
+        HideRotatePanel()
+        HideMirrorPanel()
+        HideScalePanel()
 
-        ' Preserve the existing selection while picking the pivot.
+        InitializeTrimExtendPanel()
+
+        ' Disable normal selection while preserving
+        ' the existing model selection.
         tbSelect_Enable.Checked = False
         _selectionEnabled = False
         _selectionMode = Nothing
@@ -14851,21 +16229,17 @@ Public Class frmMain
 
         UpdateSelectionIcons()
 
-        HideMirrorPanel()
+        _trimExtendForm.ResetOperation()
 
-        dpModify.Text = "Rotate Selected Entities"
+        dpModify.Text = "Trim / Extend"
         dpModify.Show()
-        _rotateForm.Show()
-        _rotateForm.BringToFront()
+
+        _trimExtendForm.Show()
+        _trimExtendForm.BringToFront()
 
         pnlPicmodeler.Invalidate()
 
-
-
-        frmTrimExtend.ShowDialog(Me)
-
     End Sub
-
 
     ' SCALE INTEGRATION: Add these members inside the existing frmMain class.
     ' Replace any existing empty bbTransFormScale_ItemClick routine.

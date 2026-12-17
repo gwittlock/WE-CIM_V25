@@ -1969,6 +1969,3181 @@ Public Module modEdit
 
     End Function
 
+    Private Function IsManufacturingPathLogicallyClosed(
+    path As IPath2D,
+    connectionTolerance As Double) As Boolean
+
+        If path Is Nothing OrElse
+       path.Segments Is Nothing Then
+
+            Return False
+
+        End If
+
+        If Not IsValidMoveNumber(connectionTolerance) OrElse
+       connectionTolerance < 0.0 Then
+
+            Return False
+
+        End If
+
+        Dim tolerance As Double =
+        Math.Max(connectionTolerance, 0.000001R)
+
+        Dim segments As List(Of IPathSegment) =
+        path.Segments.ToList()
+
+        If segments.Count = 0 Then
+            Return False
+        End If
+
+        '--------------------------------------------
+        ' Validate all path segments.
+        '--------------------------------------------
+
+        For Each segment As IPathSegment In segments
+
+            If segment Is Nothing Then
+                Return False
+            End If
+
+            If Not TypeOf segment Is LineSegment2D AndAlso
+           Not TypeOf segment Is ArcSegment2D Then
+
+                Return False
+
+            End If
+
+            If Not IsValidMovePoint(segment.StartPointD) OrElse
+           Not IsValidMovePoint(segment.EndPointD) OrElse
+           Not IsValidMoveNumber(segment.Length) OrElse
+           segment.Length <= 0.0 Then
+
+                Return False
+
+            End If
+
+        Next
+
+        '--------------------------------------------
+        ' Compare endpoints using double precision.
+        '--------------------------------------------
+
+        Dim pointsCoincident As Func(Of PointD, PointD, Boolean) =
+        Function(a As PointD, b As PointD) As Boolean
+
+            Dim dx As Double = a.X - b.X
+            Dim dy As Double = a.Y - b.Y
+
+            Return Math.Sqrt(dx * dx + dy * dy) <= tolerance
+
+        End Function
+
+        '--------------------------------------------
+        ' Validate closure of each continuous chain.
+        '--------------------------------------------
+
+        Dim chainStart As PointD =
+        segments(0).StartPointD
+
+        Dim previousEnd As PointD =
+        segments(0).EndPointD
+
+        For i As Integer = 1 To segments.Count - 1
+
+            Dim segment As IPathSegment = segments(i)
+
+            If Not pointsCoincident(
+            previousEnd,
+            segment.StartPointD) Then
+
+                ' The previous chain must be closed
+                ' before beginning another chain.
+
+                If Not pointsCoincident(
+                previousEnd,
+                chainStart) Then
+
+                    Return False
+
+                End If
+
+                chainStart = segment.StartPointD
+
+            End If
+
+            previousEnd = segment.EndPointD
+
+        Next
+
+        '--------------------------------------------
+        ' Validate the final chain.
+        '--------------------------------------------
+
+        Return pointsCoincident(
+        previousEnd,
+        chainStart)
+
+    End Function
+
+    Private Function PrepareTrimExtendManufacturingSegment(
+    segment As IPathSegment,
+    moveStart As Boolean,
+    targetX As Double,
+    targetY As Double) As IPathSegment
+
+        If segment Is Nothing Then
+            Return Nothing
+        End If
+
+        If Not IsValidMoveNumber(targetX) OrElse
+       Not IsValidMoveNumber(targetY) Then
+
+            Return Nothing
+
+        End If
+
+        Dim target As New PointD(targetX, targetY)
+
+        If Not IsValidMovePoint(target) Then
+            Return Nothing
+        End If
+
+        If Not IsValidMovePoint(segment.StartPointD) OrElse
+       Not IsValidMovePoint(segment.EndPointD) Then
+
+            Return Nothing
+
+        End If
+
+        '--------------------------------------------
+        ' Reject unchanged endpoint requests.
+        '--------------------------------------------
+
+        Dim originalPoint As PointD =
+        If(moveStart,
+           segment.StartPointD,
+           segment.EndPointD)
+
+        If originalPoint.X = targetX AndAlso
+       originalPoint.Y = targetY Then
+
+            Return Nothing
+
+        End If
+
+        '--------------------------------------------
+        ' Line segment.
+        '--------------------------------------------
+
+        If TypeOf segment Is LineSegment2D Then
+
+            Dim line As LineSegment2D =
+            DirectCast(segment, LineSegment2D)
+
+            If Not ToolShapes.Geometry2D.CanTrimExtendLineEndpoint(
+            line.StartPointD.X,
+            line.StartPointD.Y,
+            line.EndPointD.X,
+            line.EndPointD.Y,
+            targetX,
+            targetY,
+            moveStart) Then
+
+                Return Nothing
+
+            End If
+
+            Dim startPt As PointD =
+            If(moveStart, target, line.StartPointD)
+
+            Dim endPt As PointD =
+            If(moveStart, line.EndPointD, target)
+
+            Return New LineSegment2D(startPt, endPt)
+
+        End If
+
+        '--------------------------------------------
+        ' Arc segment.
+        '--------------------------------------------
+
+        If TypeOf segment Is ArcSegment2D Then
+
+            Dim arc As ArcSegment2D =
+            DirectCast(segment, ArcSegment2D)
+
+            If Not IsValidMovePoint(arc.CenterD) OrElse
+           Not IsValidMoveNumber(arc.Radius) OrElse
+           Not IsValidMoveNumber(arc.StartAngle) OrElse
+           Not IsValidMoveNumber(arc.EndAngle) OrElse
+           arc.Radius <= 0.0 Then
+
+                Return Nothing
+
+            End If
+
+            Dim proposedAngle As Double
+
+            If Not ToolShapes.Geometry2D.TryGetTrimExtendArcEndpointAngle(
+            arc.CenterD.X,
+            arc.CenterD.Y,
+            arc.Radius,
+            arc.StartAngle,
+            arc.EndAngle,
+            arc.IsClockwise,
+            targetX,
+            targetY,
+            moveStart,
+            proposedAngle) Then
+
+                Return Nothing
+
+            End If
+
+            Dim startAngle As Double =
+            If(moveStart,
+               proposedAngle,
+               arc.StartAngle)
+
+            Dim endAngle As Double =
+            If(moveStart,
+               arc.EndAngle,
+               proposedAngle)
+
+            Dim replacement As New ArcSegment2D(
+            arc.CenterD,
+            arc.Radius,
+            startAngle,
+            endAngle,
+            arc.IsClockwise)
+
+            If Not IsValidMovePoint(replacement.StartPointD) OrElse
+           Not IsValidMovePoint(replacement.EndPointD) OrElse
+           Not IsValidMoveNumber(replacement.Length) OrElse
+           replacement.Length <= 0.0 Then
+
+                Return Nothing
+
+            End If
+
+            Return replacement
+
+        End If
+
+        '--------------------------------------------
+        ' Unsupported path segment.
+        '--------------------------------------------
+
+        Return Nothing
+
+    End Function
+
+    Private Function PrepareTrimExtendManufacturingPath(
+    source As IPath2D,
+    changes As IEnumerable(Of (
+        SegmentIndex As Integer,
+        MoveStart As Boolean,
+        TargetX As Double,
+        TargetY As Double))) As Path2D
+
+        If source Is Nothing OrElse
+       source.Segments Is Nothing OrElse
+       changes Is Nothing Then
+
+            Return Nothing
+
+        End If
+
+        Dim segments As List(Of IPathSegment) =
+        source.Segments.ToList()
+
+        Dim requests = changes.ToList()
+
+        If segments.Count = 0 OrElse
+       requests.Count = 0 OrElse
+       requests.Count > 2 Then
+
+            Return Nothing
+
+        End If
+
+        '--------------------------------------------
+        ' Validate original path segments.
+        '--------------------------------------------
+
+        For Each segment As IPathSegment In segments
+
+            If segment Is Nothing Then
+                Return Nothing
+            End If
+
+            If Not TypeOf segment Is LineSegment2D AndAlso
+           Not TypeOf segment Is ArcSegment2D Then
+
+                Return Nothing
+
+            End If
+
+            If Not IsValidMovePoint(segment.StartPointD) OrElse
+           Not IsValidMovePoint(segment.EndPointD) OrElse
+           Not IsValidMoveNumber(segment.Length) OrElse
+           segment.Length <= 0.0 Then
+
+                Return Nothing
+
+            End If
+
+        Next
+
+        '--------------------------------------------
+        ' Prepare all replacement segments.
+        '--------------------------------------------
+
+        Dim replacements As New Dictionary(
+        Of Integer, IPathSegment)
+
+        For Each request In requests
+
+            If request.SegmentIndex < 0 OrElse
+           request.SegmentIndex >= segments.Count Then
+
+                Return Nothing
+
+            End If
+
+            If replacements.ContainsKey(
+            request.SegmentIndex) Then
+
+                Return Nothing
+
+            End If
+
+            Dim replacement As IPathSegment =
+            PrepareTrimExtendManufacturingSegment(
+                segments(request.SegmentIndex),
+                request.MoveStart,
+                request.TargetX,
+                request.TargetY)
+
+            If replacement Is Nothing Then
+                Return Nothing
+            End If
+
+            replacements.Add(
+            request.SegmentIndex,
+            replacement)
+
+        Next
+
+        '--------------------------------------------
+        ' Reconstruct the path in its original order.
+        '--------------------------------------------
+
+        Dim result As New Path2D
+
+        For i As Integer = 0 To segments.Count - 1
+
+            Dim replacement As IPathSegment = Nothing
+
+            If replacements.TryGetValue(
+            i, replacement) Then
+
+                result.Add(replacement)
+
+            Else
+
+                result.Add(segments(i))
+
+            End If
+
+        Next
+
+        Return result
+
+    End Function
+
+
+    Private Function PrepareTrimExtendManufacturingContour(
+    contour As ContourFeature,
+    changes As IEnumerable(Of (
+        SegmentIndex As Integer,
+        MoveStart As Boolean,
+        TargetX As Double,
+        TargetY As Double)),
+    connectionTolerance As Double) As Action
+
+        If contour Is Nothing OrElse
+       contour.Path Is Nothing OrElse
+       changes Is Nothing Then
+
+            Return Nothing
+
+        End If
+
+        If Not IsValidMoveNumber(connectionTolerance) OrElse
+       connectionTolerance < 0.0 Then
+
+            Return Nothing
+
+        End If
+
+        '--------------------------------------------
+        ' Prepare replacement path.
+        '--------------------------------------------
+
+        Dim replacementPath As Path2D =
+        PrepareTrimExtendManufacturingPath(
+            contour.Path,
+            changes)
+
+        If replacementPath Is Nothing Then
+            Return Nothing
+        End If
+
+        '--------------------------------------------
+        ' Calculate resulting logical closure.
+        '--------------------------------------------
+
+        Dim isLogicallyClosed As Boolean =
+        IsManufacturingPathLogicallyClosed(
+            replacementPath,
+            connectionTolerance)
+
+        '--------------------------------------------
+        ' Prepare deferred contour modification.
+        '--------------------------------------------
+
+        Return Sub()
+
+                   contour.Path = replacementPath
+
+                   contour.IsLogicallyClosed =
+                   isLogicallyClosed
+
+               End Sub
+
+    End Function
+
+    Private Function TrimExtendManufacturingGeometry(
+    geometry As IEnumerable(Of MachiningFeature),
+    changes As IEnumerable(Of (
+        Contour As ContourFeature,
+        SegmentIndex As Integer,
+        MoveStart As Boolean,
+        TargetX As Double,
+        TargetY As Double)),
+    connectionTolerance As Double) As Boolean
+
+        If geometry Is Nothing OrElse
+       changes Is Nothing Then
+
+            Return False
+
+        End If
+
+        If Not IsValidMoveNumber(connectionTolerance) OrElse
+       connectionTolerance < 0.0 Then
+
+            Return False
+
+        End If
+
+        Dim requests = changes.ToList()
+
+        If requests.Count = 0 OrElse
+       requests.Count > 2 Then
+
+            Return False
+
+        End If
+
+        '--------------------------------------------
+        ' Validate contour ownership.
+        '--------------------------------------------
+
+        Dim available As New HashSet(Of MachiningFeature)(
+        geometry)
+
+        For Each request In requests
+
+            If request.Contour Is Nothing OrElse
+           Not available.Contains(request.Contour) Then
+
+                Return False
+
+            End If
+
+        Next
+
+        '--------------------------------------------
+        ' Prepare all contour modifications.
+        '--------------------------------------------
+
+        Dim preparedChanges As New List(Of Action)
+
+        For Each contourGroup In
+        requests.GroupBy(Function(r) r.Contour)
+
+            Dim contour As ContourFeature =
+            contourGroup.Key
+
+            Dim contourChanges =
+            contourGroup.Select(
+                Function(r) (
+                    SegmentIndex:=r.SegmentIndex,
+                    MoveStart:=r.MoveStart,
+                    TargetX:=r.TargetX,
+                    TargetY:=r.TargetY)).ToList()
+
+            Dim prepared As Action =
+            PrepareTrimExtendManufacturingContour(
+                contour,
+                contourChanges,
+                connectionTolerance)
+
+            If prepared Is Nothing Then
+                Return False
+            End If
+
+            preparedChanges.Add(prepared)
+
+        Next
+
+        '--------------------------------------------
+        ' Apply only after all preparation succeeds.
+        '--------------------------------------------
+
+        For Each prepared As Action In preparedChanges
+
+            prepared.Invoke()
+
+        Next
+
+        Return True
+
+    End Function
+
+    Public Function TrimExtendManufacturingGeometryWithUndo(
+    history As UndoRedoHistory,
+    geometry As IEnumerable(Of MachiningFeature),
+    changes As IEnumerable(Of (
+        Contour As ContourFeature,
+        SegmentIndex As Integer,
+        MoveStart As Boolean,
+        TargetX As Double,
+        TargetY As Double)),
+    connectionTolerance As Double) As Boolean
+
+        If history Is Nothing OrElse
+       history.IsBusy OrElse
+       geometry Is Nothing OrElse
+       changes Is Nothing Then
+
+            Return False
+
+        End If
+
+        If Not IsValidMoveNumber(connectionTolerance) OrElse
+       connectionTolerance < 0.0 Then
+
+            Return False
+
+        End If
+
+        Dim requests = changes.ToList()
+
+        If requests.Count = 0 OrElse
+       requests.Count > 2 Then
+
+            Return False
+
+        End If
+
+        '--------------------------------------------
+        ' Validate contour ownership.
+        '--------------------------------------------
+
+        Dim available As New HashSet(Of MachiningFeature)(
+        geometry)
+
+        Dim affectedFeatures As New HashSet(Of MachiningFeature)
+
+        For Each request In requests
+
+            If request.Contour Is Nothing OrElse
+           Not available.Contains(request.Contour) Then
+
+                Return False
+
+            End If
+
+            affectedFeatures.Add(request.Contour)
+
+        Next
+
+        '--------------------------------------------
+        ' ManufacturingGeo only.
+        '--------------------------------------------
+
+        Dim noEntities As IEnumerable(Of GeoEntity) =
+        Enumerable.Empty(Of GeoEntity)()
+
+        Dim noProfiles As IEnumerable(Of GeoProfile) =
+        Enumerable.Empty(Of GeoProfile)()
+
+        '--------------------------------------------
+        ' Capture original state.
+        '--------------------------------------------
+
+        Dim before As Action =
+        CaptureMoveState(
+            noEntities,
+            noProfiles,
+            affectedFeatures)
+
+        Dim committed As Boolean = False
+
+        Try
+
+            '----------------------------------------
+            ' Apply ManufacturingGeo modification.
+            '----------------------------------------
+
+            If Not TrimExtendManufacturingGeometry(
+            available,
+            requests,
+            connectionTolerance) Then
+
+                Return False
+
+            End If
+
+            '----------------------------------------
+            ' Capture resulting state.
+            '----------------------------------------
+
+            Dim after As Action =
+            CaptureMoveState(
+                noEntities,
+                noProfiles,
+                affectedFeatures)
+
+            '----------------------------------------
+            ' Record a single Undo/Redo transaction.
+            '----------------------------------------
+
+            committed =
+            history.RecordAppliedEdit(
+                "Trim/Extend",
+                Function()
+
+                    before.Invoke()
+
+                    Return True
+
+                End Function,
+                Function()
+
+                    after.Invoke()
+
+                    Return True
+
+                End Function)
+
+            Return committed
+
+        Finally
+
+            '----------------------------------------
+            ' Restore original state if not committed.
+            '----------------------------------------
+
+            If Not committed Then
+
+                before.Invoke()
+
+            End If
+
+        End Try
+
+    End Function
+
+    Public Function TrimExtendGeometryWithUndo(
+    history As UndoRedoHistory,
+    geometry As IEnumerable(Of GeoEntity),
+    profiles As IEnumerable(Of GeoProfile),
+    manufacturingGeometry As IEnumerable(Of MachiningFeature),
+    partChanges As IEnumerable(Of (
+        Entity As GeoEntity,
+        MoveStart As Boolean,
+        TargetX As Double,
+        TargetY As Double)),
+    manufacturingChanges As IEnumerable(Of (
+        Contour As ContourFeature,
+        SegmentIndex As Integer,
+        MoveStart As Boolean,
+        TargetX As Double,
+        TargetY As Double)),
+    connectionTolerance As Double) As Boolean
+
+        If history Is Nothing OrElse history.IsBusy Then
+            Return False
+        End If
+
+        If geometry Is Nothing OrElse
+       profiles Is Nothing OrElse
+       manufacturingGeometry Is Nothing OrElse
+       partChanges Is Nothing OrElse
+       manufacturingChanges Is Nothing Then
+
+            Return False
+
+        End If
+
+        If Double.IsNaN(connectionTolerance) OrElse
+       Double.IsInfinity(connectionTolerance) OrElse
+       connectionTolerance < 0.0R Then
+
+            Return False
+
+        End If
+
+        Dim partRequests = partChanges.ToList()
+        Dim manufacturingRequests = manufacturingChanges.ToList()
+
+        Dim totalChanges As Integer =
+        partRequests.Count + manufacturingRequests.Count
+
+        ' Both selected entities remain unchanged.
+        If totalChanges = 0 Then Return False
+
+        ' Trim/Extend supports a maximum of two modifications.
+        If totalChanges > 2 Then Return False
+
+        Dim capturedEntities As New HashSet(Of GeoEntity)
+        Dim capturedProfiles As New List(Of GeoProfile)
+        Dim capturedFeatures As New HashSet(Of MachiningFeature)
+
+        '------------------------------------------
+        ' Establish PartGeo transaction scope.
+        '------------------------------------------
+        If partRequests.Count > 0 Then
+
+            capturedEntities.UnionWith(
+            geometry.Where(Function(e) e IsNot Nothing))
+
+            capturedProfiles =
+            profiles.
+            Where(Function(p) p IsNot Nothing).
+            Distinct().
+            ToList()
+
+            For Each profile In capturedProfiles
+
+                For Each entity In profile.Entities
+
+                    If entity IsNot Nothing Then
+                        capturedEntities.Add(entity)
+                    End If
+
+                Next
+
+            Next
+
+            For Each request In partRequests
+
+                If request.Entity Is Nothing OrElse
+               Not capturedEntities.Contains(request.Entity) Then
+
+                    Return False
+
+                End If
+
+            Next
+
+        End If
+
+        '------------------------------------------
+        ' Establish ManufacturingGeo scope.
+        '------------------------------------------
+        Dim availableFeatures As New HashSet(Of MachiningFeature)(
+        manufacturingGeometry)
+
+        For Each request In manufacturingRequests
+
+            If request.Contour Is Nothing OrElse
+           Not availableFeatures.Contains(request.Contour) Then
+
+                Return False
+
+            End If
+
+            capturedFeatures.Add(request.Contour)
+
+        Next
+
+        '------------------------------------------
+        ' Capture original model state.
+        '------------------------------------------
+        Dim before As Action =
+        CaptureMoveState(
+            capturedEntities,
+            capturedProfiles,
+            capturedFeatures)
+
+        Dim committed As Boolean = False
+
+        Try
+
+            '--------------------------------------
+            ' Apply PartGeo modifications.
+            '--------------------------------------
+            If partRequests.Count > 0 Then
+
+                If Not TrimExtendPartGeometry(
+                capturedEntities,
+                capturedProfiles,
+                partRequests,
+                connectionTolerance) Then
+
+                    Return False
+
+                End If
+
+            End If
+
+            '--------------------------------------
+            ' Apply ManufacturingGeo modifications.
+            '--------------------------------------
+            If manufacturingRequests.Count > 0 Then
+
+                If Not TrimExtendManufacturingGeometry(
+                availableFeatures,
+                manufacturingRequests,
+                connectionTolerance) Then
+
+                    Return False
+
+                End If
+
+            End If
+
+            '--------------------------------------
+            ' Capture modified model state.
+            '--------------------------------------
+            Dim after As Action =
+            CaptureMoveState(
+                capturedEntities,
+                capturedProfiles,
+                capturedFeatures)
+
+            '--------------------------------------
+            ' Record one combined transaction.
+            '--------------------------------------
+            committed =
+            history.RecordAppliedEdit(
+                "Trim/Extend",
+                Function()
+                    before.Invoke()
+                    Return True
+                End Function,
+                Function()
+                    after.Invoke()
+                    Return True
+                End Function)
+
+            Return committed
+
+        Finally
+
+            If Not committed Then
+                before.Invoke()
+            End If
+
+        End Try
+
+    End Function
+
+    Public Sub TestManufacturingLogicalClosure()
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Dim check As Action(Of String, Boolean) =
+        Sub(label As String, condition As Boolean)
+
+            If condition Then
+                passed += 1
+                Debug.WriteLine("PASS | " & label)
+            Else
+                failed += 1
+                Debug.WriteLine("FAIL | " & label)
+            End If
+
+        End Sub
+
+        Debug.WriteLine("")
+        Debug.WriteLine("===== MANUFACTURING LOGICAL CLOSURE TEST =====")
+
+        '====================================================
+        ' 1. Invalid inputs.
+        '====================================================
+
+        check("Missing path rejected",
+          Not IsManufacturingPathLogicallyClosed(
+              Nothing, 0.001))
+
+        Dim path As New Path2D
+
+        check("Empty path rejected",
+          Not IsManufacturingPathLogicallyClosed(
+              path, 0.001))
+
+        '====================================================
+        ' 2. Open line.
+        '====================================================
+
+        path.Add(
+        New LineSegment2D(
+            New PointD(0.0, 0.0),
+            New PointD(4.0, 0.0)))
+
+        check("Single line remains open",
+          Not IsManufacturingPathLogicallyClosed(
+              path, 0.001))
+
+        check("Negative tolerance rejected",
+          Not IsManufacturingPathLogicallyClosed(
+              path, -0.001))
+
+        check("NaN tolerance rejected",
+          Not IsManufacturingPathLogicallyClosed(
+              path, Double.NaN))
+
+        check("Infinite tolerance rejected",
+          Not IsManufacturingPathLogicallyClosed(
+              path, Double.PositiveInfinity))
+
+        '====================================================
+        ' 3. Closed rectangle.
+        '====================================================
+
+        path.Add(
+        New LineSegment2D(
+            New PointD(4.0, 0.0),
+            New PointD(4.0, 3.0)))
+
+        path.Add(
+        New LineSegment2D(
+            New PointD(4.0, 3.0),
+            New PointD(0.0, 3.0)))
+
+        path.Add(
+        New LineSegment2D(
+            New PointD(0.0, 3.0),
+            New PointD(0.0, 0.0)))
+
+        check("Rectangle physically closed",
+          path.IsClosed)
+
+        check("Rectangle logically closed",
+          IsManufacturingPathLogicallyClosed(
+              path, 0.001))
+
+        check("Rectangle closed with zero tolerance",
+          IsManufacturingPathLogicallyClosed(
+              path, 0.0))
+
+        '====================================================
+        ' 4. Gap at closing endpoint.
+        '====================================================
+
+        path.RemoveLast()
+
+        path.Add(
+        New LineSegment2D(
+            New PointD(0.0, 3.0),
+            New PointD(0.0, 0.005)))
+
+        check("Rectangle with gap physically open",
+          Not path.IsClosed)
+
+        check("Closing gap within tolerance accepted",
+          IsManufacturingPathLogicallyClosed(
+              path, 0.01))
+
+        check("Closing gap outside tolerance rejected",
+          Not IsManufacturingPathLogicallyClosed(
+              path, 0.001))
+
+        '====================================================
+        ' 5. Internal connection gap.
+        '====================================================
+
+        path = New Path2D
+
+        path.Add(
+        New LineSegment2D(
+            New PointD(0.0, 0.0),
+            New PointD(4.0, 0.0)))
+
+        path.Add(
+        New LineSegment2D(
+            New PointD(4.0, 0.005),
+            New PointD(4.0, 3.0)))
+
+        path.Add(
+        New LineSegment2D(
+            New PointD(4.0, 3.0),
+            New PointD(0.0, 3.0)))
+
+        path.Add(
+        New LineSegment2D(
+            New PointD(0.0, 3.0),
+            New PointD(0.0, 0.0)))
+
+        check("Internal gap within tolerance accepted",
+          IsManufacturingPathLogicallyClosed(
+              path, 0.01))
+
+        check("Internal gap outside tolerance rejected",
+          Not IsManufacturingPathLogicallyClosed(
+              path, 0.001))
+
+        '====================================================
+        ' 6. Mixed line and arc contour.
+        '====================================================
+
+        path = New Path2D
+
+        path.Add(
+        New LineSegment2D(
+            New PointD(-2.0, 0.0),
+            New PointD(2.0, 0.0)))
+
+        path.Add(
+        New ArcSegment2D(
+            New PointD(0.0, 0.0),
+            2.0,
+            0.0,
+            Math.PI,
+            False))
+
+        check("Mixed line and arc logically closed",
+          IsManufacturingPathLogicallyClosed(
+              path, 0.0))
+
+        path.RemoveLast()
+
+        path.Add(
+        New ArcSegment2D(
+            New PointD(0.0, 0.0),
+            2.0,
+            0.0,
+            Math.PI / 2.0,
+            False))
+
+        check("Trimmed arc opens contour",
+          Not IsManufacturingPathLogicallyClosed(
+              path, 0.001))
+
+        '====================================================
+        ' 7. Full-circle paths.
+        '====================================================
+
+        path = New Path2D
+
+        path.Add(
+        New ArcSegment2D(
+            New PointD(0.0, 0.0),
+            2.0,
+            0.0,
+            2.0 * Math.PI,
+            False))
+
+        check("CCW full circle logically closed",
+          IsManufacturingPathLogicallyClosed(
+              path, 0.0))
+
+        path = New Path2D
+
+        path.Add(
+        New ArcSegment2D(
+            New PointD(0.0, 0.0),
+            2.0,
+            2.0 * Math.PI,
+            0.0,
+            True))
+
+        check("CW full circle logically closed",
+          IsManufacturingPathLogicallyClosed(
+              path, 0.0))
+
+        '====================================================
+        ' 8. Multiple independent chains.
+        '====================================================
+
+        path.Add(
+        New ArcSegment2D(
+            New PointD(10.0, 0.0),
+            3.0,
+            0.0,
+            2.0 * Math.PI,
+            False))
+
+        check("Multiple closed chains accepted",
+          IsManufacturingPathLogicallyClosed(
+              path, 0.001))
+
+        path.Add(
+        New LineSegment2D(
+            New PointD(20.0, 0.0),
+            New PointD(24.0, 0.0)))
+
+        check("Open final chain rejected",
+          Not IsManufacturingPathLogicallyClosed(
+              path, 0.001))
+
+        path = New Path2D
+
+        path.Add(
+        New LineSegment2D(
+            New PointD(20.0, 0.0),
+            New PointD(24.0, 0.0)))
+
+        path.Add(
+        New ArcSegment2D(
+            New PointD(0.0, 0.0),
+            2.0,
+            0.0,
+            2.0 * Math.PI,
+            False))
+
+        check("Open preceding chain rejected",
+          Not IsManufacturingPathLogicallyClosed(
+              path, 0.001))
+
+        '====================================================
+        ' 9. Minimum numerical tolerance.
+        '====================================================
+
+        path = New Path2D
+
+        path.Add(
+        New LineSegment2D(
+            New PointD(0.0, 0.0),
+            New PointD(4.0, 0.0)))
+
+        path.Add(
+        New LineSegment2D(
+            New PointD(4.0, 0.0),
+            New PointD(4.0, 3.0)))
+
+        path.Add(
+        New LineSegment2D(
+            New PointD(4.0, 3.0),
+            New PointD(0.0, 3.0)))
+
+        path.Add(
+        New LineSegment2D(
+            New PointD(0.0, 3.0),
+            New PointD(0.0, 0.0000005)))
+
+        check("Minimum numerical tolerance applied",
+          IsManufacturingPathLogicallyClosed(
+              path, 0.0))
+
+        path.RemoveLast()
+
+        path.Add(
+        New LineSegment2D(
+            New PointD(0.0, 3.0),
+            New PointD(0.0, 0.000002)))
+
+        check("Gap beyond numerical tolerance rejected",
+          Not IsManufacturingPathLogicallyClosed(
+              path, 0.0))
+
+        '====================================================
+        ' 10. Geometry preservation.
+        '====================================================
+
+        Dim originalSegments As List(Of IPathSegment) =
+        path.Segments.ToList()
+
+        Dim originalEnd As PointD =
+        originalSegments.Last().EndPointD
+
+        Dim closureResult As Boolean =
+        IsManufacturingPathLogicallyClosed(
+            path, 0.001)
+
+        check("Closure calculation accepted",
+          closureResult)
+
+        check("Segment count preserved",
+          path.Segments.Count() = originalSegments.Count)
+
+        check("Original segment references preserved",
+          path.Segments.SequenceEqual(originalSegments))
+
+        check("Original endpoint unchanged",
+          path.Segments.Last().EndPointD.X = originalEnd.X AndAlso
+          path.Segments.Last().EndPointD.Y = originalEnd.Y)
+
+        '====================================================
+        ' Results.
+        '====================================================
+
+        Debug.WriteLine("")
+        Debug.WriteLine("==========================================")
+        Debug.WriteLine("MANUFACTURING LOGICAL CLOSURE RESULTS")
+        Debug.WriteLine("Passed: " & passed.ToString())
+        Debug.WriteLine("Failed: " & failed.ToString())
+        Debug.WriteLine("Total:  " & (passed + failed).ToString())
+        Debug.WriteLine("==========================================")
+
+    End Sub
+
+    Public Sub TestTrimExtendManufacturingGeometry()
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Const tolerance As Double = 0.000001R
+
+        Dim check As Action(Of String, Boolean) =
+        Sub(description As String, condition As Boolean)
+
+            If condition Then
+
+                passed += 1
+                Debug.WriteLine("PASS | " & description)
+
+            Else
+
+                failed += 1
+                Debug.WriteLine("FAIL | " & description)
+
+            End If
+
+        End Sub
+
+        Dim near As Func(Of Double, Double, Boolean) =
+        Function(a, b)
+            Return Math.Abs(a - b) <= tolerance
+        End Function
+
+        Debug.WriteLine(
+        "===== MANUFACTURING TRIM/EXTEND TEST =====")
+
+        '--------------------------------------------
+        ' Create a closed rectangular contour.
+        '--------------------------------------------
+
+        Dim l1 As New LineSegment2D(
+        New PointD(0, 0),
+        New PointD(4, 0))
+
+        Dim l2 As New LineSegment2D(
+        New PointD(4, 0),
+        New PointD(4, 3))
+
+        Dim l3 As New LineSegment2D(
+        New PointD(4, 3),
+        New PointD(0, 3))
+
+        Dim l4 As New LineSegment2D(
+        New PointD(0, 3),
+        New PointD(0, 0))
+
+        Dim originalPath As New Path2D
+
+        originalPath.Add(l1)
+        originalPath.Add(l2)
+        originalPath.Add(l3)
+        originalPath.Add(l4)
+
+        Dim contour As New ContourFeature With {
+    .Path = originalPath,
+    .IsLogicallyClosed = True,
+    .ToolSetupMemberID = 101,
+    .ToolIndexAngle = 90.0R,
+    .OverLap = 0.125R,
+    .DOff = 1
+}
+
+        Dim originalID As Integer = contour.ID
+
+        '--------------------------------------------
+        ' Unselected contour sharing original path.
+        '--------------------------------------------
+
+        Dim sharedContour As New ContourFeature With {
+        .Path = originalPath,
+        .IsLogicallyClosed = True
+    }
+
+        Dim geometry As New List(Of MachiningFeature) From {
+        contour,
+        sharedContour
+    }
+
+        Dim history As New UndoRedoHistory
+
+        Dim changes As New List(Of (
+        Contour As ContourFeature,
+        SegmentIndex As Integer,
+        MoveStart As Boolean,
+        TargetX As Double,
+        TargetY As Double))
+
+        check("Original path closed",
+          originalPath.IsClosed)
+
+        '--------------------------------------------
+        ' Empty request.
+        '--------------------------------------------
+
+        check("Empty request rejected",
+          Not TrimExtendManufacturingGeometryWithUndo(
+              history,
+              geometry,
+              changes,
+              tolerance))
+
+        check("Empty request creates no Undo entry",
+          Not history.CanUndo)
+
+        '--------------------------------------------
+        ' Invalid second request.
+        '--------------------------------------------
+
+        changes.Add((contour, 0, False, 2.0R, 0.0R))
+        changes.Add((contour, 1, False, 5.0R, 3.0R))
+
+        check("Invalid second request rejected",
+          Not TrimExtendManufacturingGeometryWithUndo(
+              history,
+              geometry,
+              changes,
+              tolerance))
+
+        check("Rejected request preserves path",
+          contour.Path Is originalPath)
+
+        check("Rejected request preserves closure",
+          contour.IsLogicallyClosed)
+
+        check("Rejected request creates no Undo entry",
+          Not history.CanUndo)
+
+        '--------------------------------------------
+        ' Trim first line.
+        '--------------------------------------------
+
+        changes.Clear()
+
+        changes.Add((contour, 0, False, 2.0R, 0.0R))
+
+        check("Line trim succeeds",
+          TrimExtendManufacturingGeometryWithUndo(
+              history,
+              geometry,
+              changes,
+              tolerance))
+
+        Dim trimmedPath As IPath2D = contour.Path
+
+        Dim trimmedSegments =
+        trimmedPath.Segments.ToList()
+
+        check("Replacement path created",
+          trimmedPath IsNot originalPath)
+
+        check("Segment count preserved",
+          trimmedSegments.Count = 4)
+
+        check("Selected segment replaced",
+          trimmedSegments(0) IsNot l1)
+
+        check("Trimmed endpoint correct",
+          near(trimmedSegments(0).EndPointD.X, 2.0R) AndAlso
+          near(trimmedSegments(0).EndPointD.Y, 0.0R))
+
+        check("Stationary endpoint preserved",
+          near(trimmedSegments(0).StartPointD.X, 0.0R) AndAlso
+          near(trimmedSegments(0).StartPointD.Y, 0.0R))
+
+        check("Unselected segments retain references",
+          trimmedSegments(1) Is l2 AndAlso
+          trimmedSegments(2) Is l3 AndAlso
+          trimmedSegments(3) Is l4)
+
+        check("Original segment unchanged",
+          near(l1.EndPointD.X, 4.0R))
+
+        check("Trimmed path physically open",
+          Not trimmedPath.IsClosed)
+
+        check("Trimmed contour logically open",
+          Not contour.IsLogicallyClosed)
+
+        check("Shared contour retains original path",
+          sharedContour.Path Is originalPath)
+
+        check("Shared contour remains closed",
+          sharedContour.IsLogicallyClosed AndAlso
+          sharedContour.Path.IsClosed)
+
+        check("Feature ID preserved",
+          contour.ID = originalID)
+
+        check("Feature object preserved",
+          geometry(0) Is contour)
+
+        check("Tool assignment preserved",
+          contour.ToolSetupMemberID = 101)
+
+        check("Index angle preserved",
+          contour.ToolIndexAngle.HasValue AndAlso
+          near(contour.ToolIndexAngle.Value, 90.0R))
+
+        check("Overlap preserved",
+          near(contour.OverLap, 0.125R))
+
+        check("DOff preserved",
+      contour.DOff = 1)
+
+        '--------------------------------------------
+        ' Undo and Redo.
+        '--------------------------------------------
+
+        check("Undo available",
+          history.CanUndo)
+
+        check("Undo succeeds",
+          history.Undo())
+
+        check("Undo restores original path reference",
+          contour.Path Is originalPath)
+
+        check("Undo restores logical closure",
+          contour.IsLogicallyClosed)
+
+        check("Trim recorded as one transaction",
+          Not history.CanUndo)
+
+        check("Redo available",
+          history.CanRedo)
+
+        check("Redo succeeds",
+          history.Redo())
+
+        check("Redo restores replacement path reference",
+          contour.Path Is trimmedPath)
+
+        check("Redo restores open logical state",
+          Not contour.IsLogicallyClosed)
+
+        '--------------------------------------------
+        ' Extend line to restore closure.
+        '--------------------------------------------
+
+        changes.Clear()
+
+        changes.Add((contour, 0, False, 4.0R, 0.0R))
+
+        check("Line extension succeeds",
+          TrimExtendManufacturingGeometryWithUndo(
+              history,
+              geometry,
+              changes,
+              tolerance))
+
+        check("Extension restores physical closure",
+          contour.Path.IsClosed)
+
+        check("Extension restores logical closure",
+          contour.IsLogicallyClosed)
+
+        '--------------------------------------------
+        ' Two modifications in the same contour.
+        '--------------------------------------------
+
+        Dim beforePair As IPath2D = contour.Path
+
+        changes.Clear()
+
+        changes.Add((contour, 0, False, 6.0R, 0.0R))
+        changes.Add((contour, 1, True, 4.0R, -2.0R))
+
+        check("Same-contour pair succeeds",
+          TrimExtendManufacturingGeometryWithUndo(
+              history,
+              geometry,
+              changes,
+              tolerance))
+
+        Dim pairPath As IPath2D = contour.Path
+
+        Dim pairSegments = pairPath.Segments.ToList()
+
+        check("First replacement retained",
+          near(pairSegments(0).EndPointD.X, 6.0R))
+
+        check("Second replacement retained",
+          near(pairSegments(1).StartPointD.Y, -2.0R))
+
+        check("Same-contour unaffected segments retained",
+          pairSegments(2) Is l3 AndAlso
+          pairSegments(3) Is l4)
+
+        check("Same-contour pair Undo succeeds",
+          history.Undo())
+
+        check("One Undo restores both modifications",
+          contour.Path Is beforePair)
+
+        check("Same-contour pair Redo succeeds",
+          history.Redo())
+
+        check("One Redo restores both modifications",
+          contour.Path Is pairPath)
+
+        '--------------------------------------------
+        ' Arc contour.
+        '--------------------------------------------
+
+        Dim originalArc As New ArcSegment2D(
+        New PointD(10, 10),
+        2.0R,
+        0.0R,
+        Math.PI / 2.0R,
+        False)
+
+        Dim originalArcPath As New Path2D
+
+        originalArcPath.Add(originalArc)
+
+        Dim arcContour As New ContourFeature With {
+        .Path = originalArcPath,
+        .IsLogicallyClosed = False
+    }
+
+        geometry.Add(arcContour)
+
+        Dim arcID As Integer = arcContour.ID
+
+        '--------------------------------------------
+        ' Two separate contours: line and arc.
+        '--------------------------------------------
+
+        changes.Clear()
+
+        changes.Add((contour, 0, False, 8.0R, 0.0R))
+        changes.Add((arcContour, 0, False, 8.0R, 10.0R))
+
+        check("Separate-contour pair succeeds",
+          TrimExtendManufacturingGeometryWithUndo(
+              history,
+              geometry,
+              changes,
+              tolerance))
+
+        Dim extendedLinePath As IPath2D = contour.Path
+        Dim extendedArcPath As IPath2D = arcContour.Path
+
+        Dim extendedArc As ArcSegment2D =
+        DirectCast(
+            extendedArcPath.Segments.First(),
+            ArcSegment2D)
+
+        check("Separate-contour line endpoint correct",
+          near(
+              extendedLinePath.Segments.First().EndPointD.X,
+              8.0R))
+
+        check("Arc endpoint correct",
+          near(extendedArc.EndPointD.X, 8.0R) AndAlso
+          near(extendedArc.EndPointD.Y, 10.0R))
+
+        check("Arc angle correct",
+          near(extendedArc.EndAngle, Math.PI))
+
+        check("Arc stationary angle preserved",
+          near(extendedArc.StartAngle, 0.0R))
+
+        check("Arc center preserved",
+          near(extendedArc.CenterD.X, 10.0R) AndAlso
+          near(extendedArc.CenterD.Y, 10.0R))
+
+        check("Arc radius preserved",
+          near(extendedArc.Radius, 2.0R))
+
+        check("Arc direction preserved",
+          Not extendedArc.IsClockwise)
+
+        check("Arc feature ID preserved",
+          arcContour.ID = arcID)
+
+        check("Original arc unchanged",
+          near(originalArc.EndAngle, Math.PI / 2.0R))
+
+        check("Separate-contour pair Undo succeeds",
+          history.Undo())
+
+        check("Undo restores both contour paths",
+          contour.Path Is pairPath AndAlso
+          arcContour.Path Is originalArcPath)
+
+        check("Separate-contour pair Redo succeeds",
+          history.Redo())
+
+        check("Redo restores both replacement paths",
+          contour.Path Is extendedLinePath AndAlso
+          arcContour.Path Is extendedArcPath)
+
+        '--------------------------------------------
+        ' Invalid arc request must reject entire pair.
+        '--------------------------------------------
+
+        changes.Clear()
+
+        changes.Add((contour, 0, False, 9.0R, 0.0R))
+        changes.Add((arcContour, 0, False, 10.0R, 10.0R))
+
+        check("Invalid arc rejects entire pair",
+          Not TrimExtendManufacturingGeometryWithUndo(
+              history,
+              geometry,
+              changes,
+              tolerance))
+
+        check("Rejected pair preserves both paths",
+          contour.Path Is extendedLinePath AndAlso
+          arcContour.Path Is extendedArcPath)
+
+        '--------------------------------------------
+        ' Duplicate segment request.
+        '--------------------------------------------
+
+        changes.Clear()
+
+        changes.Add((contour, 0, False, 9.0R, 0.0R))
+        changes.Add((contour, 0, True, -1.0R, 0.0R))
+
+        check("Duplicate segment request rejected",
+          Not TrimExtendManufacturingGeometryWithUndo(
+              history,
+              geometry,
+              changes,
+              tolerance))
+
+        check("Duplicate request preserves path",
+          contour.Path Is extendedLinePath)
+
+        '--------------------------------------------
+        ' Invalid segment index.
+        '--------------------------------------------
+
+        changes.Clear()
+
+        changes.Add((contour, 99, False, 9.0R, 0.0R))
+
+        check("Invalid segment index rejected",
+          Not TrimExtendManufacturingGeometryWithUndo(
+              history,
+              geometry,
+              changes,
+              tolerance))
+
+        '--------------------------------------------
+        ' Contour outside supplied geometry.
+        '--------------------------------------------
+
+        Dim outsideContour As New ContourFeature With {
+        .Path = originalPath,
+        .IsLogicallyClosed = True
+    }
+
+        changes.Clear()
+
+        changes.Add((outsideContour, 0, False, 2.0R, 0.0R))
+
+        check("Outside contour rejected",
+          Not TrimExtendManufacturingGeometryWithUndo(
+              history,
+              geometry,
+              changes,
+              tolerance))
+
+        check("Outside contour remains unchanged",
+          outsideContour.Path Is originalPath AndAlso
+          outsideContour.IsLogicallyClosed)
+
+        check("Unselected shared contour still unchanged",
+          sharedContour.Path Is originalPath AndAlso
+          sharedContour.IsLogicallyClosed)
+
+        check("Manufacturing geometry count preserved",
+          geometry.Count = 3)
+
+        Debug.WriteLine("------------------------------------")
+        Debug.WriteLine($"Passed: {passed}")
+        Debug.WriteLine($"Failed: {failed}")
+        Debug.WriteLine("====================================")
+
+    End Sub
+
+    Public Sub TestTrimExtendCombinedGeometry()
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Dim check As Action(Of String, Boolean) =
+        Sub(description, condition)
+
+            If condition Then
+                passed += 1
+                Debug.WriteLine("PASS | " & description)
+            Else
+                failed += 1
+                Debug.WriteLine("FAIL | " & description)
+            End If
+
+        End Sub
+
+        Debug.WriteLine(
+        "===== COMBINED TRIM/EXTEND TEST =====")
+
+        Const tolerance As Double = 0.000001R
+
+        '------------------------------------------
+        ' PartGeo test geometry.
+        '------------------------------------------
+        Dim startPoint As New GeoPoint With {
+        .X = 0.0R,
+        .Y = 0.0R
+    }
+
+        Dim endPoint As New GeoPoint With {
+        .X = 4.0R,
+        .Y = 0.0R
+    }
+
+        Dim line As New GeoLine With {
+        .StartPoint = startPoint,
+        .EndPoint = endPoint
+    }
+
+        Dim originalLineID As Integer = line.ID
+
+        Dim geometry As New List(Of GeoEntity) From {
+        line
+    }
+
+        Dim profiles As New List(Of GeoProfile)
+
+        '------------------------------------------
+        ' ManufacturingGeo test geometry.
+        '------------------------------------------
+        Dim originalSegment As New LineSegment2D(
+        New PointD(2.0R, 1.0R),
+        New PointD(2.0R, 4.0R))
+
+        Dim originalPath As New Path2D
+
+        originalPath.Add(originalSegment)
+
+        Dim contour As New ContourFeature With {
+        .Path = originalPath,
+        .IsLogicallyClosed = False,
+        .ToolSetupMemberID = 101,
+        .ToolIndexAngle = 90.0R,
+        .OverLap = 0.125R,
+        .DOff = 1
+    }
+
+        Dim originalContourID As Integer = contour.ID
+
+        Dim manufacturingGeometry As New List(
+        Of MachiningFeature) From {
+        contour
+    }
+
+        Dim history As New UndoRedoHistory
+
+        Dim partChanges As New List(Of (
+        Entity As GeoEntity,
+        MoveStart As Boolean,
+        TargetX As Double,
+        TargetY As Double))
+
+        Dim manufacturingChanges As New List(Of (
+        Contour As ContourFeature,
+        SegmentIndex As Integer,
+        MoveStart As Boolean,
+        TargetX As Double,
+        TargetY As Double))
+
+        '------------------------------------------
+        ' Both solutions unchanged.
+        '------------------------------------------
+        check("Both unchanged produces no edit",
+          Not TrimExtendGeometryWithUndo(
+              history,
+              geometry,
+              profiles,
+              manufacturingGeometry,
+              partChanges,
+              manufacturingChanges,
+              tolerance))
+
+        check("Both unchanged produces no Undo",
+          Not history.CanUndo)
+
+        '------------------------------------------
+        ' Valid mixed geometry operation.
+        '
+        ' PartGeo: trim end to (2,0).
+        ' ManufacturingGeo: extend start to (2,0).
+        '------------------------------------------
+        partChanges.Add((line, False, 2.0R, 0.0R))
+
+        manufacturingChanges.Add(
+        (contour, 0, True, 2.0R, 0.0R))
+
+        check("Mixed Trim/Extend accepted",
+          TrimExtendGeometryWithUndo(
+              history,
+              geometry,
+              profiles,
+              manufacturingGeometry,
+              partChanges,
+              manufacturingChanges,
+              tolerance))
+
+        Dim modifiedPath As IPath2D = contour.Path
+
+        check("PartGeo endpoint modified",
+          Math.Abs(line.EndPoint.X - 2.0R) <= tolerance AndAlso
+          Math.Abs(line.EndPoint.Y) <= tolerance)
+
+        check("PartGeo stationary endpoint preserved",
+          Object.ReferenceEquals(
+              line.StartPoint, startPoint))
+
+        check("PartGeo ID preserved",
+          line.ID = originalLineID)
+
+        check("ManufacturingGeo path replaced",
+          Not Object.ReferenceEquals(
+              contour.Path, originalPath))
+
+        check("ManufacturingGeo endpoint modified",
+          Math.Abs(
+              contour.Path.Segments.First().StartPointD.X -
+              2.0R) <= tolerance AndAlso
+          Math.Abs(
+              contour.Path.Segments.First().StartPointD.Y) <=
+              tolerance)
+
+        check("ManufacturingGeo stationary endpoint preserved",
+          Math.Abs(
+              contour.Path.Segments.First().EndPointD.X -
+              2.0R) <= tolerance AndAlso
+          Math.Abs(
+              contour.Path.Segments.First().EndPointD.Y -
+              4.0R) <= tolerance)
+
+        check("Original manufacturing segment unchanged",
+          Math.Abs(originalSegment.StartPointD.Y -
+                   1.0R) <= tolerance)
+
+        check("ManufacturingGeo ID preserved",
+          contour.ID = originalContourID)
+
+        check("Tool assignment preserved",
+          contour.ToolSetupMemberID = 101)
+
+        check("Overlap preserved",
+          Math.Abs(contour.OverLap - 0.125R) <= tolerance)
+
+        check("DOff preserved",
+          contour.DOff = 1)
+
+        check("Mixed operation creates Undo",
+          history.CanUndo)
+
+        '------------------------------------------
+        ' Combined Undo.
+        '------------------------------------------
+        check("Combined Undo succeeds",
+          history.Undo())
+
+        check("Undo restores PartGeo coordinates",
+          Math.Abs(line.EndPoint.X - 4.0R) <= tolerance)
+
+        check("Undo restores PartGeo endpoint reference",
+          Object.ReferenceEquals(
+              line.EndPoint, endPoint))
+
+        check("Undo restores ManufacturingGeo path",
+          Object.ReferenceEquals(
+              contour.Path, originalPath))
+
+        check("Only one Undo transaction created",
+          Not history.CanUndo)
+
+        check("Combined Redo available",
+          history.CanRedo)
+
+        '------------------------------------------
+        ' Combined Redo.
+        '------------------------------------------
+        check("Combined Redo succeeds",
+          history.Redo())
+
+        check("Redo restores PartGeo modification",
+          Math.Abs(line.EndPoint.X - 2.0R) <= tolerance)
+
+        check("Redo restores ManufacturingGeo modification",
+          Object.ReferenceEquals(
+              contour.Path, modifiedPath))
+
+        check("Only one Redo transaction created",
+          Not history.CanRedo)
+
+        '------------------------------------------
+        ' Restore original state.
+        '------------------------------------------
+        check("Restore original geometry",
+          history.Undo())
+
+        history = New UndoRedoHistory
+
+        '------------------------------------------
+        ' Valid PartGeo, invalid ManufacturingGeo.
+        '
+        ' PartGeo must be rolled back.
+        '------------------------------------------
+        manufacturingChanges.Clear()
+
+        manufacturingChanges.Add(
+        (contour, 0, True, 3.0R, 0.0R))
+
+        check("Invalid ManufacturingGeo rejects mixed edit",
+          Not TrimExtendGeometryWithUndo(
+              history,
+              geometry,
+              profiles,
+              manufacturingGeometry,
+              partChanges,
+              manufacturingChanges,
+              tolerance))
+
+        check("Rejected mixed edit restores PartGeo",
+          Math.Abs(line.EndPoint.X - 4.0R) <= tolerance)
+
+        check("Rejected mixed edit restores endpoint reference",
+          Object.ReferenceEquals(
+              line.EndPoint, endPoint))
+
+        check("Rejected mixed edit preserves manufacturing path",
+          Object.ReferenceEquals(
+              contour.Path, originalPath))
+
+        check("Rejected mixed edit creates no Undo",
+          Not history.CanUndo)
+
+        '------------------------------------------
+        ' Invalid PartGeo, valid ManufacturingGeo.
+        '------------------------------------------
+        partChanges.Clear()
+        manufacturingChanges.Clear()
+
+        partChanges.Add((line, False, 2.0R, 1.0R))
+
+        manufacturingChanges.Add(
+        (contour, 0, True, 2.0R, 0.0R))
+
+        check("Invalid PartGeo rejects mixed edit",
+          Not TrimExtendGeometryWithUndo(
+              history,
+              geometry,
+              profiles,
+              manufacturingGeometry,
+              partChanges,
+              manufacturingChanges,
+              tolerance))
+
+        check("Invalid PartGeo remains unchanged",
+          Math.Abs(line.EndPoint.X - 4.0R) <= tolerance AndAlso
+          Math.Abs(line.EndPoint.Y) <= tolerance)
+
+        check("Valid ManufacturingGeo remains unchanged",
+          Object.ReferenceEquals(
+              contour.Path, originalPath))
+
+        check("Rejected PartGeo creates no Undo",
+          Not history.CanUndo)
+
+        '------------------------------------------
+        ' PartGeo modified, ManufacturingGeo unchanged.
+        '------------------------------------------
+        partChanges.Clear()
+        manufacturingChanges.Clear()
+
+        partChanges.Add((line, False, 2.0R, 0.0R))
+
+        check("PartGeo-only combined transaction accepted",
+          TrimExtendGeometryWithUndo(
+              history,
+              geometry,
+              profiles,
+              manufacturingGeometry,
+              partChanges,
+              manufacturingChanges,
+              tolerance))
+
+        check("PartGeo-only endpoint modified",
+          Math.Abs(line.EndPoint.X - 2.0R) <= tolerance)
+
+        check("PartGeo-only preserves manufacturing path",
+          Object.ReferenceEquals(
+              contour.Path, originalPath))
+
+        check("PartGeo-only Undo succeeds",
+          history.Undo())
+
+        check("PartGeo-only Undo restores endpoint",
+          Math.Abs(line.EndPoint.X - 4.0R) <= tolerance)
+
+        check("PartGeo-only creates one transaction",
+          Not history.CanUndo)
+
+        history = New UndoRedoHistory
+
+        '------------------------------------------
+        ' ManufacturingGeo modified, PartGeo unchanged.
+        '------------------------------------------
+        partChanges.Clear()
+
+        manufacturingChanges.Add(
+        (contour, 0, True, 2.0R, 0.0R))
+
+        check("ManufacturingGeo-only transaction accepted",
+          TrimExtendGeometryWithUndo(
+              history,
+              geometry,
+              profiles,
+              manufacturingGeometry,
+              partChanges,
+              manufacturingChanges,
+              tolerance))
+
+        check("ManufacturingGeo-only preserves PartGeo",
+          Math.Abs(line.EndPoint.X - 4.0R) <= tolerance)
+
+        check("ManufacturingGeo-only path modified",
+          Not Object.ReferenceEquals(
+              contour.Path, originalPath))
+
+        check("ManufacturingGeo-only Undo succeeds",
+          history.Undo())
+
+        check("ManufacturingGeo-only Undo restores path",
+          Object.ReferenceEquals(
+              contour.Path, originalPath))
+
+        check("ManufacturingGeo-only creates one transaction",
+          Not history.CanUndo)
+
+        '------------------------------------------
+        ' Final model integrity.
+        '------------------------------------------
+        check("PartGeo collection count preserved",
+          geometry.Count = 1)
+
+        check("ManufacturingGeo collection count preserved",
+          manufacturingGeometry.Count = 1)
+
+        check("PartGeo object identity preserved",
+          Object.ReferenceEquals(geometry(0), line))
+
+        check("ManufacturingGeo object identity preserved",
+          Object.ReferenceEquals(
+              manufacturingGeometry(0), contour))
+
+        Debug.WriteLine("------------------------------------")
+        Debug.WriteLine("Passed: " & passed.ToString())
+        Debug.WriteLine("Failed: " & failed.ToString())
+        Debug.WriteLine("====================================")
+
+    End Sub
+
+    Public Sub TestTrimExtendCombinedArcs()
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Dim check As Action(Of String, Boolean) =
+        Sub(description, condition)
+
+            If condition Then
+                passed += 1
+                Debug.WriteLine("PASS | " & description)
+            Else
+                failed += 1
+                Debug.WriteLine("FAIL | " & description)
+            End If
+
+        End Sub
+
+        Const tolerance As Double = 0.000001R
+
+        Dim near As Func(Of Double, Double, Boolean) =
+        Function(a, b) Math.Abs(a - b) <= tolerance
+
+        Debug.WriteLine(
+        "===== COMBINED TRIM/EXTEND ARC TEST =====")
+
+        '------------------------------------------
+        ' PartGeo line.
+        '------------------------------------------
+        Dim line As New GeoLine With {
+        .StartPoint = New GeoPoint With {
+            .X = -4.0R,
+            .Y = 0.0R
+        },
+        .EndPoint = New GeoPoint With {
+            .X = -1.0R,
+            .Y = 0.0R
+        }
+    }
+
+        Dim lineID As Integer = line.ID
+
+        '------------------------------------------
+        ' PartGeo arc.
+        ' Center=(0,0), Radius=2
+        ' CCW from 0 to 90 degrees.
+        '------------------------------------------
+        Dim arcCenter As New GeoPoint With {
+        .X = 0.0R,
+        .Y = 0.0R
+    }
+
+        Dim arcStart As New GeoPoint With {
+        .X = 2.0R,
+        .Y = 0.0R
+    }
+
+        Dim arcEnd As New GeoPoint With {
+        .X = 0.0R,
+        .Y = 2.0R
+    }
+
+        Dim arc As New GeoArc With {
+        .Center = arcCenter,
+        .Radius = 2.0R,
+        .StartPoint = arcStart,
+        .EndPoint = arcEnd,
+        .StartAngle = 0.0R,
+        .EndAngle = 90.0R,
+        .IsClockwise = False
+    }
+
+        Dim arcID As Integer = arc.ID
+
+        Dim geometry As New List(Of GeoEntity) From {
+        line,
+        arc
+    }
+
+        Dim profiles As New List(Of GeoProfile)
+
+        '------------------------------------------
+        ' ManufacturingGeo arc.
+        ' Center=(0,0), Radius=2
+        ' CCW from 90 to 135 degrees.
+        '------------------------------------------
+        Dim manufacturingArc As New ArcSegment2D(
+        New PointD(0.0R, 0.0R),
+        2.0R,
+        Math.PI / 2.0R,
+        Math.PI * 0.75R,
+        False)
+
+        Dim arcPath As New Path2D
+        arcPath.Add(manufacturingArc)
+
+        Dim arcContour As New ContourFeature With {
+        .Path = arcPath,
+        .IsLogicallyClosed = False,
+        .ToolSetupMemberID = 101,
+        .ToolIndexAngle = 90.0R,
+        .OverLap = 0.125R,
+        .DOff = 1
+    }
+
+        Dim arcContourID As Integer = arcContour.ID
+
+        '------------------------------------------
+        ' ManufacturingGeo line.
+        '------------------------------------------
+        Dim manufacturingLine As New LineSegment2D(
+        New PointD(-4.0R, 0.0R),
+        New PointD(-3.0R, 0.0R))
+
+        Dim linePath As New Path2D
+        linePath.Add(manufacturingLine)
+
+        Dim lineContour As New ContourFeature With {
+        .Path = linePath,
+        .IsLogicallyClosed = False
+    }
+
+        Dim manufacturingGeometry As New List(
+        Of MachiningFeature) From {
+        arcContour,
+        lineContour
+    }
+
+        Dim history As New UndoRedoHistory
+
+        Dim partChanges As New List(Of (
+        Entity As GeoEntity,
+        MoveStart As Boolean,
+        TargetX As Double,
+        TargetY As Double))
+
+        Dim manufacturingChanges As New List(Of (
+        Contour As ContourFeature,
+        SegmentIndex As Integer,
+        MoveStart As Boolean,
+        TargetX As Double,
+        TargetY As Double))
+
+        '==========================================
+        ' CASE 1
+        ' PartGeo line / ManufacturingGeo arc.
+        '
+        ' Intersection=(-2,0)
+        ' Trim line and extend arc.
+        '==========================================
+        partChanges.Add(
+        (line, False, -2.0R, 0.0R))
+
+        manufacturingChanges.Add(
+        (arcContour, 0, False, -2.0R, 0.0R))
+
+        check("PartGeo line / ManufacturingGeo arc accepted",
+          TrimExtendGeometryWithUndo(
+              history,
+              geometry,
+              profiles,
+              manufacturingGeometry,
+              partChanges,
+              manufacturingChanges,
+              tolerance))
+
+        Dim modifiedArcPath As IPath2D =
+        arcContour.Path
+
+        Dim modifiedArc As ArcSegment2D =
+        DirectCast(
+            modifiedArcPath.Segments.First(),
+            ArcSegment2D)
+
+        check("PartGeo line trimmed",
+          near(line.EndPoint.X, -2.0R) AndAlso
+          near(line.EndPoint.Y, 0.0R))
+
+        check("ManufacturingGeo arc extended",
+          near(modifiedArc.EndAngle, Math.PI))
+
+        check("ManufacturingGeo arc endpoint",
+          near(modifiedArc.EndPointD.X, -2.0R) AndAlso
+          near(modifiedArc.EndPointD.Y, 0.0R))
+
+        check("ManufacturingGeo arc center preserved",
+          near(modifiedArc.CenterD.X, 0.0R) AndAlso
+          near(modifiedArc.CenterD.Y, 0.0R))
+
+        check("ManufacturingGeo arc radius preserved",
+          near(modifiedArc.Radius, 2.0R))
+
+        check("ManufacturingGeo arc direction preserved",
+          Not modifiedArc.IsClockwise)
+
+        check("ManufacturingGeo stationary angle preserved",
+          near(modifiedArc.StartAngle, Math.PI / 2.0R))
+
+        check("Original manufacturing arc unchanged",
+          near(manufacturingArc.EndAngle,
+               Math.PI * 0.75R))
+
+        check("Unselected PartGeo arc unchanged",
+          near(arc.EndAngle, 90.0R))
+
+        check("Unselected manufacturing line unchanged",
+          Object.ReferenceEquals(
+              lineContour.Path, linePath))
+
+        check("Mixed line/arc Undo succeeds",
+          history.Undo())
+
+        check("Undo restores PartGeo line",
+          near(line.EndPoint.X, -1.0R))
+
+        check("Undo restores manufacturing arc path",
+          Object.ReferenceEquals(
+              arcContour.Path, arcPath))
+
+        check("Mixed line/arc single Undo",
+          Not history.CanUndo)
+
+        check("Mixed line/arc Redo succeeds",
+          history.Redo())
+
+        check("Redo restores PartGeo line",
+          near(line.EndPoint.X, -2.0R))
+
+        check("Redo restores manufacturing arc path",
+          Object.ReferenceEquals(
+              arcContour.Path, modifiedArcPath))
+
+        check("Restore Case 1 geometry",
+          history.Undo())
+
+        history = New UndoRedoHistory
+
+        '==========================================
+        ' CASE 2
+        ' PartGeo arc / ManufacturingGeo line.
+        '
+        ' Intersection=(-2,0)
+        ' Extend both.
+        '==========================================
+        partChanges.Clear()
+        manufacturingChanges.Clear()
+
+        partChanges.Add(
+        (arc, False, -2.0R, 0.0R))
+
+        manufacturingChanges.Add(
+        (lineContour, 0, False, -2.0R, 0.0R))
+
+        check("PartGeo arc / ManufacturingGeo line accepted",
+          TrimExtendGeometryWithUndo(
+              history,
+              geometry,
+              profiles,
+              manufacturingGeometry,
+              partChanges,
+              manufacturingChanges,
+              tolerance))
+
+        Dim modifiedLinePath As IPath2D =
+        lineContour.Path
+
+        check("PartGeo arc extended",
+          near(arc.EndAngle, 180.0R))
+
+        check("PartGeo arc endpoint",
+          near(arc.EndPoint.X, -2.0R) AndAlso
+          near(arc.EndPoint.Y, 0.0R))
+
+        check("PartGeo arc stationary angle preserved",
+          near(arc.StartAngle, 0.0R))
+
+        check("PartGeo arc stationary endpoint preserved",
+          Object.ReferenceEquals(
+              arc.StartPoint, arcStart))
+
+        check("PartGeo arc center preserved",
+          Object.ReferenceEquals(
+              arc.Center, arcCenter) AndAlso
+          near(arc.Center.X, 0.0R) AndAlso
+          near(arc.Center.Y, 0.0R))
+
+        check("PartGeo arc radius preserved",
+          near(arc.Radius, 2.0R))
+
+        check("PartGeo arc direction preserved",
+          Not arc.IsClockwise)
+
+        check("ManufacturingGeo line extended",
+          near(
+              modifiedLinePath.Segments.First().EndPointD.X,
+              -2.0R))
+
+        check("Mixed arc/line Undo succeeds",
+          history.Undo())
+
+        check("Undo restores PartGeo arc angle",
+          near(arc.EndAngle, 90.0R))
+
+        check("Undo restores PartGeo arc endpoint",
+          Object.ReferenceEquals(
+              arc.EndPoint, arcEnd) AndAlso
+          near(arc.EndPoint.X, 0.0R) AndAlso
+          near(arc.EndPoint.Y, 2.0R))
+
+        check("Undo restores manufacturing line path",
+          Object.ReferenceEquals(
+              lineContour.Path, linePath))
+
+        check("Mixed arc/line single Undo",
+          Not history.CanUndo)
+
+        check("Mixed arc/line Redo succeeds",
+          history.Redo())
+
+        check("Redo restores PartGeo arc angle",
+          near(arc.EndAngle, 180.0R))
+
+        check("Redo restores manufacturing line path",
+          Object.ReferenceEquals(
+              lineContour.Path, modifiedLinePath))
+
+        check("Restore Case 2 geometry",
+          history.Undo())
+
+        history = New UndoRedoHistory
+
+        '==========================================
+        ' CASE 3
+        ' PartGeo arc / ManufacturingGeo arc.
+        '
+        ' Use a different supporting circle.
+        ' Center=(-2,2), Radius=2.
+        ' CW from 180 to 270 degrees.
+        '
+        ' Intersection=(-2,0).
+        ' PartGeo arc extends to 180 degrees.
+        ' ManufacturingGeo arc extends to 360
+        ' degrees at its start, producing a
+        ' clockwise quarter-circle.
+        '==========================================
+        Dim secondManufacturingArc As New ArcSegment2D(
+        New PointD(-2.0R, 2.0R),
+        2.0R,
+        Math.PI,
+        Math.PI / 2.0R,
+        True)
+
+        Dim secondArcPath As New Path2D
+        secondArcPath.Add(secondManufacturingArc)
+
+        Dim secondArcContour As New ContourFeature With {
+        .Path = secondArcPath,
+        .IsLogicallyClosed = False
+    }
+
+        manufacturingGeometry.Add(secondArcContour)
+
+        Dim secondArcID As Integer =
+        secondArcContour.ID
+
+        partChanges.Clear()
+        manufacturingChanges.Clear()
+
+        partChanges.Add(
+        (arc, False, -2.0R, 0.0R))
+
+        manufacturingChanges.Add(
+        (secondArcContour, 0, True, -2.0R, 0.0R))
+
+        check("Mixed arc/arc transaction accepted",
+          TrimExtendGeometryWithUndo(
+              history,
+              geometry,
+              profiles,
+              manufacturingGeometry,
+              partChanges,
+              manufacturingChanges,
+              tolerance))
+
+        Dim secondModifiedPath As IPath2D =
+        secondArcContour.Path
+
+        Dim secondModifiedArc As ArcSegment2D =
+        DirectCast(
+            secondModifiedPath.Segments.First(),
+            ArcSegment2D)
+
+        check("Mixed arc/arc PartGeo endpoint",
+          near(arc.EndPoint.X, -2.0R) AndAlso
+          near(arc.EndPoint.Y, 0.0R))
+
+        check("Mixed arc/arc ManufacturingGeo endpoint",
+          near(secondModifiedArc.StartPointD.X, -2.0R) AndAlso
+          near(secondModifiedArc.StartPointD.Y, 0.0R))
+
+        check("Mixed arc/arc clockwise direction preserved",
+          secondModifiedArc.IsClockwise)
+
+        check("Mixed arc/arc stationary angle preserved",
+          near(secondModifiedArc.EndAngle,
+               Math.PI / 2.0R))
+
+        check("Mixed arc/arc center preserved",
+          near(secondModifiedArc.CenterD.X, -2.0R) AndAlso
+          near(secondModifiedArc.CenterD.Y, 2.0R))
+
+        check("Mixed arc/arc radius preserved",
+          near(secondModifiedArc.Radius, 2.0R))
+
+        check("Mixed arc/arc Undo succeeds",
+          history.Undo())
+
+        check("Mixed arc/arc Undo restores PartGeo",
+          near(arc.EndAngle, 90.0R))
+
+        check("Mixed arc/arc Undo restores manufacturing path",
+          Object.ReferenceEquals(
+              secondArcContour.Path, secondArcPath))
+
+        check("Mixed arc/arc single Undo",
+          Not history.CanUndo)
+
+        check("Mixed arc/arc Redo succeeds",
+          history.Redo())
+
+        check("Mixed arc/arc Redo restores PartGeo",
+          near(arc.EndAngle, 180.0R))
+
+        check("Mixed arc/arc Redo restores manufacturing path",
+          Object.ReferenceEquals(
+              secondArcContour.Path, secondModifiedPath))
+
+        check("Restore Case 3 geometry",
+          history.Undo())
+
+        '------------------------------------------
+        ' Final identity and metadata checks.
+        '------------------------------------------
+        check("PartGeo line ID preserved",
+          line.ID = lineID)
+
+        check("PartGeo arc ID preserved",
+          arc.ID = arcID)
+
+        check("ManufacturingGeo arc ID preserved",
+          arcContour.ID = arcContourID)
+
+        check("Second manufacturing arc ID preserved",
+          secondArcContour.ID = secondArcID)
+
+        check("Tool assignment preserved",
+          arcContour.ToolSetupMemberID = 101)
+
+        check("Tool index angle preserved",
+          arcContour.ToolIndexAngle.HasValue AndAlso
+          near(arcContour.ToolIndexAngle.Value, 90.0R))
+
+        check("Overlap preserved",
+          near(arcContour.OverLap, 0.125R))
+
+        check("DOff preserved",
+          arcContour.DOff = 1)
+
+        check("PartGeo collection count preserved",
+          geometry.Count = 2)
+
+        check("ManufacturingGeo collection count preserved",
+          manufacturingGeometry.Count = 3)
+
+        Debug.WriteLine("------------------------------------")
+        Debug.WriteLine("Passed: " & passed.ToString())
+        Debug.WriteLine("Failed: " & failed.ToString())
+        Debug.WriteLine("====================================")
+
+    End Sub
+
+
+    Public Sub TestTrimExtendCombinedIntegrity()
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Dim check As Action(Of String, Boolean) =
+        Sub(description, condition)
+
+            If condition Then
+                passed += 1
+                Debug.WriteLine("PASS | " & description)
+            Else
+                failed += 1
+                Debug.WriteLine("FAIL | " & description)
+            End If
+
+        End Sub
+
+        Const tolerance As Double = 0.000001R
+
+        Dim near As Func(Of Double, Double, Boolean) =
+        Function(a, b) Math.Abs(a - b) <= tolerance
+
+        Debug.WriteLine(
+        "===== COMBINED TRIM/EXTEND INTEGRITY TEST =====")
+
+        '==========================================
+        ' Closed PartGeo rectangle.
+        '==========================================
+        Dim p1 As New GeoPoint With {.X = 0, .Y = 0}
+        Dim p2 As New GeoPoint With {.X = 4, .Y = 0}
+        Dim p3 As New GeoPoint With {.X = 4, .Y = 3}
+        Dim p4 As New GeoPoint With {.X = 0, .Y = 3}
+
+        Dim l1 As New GeoLine With {
+        .StartPoint = p1,
+        .EndPoint = p2
+    }
+
+        Dim l2 As New GeoLine With {
+        .StartPoint = p2,
+        .EndPoint = p3
+    }
+
+        Dim l3 As New GeoLine With {
+        .StartPoint = p3,
+        .EndPoint = p4
+    }
+
+        Dim l4 As New GeoLine With {
+        .StartPoint = p4,
+        .EndPoint = p1
+    }
+
+        Dim geometry As New List(Of GeoEntity) From {
+        l1, l2, l3, l4
+    }
+
+        Dim profile As New GeoProfile
+
+        For Each entity In geometry
+
+            profile.Entities.Add(entity)
+
+            profile.Segments.Add(
+            New GeoProfileSegment With {
+                .Entity = entity,
+                .Reversed = False
+            })
+
+        Next
+
+        UpdateProfileGeometry(profile, tolerance)
+
+        Dim originalArea As Double = profile.SignedArea
+
+        Dim profiles As New List(Of GeoProfile) From {
+        profile
+    }
+
+        '==========================================
+        ' Closed ManufacturingGeo rectangle.
+        '==========================================
+        Dim m1 As New LineSegment2D(
+        New PointD(2, -2),
+        New PointD(6, -2))
+
+        Dim m2 As New LineSegment2D(
+        New PointD(6, -2),
+        New PointD(6, 2))
+
+        Dim m3 As New LineSegment2D(
+        New PointD(6, 2),
+        New PointD(2, 2))
+
+        Dim m4 As New LineSegment2D(
+        New PointD(2, 2),
+        New PointD(2, -2))
+
+        Dim originalPath As New Path2D
+
+        originalPath.Add(m1)
+        originalPath.Add(m2)
+        originalPath.Add(m3)
+        originalPath.Add(m4)
+
+        Dim contour As New ContourFeature With {
+        .Path = originalPath,
+        .IsLogicallyClosed = True,
+        .ToolSetupMemberID = 101,
+        .ToolIndexAngle = 90.0R,
+        .OverLap = 0.125R,
+        .DOff = 1
+    }
+
+        Dim originalContourID As Integer = contour.ID
+        Dim originalLineID As Integer = l1.ID
+
+        Dim manufacturingGeometry As New List(
+        Of MachiningFeature) From {
+        contour
+    }
+
+        Dim history As New UndoRedoHistory
+
+        Dim partChanges As New List(Of (
+        Entity As GeoEntity,
+        MoveStart As Boolean,
+        TargetX As Double,
+        TargetY As Double))
+
+        Dim manufacturingChanges As New List(Of (
+        Contour As ContourFeature,
+        SegmentIndex As Integer,
+        MoveStart As Boolean,
+        TargetX As Double,
+        TargetY As Double))
+
+        '==========================================
+        ' CASE 1
+        ' Verify original model state.
+        '==========================================
+        check("Original PartGeo profile closed",
+          profile.IsClosed)
+
+        check("Original PartGeo profile area",
+          near(Math.Abs(originalArea), 12.0R))
+
+        check("Original PartGeo endpoint shared",
+          Object.ReferenceEquals(
+              l1.EndPoint, l2.StartPoint))
+
+        check("Original manufacturing path closed",
+          originalPath.IsClosed)
+
+        check("Original manufacturing logical closure",
+          contour.IsLogicallyClosed)
+
+        '==========================================
+        ' CASE 2
+        ' Valid mixed transaction.
+        '
+        ' Both entities trimmed to (2,0).
+        ' Both profiles become open.
+        '==========================================
+        partChanges.Add(
+        (l1, False, 2.0R, 0.0R))
+
+        manufacturingChanges.Add(
+        (contour, 3, False, 2.0R, 0.0R))
+
+        check("Mixed profile modification accepted",
+          TrimExtendGeometryWithUndo(
+              history,
+              geometry,
+              profiles,
+              manufacturingGeometry,
+              partChanges,
+              manufacturingChanges,
+              tolerance))
+
+        Dim modifiedEndpoint As GeoPoint = l1.EndPoint
+        Dim modifiedPath As IPath2D = contour.Path
+
+        check("PartGeo profile becomes open",
+          Not profile.IsClosed)
+
+        check("Open PartGeo profile area reset",
+          near(profile.SignedArea, 0.0R))
+
+        check("Modified shared endpoint separated",
+          Not Object.ReferenceEquals(
+              l1.EndPoint, p2))
+
+        check("Modified endpoint coordinates",
+          near(l1.EndPoint.X, 2.0R) AndAlso
+          near(l1.EndPoint.Y, 0.0R))
+
+        check("Unselected neighbor retains shared point",
+          Object.ReferenceEquals(
+              l2.StartPoint, p2))
+
+        check("Unselected neighbor coordinates preserved",
+          near(p2.X, 4.0R) AndAlso
+          near(p2.Y, 0.0R))
+
+        check("PartGeo profile membership preserved",
+          profile.Entities.Count = 4)
+
+        check("PartGeo profile traversal preserved",
+          profile.Segments.Count = 4 AndAlso
+          Object.ReferenceEquals(
+              profile.Segments(0).Entity, l1))
+
+        check("Manufacturing path becomes open",
+          Not contour.Path.IsClosed)
+
+        check("Manufacturing logical closure updated",
+          Not contour.IsLogicallyClosed)
+
+        check("Manufacturing segment count preserved",
+          contour.Path.Segments.Count() = 4)
+
+        check("Unmodified manufacturing segments preserved",
+          Object.ReferenceEquals(
+              contour.Path.Segments.ElementAt(0), m1) AndAlso
+          Object.ReferenceEquals(
+              contour.Path.Segments.ElementAt(1), m2) AndAlso
+          Object.ReferenceEquals(
+              contour.Path.Segments.ElementAt(2), m3))
+
+        '==========================================
+        ' CASE 3
+        ' Undo and Redo restore both domains.
+        '==========================================
+        check("Mixed profile Undo succeeds",
+          history.Undo())
+
+        check("Undo restores shared endpoint",
+          Object.ReferenceEquals(l1.EndPoint, p2) AndAlso
+          Object.ReferenceEquals(l2.StartPoint, p2))
+
+        check("Undo restores PartGeo closure",
+          profile.IsClosed)
+
+        check("Undo restores signed area",
+          near(profile.SignedArea, originalArea))
+
+        check("Undo restores manufacturing path",
+          Object.ReferenceEquals(
+              contour.Path, originalPath))
+
+        check("Undo restores manufacturing closure",
+          contour.IsLogicallyClosed)
+
+        check("Mixed profile single Undo",
+          Not history.CanUndo)
+
+        check("Mixed profile Redo succeeds",
+          history.Redo())
+
+        check("Redo restores separated endpoint",
+          Object.ReferenceEquals(
+              l1.EndPoint, modifiedEndpoint))
+
+        check("Redo restores open PartGeo profile",
+          Not profile.IsClosed)
+
+        check("Redo restores open manufacturing path",
+          Object.ReferenceEquals(
+              contour.Path, modifiedPath) AndAlso
+          Not contour.IsLogicallyClosed)
+
+        check("Restore original state",
+          history.Undo())
+
+        '==========================================
+        ' CASE 4
+        ' Rejected mixed transaction.
+        '
+        ' PartGeo modification is valid.
+        ' Manufacturing modification is invalid.
+        '
+        ' Existing Redo must remain available.
+        '==========================================
+        manufacturingChanges.Clear()
+
+        manufacturingChanges.Add(
+        (contour, 3, False, 3.0R, 0.0R))
+
+        check("Invalid mixed transaction rejected",
+          Not TrimExtendGeometryWithUndo(
+              history,
+              geometry,
+              profiles,
+              manufacturingGeometry,
+              partChanges,
+              manufacturingChanges,
+              tolerance))
+
+        check("Rollback restores original endpoint reference",
+          Object.ReferenceEquals(
+              l1.EndPoint, p2))
+
+        check("Rollback restores shared endpoint relationship",
+          Object.ReferenceEquals(
+              l1.EndPoint, l2.StartPoint))
+
+        check("Rollback restores original coordinates",
+          near(p2.X, 4.0R) AndAlso
+          near(p2.Y, 0.0R))
+
+        check("Rollback restores profile closure",
+          profile.IsClosed)
+
+        check("Rollback restores profile signed area",
+          near(profile.SignedArea, originalArea))
+
+        check("Rollback preserves profile membership",
+          profile.Entities.Count = 4 AndAlso
+          profile.Segments.Count = 4)
+
+        check("Rollback preserves manufacturing path",
+          Object.ReferenceEquals(
+              contour.Path, originalPath))
+
+        check("Rollback preserves manufacturing closure",
+          contour.IsLogicallyClosed)
+
+        check("Rejected transaction creates no Undo",
+          Not history.CanUndo)
+
+        check("Rejected transaction preserves existing Redo",
+          history.CanRedo)
+
+        check("Existing Redo remains executable",
+          history.Redo())
+
+        check("Existing Redo restores original modified endpoint",
+          Object.ReferenceEquals(
+              l1.EndPoint, modifiedEndpoint))
+
+        check("Existing Redo restores original modified path",
+          Object.ReferenceEquals(
+              contour.Path, modifiedPath))
+
+        check("Restore after rollback verification",
+          history.Undo())
+
+        history = New UndoRedoHistory
+
+        '==========================================
+        ' CASE 5
+        ' Two PartGeo modifications through the
+        ' combined transaction entry point.
+        '==========================================
+        partChanges.Clear()
+        manufacturingChanges.Clear()
+
+        partChanges.Add(
+        (l1, False, 2.0R, 0.0R))
+
+        partChanges.Add(
+        (l2, True, 4.0R, 1.0R))
+
+        check("Two PartGeo modifications accepted",
+          TrimExtendGeometryWithUndo(
+              history,
+              geometry,
+              profiles,
+              manufacturingGeometry,
+              partChanges,
+              manufacturingChanges,
+              tolerance))
+
+        check("First PartGeo modification applied",
+          near(l1.EndPoint.X, 2.0R) AndAlso
+          near(l1.EndPoint.Y, 0.0R))
+
+        check("Second PartGeo modification applied",
+          near(l2.StartPoint.X, 4.0R) AndAlso
+          near(l2.StartPoint.Y, 1.0R))
+
+        check("Different destinations separate shared point",
+          Not Object.ReferenceEquals(
+              l1.EndPoint, l2.StartPoint))
+
+        check("Two PartGeo modifications open profile",
+          Not profile.IsClosed)
+
+        check("Two PartGeo modifications preserve manufacturing",
+          Object.ReferenceEquals(
+              contour.Path, originalPath))
+
+        check("Two PartGeo modifications Undo succeeds",
+          history.Undo())
+
+        check("Undo restores both shared endpoint references",
+          Object.ReferenceEquals(l1.EndPoint, p2) AndAlso
+          Object.ReferenceEquals(l2.StartPoint, p2))
+
+        check("Undo restores PartGeo profile closure and area",
+          profile.IsClosed AndAlso
+          near(profile.SignedArea, originalArea))
+
+        check("Two PartGeo modifications single Undo",
+          Not history.CanUndo)
+
+        check("Two PartGeo modifications Redo succeeds",
+          history.Redo())
+
+        check("Redo restores both PartGeo modifications",
+          near(l1.EndPoint.X, 2.0R) AndAlso
+          near(l2.StartPoint.Y, 1.0R))
+
+        check("Restore PartGeo original state",
+          history.Undo())
+
+        history = New UndoRedoHistory
+
+        '==========================================
+        ' CASE 6
+        ' Two ManufacturingGeo modifications
+        ' within the same contour.
+        '==========================================
+        partChanges.Clear()
+        manufacturingChanges.Clear()
+
+        manufacturingChanges.Add(
+        (contour, 0, False, 5.0R, -2.0R))
+
+        manufacturingChanges.Add(
+        (contour, 1, True, 6.0R, -1.0R))
+
+        check("Two manufacturing modifications accepted",
+          TrimExtendGeometryWithUndo(
+              history,
+              geometry,
+              profiles,
+              manufacturingGeometry,
+              partChanges,
+              manufacturingChanges,
+              tolerance))
+
+        Dim sameContourModifiedPath As IPath2D =
+        contour.Path
+
+        check("First manufacturing modification applied",
+          near(
+              contour.Path.Segments.ElementAt(0).
+                  EndPointD.X,
+              5.0R))
+
+        check("Second manufacturing modification applied",
+          near(
+              contour.Path.Segments.ElementAt(1).
+                  StartPointD.Y,
+              -1.0R))
+
+        check("Same contour segment count preserved",
+          contour.Path.Segments.Count() = 4)
+
+        check("Remaining manufacturing segments preserved",
+          Object.ReferenceEquals(
+              contour.Path.Segments.ElementAt(2), m3) AndAlso
+          Object.ReferenceEquals(
+              contour.Path.Segments.ElementAt(3), m4))
+
+        check("Same contour logical closure updated",
+          Not contour.IsLogicallyClosed)
+
+        check("Manufacturing-only preserves PartGeo closure",
+          profile.IsClosed)
+
+        check("Manufacturing-only preserves shared endpoint",
+          Object.ReferenceEquals(l1.EndPoint, p2) AndAlso
+          Object.ReferenceEquals(l2.StartPoint, p2))
+
+        check("Two manufacturing modifications Undo succeeds",
+          history.Undo())
+
+        check("Undo restores original manufacturing path",
+          Object.ReferenceEquals(
+              contour.Path, originalPath))
+
+        check("Undo restores manufacturing logical closure",
+          contour.IsLogicallyClosed)
+
+        check("Two manufacturing modifications single Undo",
+          Not history.CanUndo)
+
+        check("Two manufacturing modifications Redo succeeds",
+          history.Redo())
+
+        check("Redo restores complete modified path",
+          Object.ReferenceEquals(
+              contour.Path, sameContourModifiedPath))
+
+        check("Restore manufacturing original state",
+          history.Undo())
+
+        '==========================================
+        ' CASE 7
+        ' Reject more than two modifications.
+        ' Preserve existing Redo.
+        '==========================================
+        partChanges.Add(
+        (l1, False, 2.0R, 0.0R))
+
+        check("Three modifications rejected",
+          Not TrimExtendGeometryWithUndo(
+              history,
+              geometry,
+              profiles,
+              manufacturingGeometry,
+              partChanges,
+              manufacturingChanges,
+              tolerance))
+
+        check("Excess modifications preserve PartGeo",
+          Object.ReferenceEquals(
+              l1.EndPoint, p2) AndAlso
+          profile.IsClosed)
+
+        check("Excess modifications preserve ManufacturingGeo",
+          Object.ReferenceEquals(
+              contour.Path, originalPath) AndAlso
+          contour.IsLogicallyClosed)
+
+        check("Excess modifications create no Undo",
+          Not history.CanUndo)
+
+        check("Excess modifications preserve existing Redo",
+          history.CanRedo)
+
+        '==========================================
+        ' Final model integrity.
+        '==========================================
+        check("PartGeo entity ID preserved",
+          l1.ID = originalLineID)
+
+        check("Manufacturing feature ID preserved",
+          contour.ID = originalContourID)
+
+        check("PartGeo collection count preserved",
+          geometry.Count = 4)
+
+        check("Manufacturing collection count preserved",
+          manufacturingGeometry.Count = 1)
+
+        check("Profile object identity preserved",
+          Object.ReferenceEquals(
+              profiles(0), profile))
+
+        check("Manufacturing object identity preserved",
+          Object.ReferenceEquals(
+              manufacturingGeometry(0), contour))
+
+        check("Tool assignment preserved",
+          contour.ToolSetupMemberID = 101)
+
+        check("Tool index angle preserved",
+          contour.ToolIndexAngle.HasValue AndAlso
+          near(contour.ToolIndexAngle.Value, 90.0R))
+
+        check("Overlap preserved",
+          near(contour.OverLap, 0.125R))
+
+        check("DOff preserved",
+          contour.DOff = 1)
+
+        Debug.WriteLine("------------------------------------")
+        Debug.WriteLine("Passed: " & passed.ToString())
+        Debug.WriteLine("Failed: " & failed.ToString())
+        Debug.WriteLine("====================================")
+
+    End Sub
+
 
     Private Function TranslateAreaClearEntity(
         source As CadEntity,

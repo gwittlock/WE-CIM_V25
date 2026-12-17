@@ -41,6 +41,75 @@ Public Class ManufacturingFeatureFactory
 
     End Function
 
+    Public Function CreateArcContour(
+    centerX As Double,
+    centerY As Double,
+    radius As Double,
+    startAngle As Double,
+    endAngle As Double,
+    isClockwise As Boolean) As ContourFeature
+
+        Dim values As Double() = {
+        centerX,
+        centerY,
+        radius,
+        startAngle,
+        endAngle
+    }
+
+        For Each value As Double In values
+
+            If Double.IsNaN(value) OrElse
+           Double.IsInfinity(value) Then
+
+                Throw New ArgumentException(
+                "Invalid arc geometry.")
+
+            End If
+
+        Next
+
+        If radius <= 0.0R Then
+
+            Throw New ArgumentOutOfRangeException(
+            NameOf(radius),
+            "Arc radius must be greater than zero.")
+
+        End If
+
+        Dim sweep As Double =
+        Geometry2D.GetDirectedArcSweep(
+            startAngle,
+            endAngle,
+            isClockwise)
+
+        If Double.IsNaN(sweep) OrElse
+       Double.IsInfinity(sweep) OrElse
+       sweep <= 0.000000000001R OrElse
+       sweep >= (2.0R * Math.PI) - 0.000000000001R Then
+
+            Throw New ArgumentException(
+            "The specified parameters do not produce a valid open arc.")
+
+        End If
+
+        Dim path As New Path2D()
+
+        path.Add(
+        New ArcSegment2D(
+            New PointD(centerX, centerY),
+            radius,
+            startAngle,
+            endAngle,
+            isClockwise))
+
+        Return New ContourFeature With {
+        .Path = path,
+        .Description = "Arc Contour",
+        .IsLogicallyClosed = False
+    }
+
+    End Function
 
     Public Function CreateLinearContour(
     x1 As Double,

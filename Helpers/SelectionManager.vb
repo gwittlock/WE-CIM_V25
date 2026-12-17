@@ -1,6 +1,12 @@
 ﻿Imports FabV25_WIN8.ToolShapes
 Imports FabV25_WIN8.WE_ENG_V25_0.Core.Models
+Public Enum TrimExtendGeometryFilter
 
+    AllGeometry = 0
+    PartGeo = 1
+    ManufacturingGeo = 2
+
+End Enum
 Public Enum SelectionFilter
     None = 0
 
@@ -484,12 +490,18 @@ Public Class SelectionManager
 
         End If
 
+
         ' Manufacturing Model contour selection.
         If Not profileSelectionEnabled AndAlso
-   (selectionFilter And SelectionFilter.Line) <> SelectionFilter.None Then
+   ((selectionFilter And SelectionFilter.Line) <> SelectionFilter.None OrElse
+    (selectionFilter And SelectionFilter.Arc) <> SelectionFilter.None OrElse
+    (selectionFilter And SelectionFilter.Circle) <> SelectionFilter.None) Then
 
             Dim contourHit As ContourFeature =
-        HitTestContourAtPoint(ptWorld, tolWorld)
+            HitTestContourAtPoint(
+                ptWorld,
+                tolWorld,
+                selectionFilter)
 
             If contourHit IsNot Nothing Then
 
@@ -1139,7 +1151,9 @@ Public Class SelectionManager
 
     Private Function HitTestContourAtPoint(
     ptWorld As PointF,
-    tolWorld As Single) As ContourFeature
+    tolWorld As Single,
+    Optional selectionFilter As SelectionFilter =
+        SelectionFilter.AllGeometry) As ContourFeature
 
         Dim bestContour As ContourFeature = Nothing
         Dim bestDistance As Double = Double.MaxValue
@@ -1151,16 +1165,87 @@ Public Class SelectionManager
 
             For Each segment As IPathSegment In contour.Path.Segments
 
-                Dim line As LineSegment2D =
-                TryCast(segment, LineSegment2D)
+                Dim requiredFilter As SelectionFilter
 
-                If line Is Nothing Then Continue For
+                If TypeOf segment Is LineSegment2D Then
 
-                Dim distance As Double =
-                DistancePointToLineSegment(
-                    ptWorld,
-                    line.StartPoint,
-                    line.EndPoint)
+                    requiredFilter = SelectionFilter.Line
+
+                ElseIf TypeOf segment Is ArcSegment2D Then
+
+                    Dim arc As ArcSegment2D =
+                    DirectCast(segment, ArcSegment2D)
+
+                    Dim sweep As Double =
+                    Geometry2D.GetDirectedArcSweep(
+                        arc.StartAngle,
+                        arc.EndAngle,
+                        arc.IsClockwise)
+
+                    If Double.IsNaN(sweep) OrElse
+                   Double.IsInfinity(sweep) OrElse
+                   sweep <= 0.000000000001R Then
+
+                        Continue For
+
+                    End If
+
+                    If Math.Abs(sweep - 2.0R * Math.PI) <=
+                   0.000000000001R Then
+
+                        requiredFilter = SelectionFilter.Circle
+
+                    Else
+
+                        requiredFilter = SelectionFilter.Arc
+
+                    End If
+
+                Else
+
+                    Continue For
+
+                End If
+
+                If (selectionFilter And requiredFilter) =
+               SelectionFilter.None Then
+
+                    Continue For
+
+                End If
+
+                Dim distance As Double
+
+                If requiredFilter = SelectionFilter.Circle Then
+
+                    Dim arc As ArcSegment2D =
+                    DirectCast(segment, ArcSegment2D)
+
+                    Dim dx As Double =
+                    CDbl(ptWorld.X) - arc.CenterD.X
+
+                    Dim dy As Double =
+                    CDbl(ptWorld.Y) - arc.CenterD.Y
+
+                    distance = Math.Abs(
+                    Math.Sqrt(dx * dx + dy * dy) -
+                    arc.Radius)
+
+                Else
+
+                    distance =
+                    EvaluateTrimExtendSegmentDistance(
+                        segment,
+                        ptWorld)
+
+                End If
+
+                If Double.IsNaN(distance) OrElse
+               Double.IsInfinity(distance) Then
+
+                    Continue For
+
+                End If
 
                 If distance <= tolWorld AndAlso
                distance < bestDistance Then
@@ -2779,6 +2864,278 @@ Public Class SelectionManager
 
     End Function
 
+
+    Private Function EvaluateTrimExtendSegmentDistance(
+    segment As IPathSegment,
+    ptWorld As PointF) As Double
+
+        If segment Is Nothing Then
+            Return Double.MaxValue
+        End If
+
+        If TypeOf segment Is LineSegment2D Then
+
+            Dim line As LineSegment2D =
+            DirectCast(segment, LineSegment2D)
+
+            Return DistancePointToLineSegment(
+            ptWorld,
+            line.StartPoint,
+            line.EndPoint)
+
+        ElseIf TypeOf segment Is ArcSegment2D Then
+
+            Dim arc As ArcSegment2D =
+            DirectCast(segment, ArcSegment2D)
+
+            If arc.Radius <= 0 OrElse
+           Double.IsNaN(arc.Radius) OrElse
+           Double.IsInfinity(arc.Radius) Then
+
+                Return Double.MaxValue
+
+            End If
+
+            Dim dx As Double =
+            CDbl(ptWorld.X) - arc.CenterD.X
+
+            Dim dy As Double =
+            CDbl(ptWorld.Y) - arc.CenterD.Y
+
+            Dim radialDistance As Double =
+            Math.Sqrt(dx * dx + dy * dy)
+
+            Dim rawAngle As Double =
+            Math.Atan2(dy, dx) * 180.0R / Math.PI
+
+            Dim angle As Double =
+            NormalizeAngle(rawAngle)
+
+            Dim startAngle As Double =
+            arc.StartAngle * 180.0R / Math.PI
+
+            Dim endAngle As Double =
+            arc.EndAngle * 180.0R / Math.PI
+
+            Dim sweep As Double =
+            ToolShapes.Geometry2D.GetDirectedArcSweep(
+                arc.StartAngle,
+                arc.EndAngle,
+                arc.IsClockwise)
+
+            ' Exclude zero-sweep and full-circle arcs.
+            If Double.IsNaN(sweep) OrElse
+           Double.IsInfinity(sweep) OrElse
+           sweep <= 0.000000000001R OrElse
+           sweep >= Math.PI * 2.0R -
+                    0.000000000001R Then
+
+                Return Double.MaxValue
+
+            End If
+
+            If Not IsAngleOnArc(
+            angle,
+            startAngle,
+            endAngle,
+            arc.IsClockwise) Then
+
+                Return Double.MaxValue
+
+            End If
+
+            Return Math.Abs(
+            radialDistance - arc.Radius)
+
+        End If
+
+        Return Double.MaxValue
+
+    End Function
+
+    Public Function HitTestTrimExtendManufacturingSegment(
+    ptWorld As PointF,
+    tolWorld As Single,
+    ByRef segmentIndex As Integer,
+    ByRef hitDistance As Double) As ContourFeature
+
+        segmentIndex = -1
+        hitDistance = Double.MaxValue
+
+        If Single.IsNaN(tolWorld) OrElse
+       Single.IsInfinity(tolWorld) OrElse
+       tolWorld <= 0 Then
+
+            Return Nothing
+
+        End If
+
+        If _machiningFeatures Is Nothing Then
+            Return Nothing
+        End If
+
+        Dim bestContour As ContourFeature = Nothing
+
+        For Each contour As ContourFeature In
+        _machiningFeatures.OfType(Of ContourFeature)()
+
+            If contour.Path Is Nothing OrElse
+           contour.Path.Segments Is Nothing Then
+
+                Continue For
+
+            End If
+
+            Dim currentIndex As Integer = -1
+
+            For Each segment As IPathSegment In
+            contour.Path.Segments
+
+                currentIndex += 1
+
+                If Not TypeOf segment Is LineSegment2D AndAlso
+               Not TypeOf segment Is ArcSegment2D Then
+
+                    Continue For
+
+                End If
+
+                Dim distance As Double =
+                EvaluateTrimExtendSegmentDistance(
+                    segment,
+                    ptWorld)
+
+                If Double.IsNaN(distance) OrElse
+               Double.IsInfinity(distance) Then
+
+                    Continue For
+
+                End If
+
+                If distance <= tolWorld AndAlso
+               distance < hitDistance Then
+
+                    bestContour = contour
+                    segmentIndex = currentIndex
+                    hitDistance = distance
+
+                End If
+
+            Next
+
+        Next
+
+        Return bestContour
+
+    End Function
+
+    Public Function HitTestTrimExtendGeometry(
+    ptWorld As PointF,
+    tolWorld As Single,
+    geometryFilter As TrimExtendGeometryFilter,
+    ByRef partEntity As GeoEntity,
+    ByRef manufacturingContour As ContourFeature,
+    ByRef segmentIndex As Integer,
+    ByRef isAmbiguous As Boolean) As Boolean
+
+        partEntity = Nothing
+        manufacturingContour = Nothing
+        segmentIndex = -1
+        isAmbiguous = False
+
+        Const distanceTolerance As Double = 0.000001R
+
+        Dim partDistance As Double = Double.MaxValue
+        Dim manufacturingDistance As Double = Double.MaxValue
+
+        Dim partHit As GeoEntity = Nothing
+        Dim manufacturingHit As ContourFeature = Nothing
+        Dim manufacturingIndex As Integer = -1
+
+        Select Case geometryFilter
+
+            Case TrimExtendGeometryFilter.AllGeometry,
+             TrimExtendGeometryFilter.PartGeo
+
+                partHit =
+                HitTestTrimExtendPartEntity(
+                    ptWorld,
+                    tolWorld,
+                    partDistance)
+
+        End Select
+
+        Select Case geometryFilter
+
+            Case TrimExtendGeometryFilter.AllGeometry,
+             TrimExtendGeometryFilter.ManufacturingGeo
+
+                manufacturingHit =
+                HitTestTrimExtendManufacturingSegment(
+                    ptWorld,
+                    tolWorld,
+                    manufacturingIndex,
+                    manufacturingDistance)
+
+        End Select
+
+        ' No eligible geometry.
+        If partHit Is Nothing AndAlso
+       manufacturingHit Is Nothing Then
+
+            Return False
+
+        End If
+
+        ' Only PartGeo was found.
+        If partHit IsNot Nothing AndAlso
+       manufacturingHit Is Nothing Then
+
+            partEntity = partHit
+
+            Return True
+
+        End If
+
+        ' Only ManufacturingGeo was found.
+        If partHit Is Nothing AndAlso
+       manufacturingHit IsNot Nothing Then
+
+            manufacturingContour = manufacturingHit
+            segmentIndex = manufacturingIndex
+
+            Return True
+
+        End If
+
+        ' Both geometry domains contain eligible candidates.
+        ' Do not automatically resolve coincident geometry.
+        If Math.Abs(
+        partDistance - manufacturingDistance) <=
+        distanceTolerance Then
+
+            isAmbiguous = True
+
+            Return False
+
+        End If
+
+        ' Return the closest eligible candidate.
+        If partDistance < manufacturingDistance Then
+
+            partEntity = partHit
+
+        Else
+
+            manufacturingContour = manufacturingHit
+            segmentIndex = manufacturingIndex
+
+        End If
+
+        Return True
+
+    End Function
+
     Public Sub ClearHover()
 
         If _nativeHovered Is Nothing Then Return
@@ -2811,4 +3168,119 @@ Public Class SelectionManager
         Return Nothing
 
     End Function
+
+    Public Function HitTestTrimExtendPartEntity(
+    ptWorld As PointF,
+    tolWorld As Single,
+    ByRef hitDistance As Double) As GeoEntity
+
+        hitDistance = Double.MaxValue
+
+        If Single.IsNaN(tolWorld) OrElse
+           Single.IsInfinity(tolWorld) OrElse
+           tolWorld <= 0 Then
+
+            Return Nothing
+
+        End If
+
+        If _geoEntities Is Nothing Then
+            Return Nothing
+        End If
+
+        Dim candidates As List(Of GeoEntity)
+
+        If _geoSpatialIndex IsNot Nothing Then
+
+            candidates = _geoSpatialIndex.Query(
+                New RectangleF(
+                    ptWorld.X - tolWorld,
+                    ptWorld.Y - tolWorld,
+                    tolWorld * 2,
+                    tolWorld * 2))
+
+            If candidates.Count = 0 Then
+                candidates = _geoEntities
+            End If
+
+        Else
+
+            candidates = _geoEntities
+
+        End If
+
+        Dim bestEntity As GeoEntity = Nothing
+
+        For Each entity As GeoEntity In candidates
+
+            If entity Is Nothing Then Continue For
+
+            ' Only lines and partial arcs are eligible.
+            If Not TypeOf entity Is GeoLine AndAlso
+               Not TypeOf entity Is GeoArc Then
+
+                Continue For
+
+            End If
+
+            ' Exclude geometry on hidden layers.
+            If TypeOf entity.Association Is Layer Then
+
+                If Not DirectCast(
+                    entity.Association, Layer).Visible Then
+
+                    Continue For
+
+                End If
+
+            End If
+
+            If TypeOf entity Is GeoArc Then
+
+                Dim arc As GeoArc =
+                    DirectCast(entity, GeoArc)
+
+                Dim sweep As Double =
+                    ToolShapes.Geometry2D.GetDirectedArcSweep(
+                        arc.StartAngle * Math.PI / 180.0R,
+                        arc.EndAngle * Math.PI / 180.0R,
+                        arc.IsClockwise)
+
+                ' Exclude zero-sweep and full-circle arcs.
+                If Double.IsNaN(sweep) OrElse
+                   Double.IsInfinity(sweep) OrElse
+                   sweep <= 0.000000000001R OrElse
+                   sweep >= Math.PI * 2.0R -
+                            0.000000000001R Then
+
+                    Continue For
+
+                End If
+
+            End If
+
+            Dim distance As Double =
+                EvaluateDistance(entity, ptWorld)
+
+            If Double.IsNaN(distance) OrElse
+               Double.IsInfinity(distance) Then
+
+                Continue For
+
+            End If
+
+            If distance <= tolWorld AndAlso
+               distance < hitDistance Then
+
+                bestEntity = entity
+                hitDistance = distance
+
+            End If
+
+        Next
+
+        Return bestEntity
+
+    End Function
+
 End Class
