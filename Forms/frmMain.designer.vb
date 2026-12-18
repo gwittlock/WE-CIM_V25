@@ -32,20 +32,20 @@ Partial Class frmMain
     Private Sub InitializeComponent()
         Me.components = New System.ComponentModel.Container()
         Dim resources As System.ComponentModel.ComponentResourceManager = New System.ComponentModel.ComponentResourceManager(GetType(frmMain))
-        Dim SuperToolTip1 As DevExpress.Utils.SuperToolTip = New DevExpress.Utils.SuperToolTip()
-        Dim ToolTipTitleItem1 As DevExpress.Utils.ToolTipTitleItem = New DevExpress.Utils.ToolTipTitleItem()
-        Dim ToolTipItem1 As DevExpress.Utils.ToolTipItem = New DevExpress.Utils.ToolTipItem()
-        Dim SuperToolTip2 As DevExpress.Utils.SuperToolTip = New DevExpress.Utils.SuperToolTip()
-        Dim ToolTipTitleItem2 As DevExpress.Utils.ToolTipTitleItem = New DevExpress.Utils.ToolTipTitleItem()
-        Dim ToolTipItem2 As DevExpress.Utils.ToolTipItem = New DevExpress.Utils.ToolTipItem()
-        Dim SuperToolTip3 As DevExpress.Utils.SuperToolTip = New DevExpress.Utils.SuperToolTip()
-        Dim ToolTipTitleItem3 As DevExpress.Utils.ToolTipTitleItem = New DevExpress.Utils.ToolTipTitleItem()
-        Dim ToolTipItem3 As DevExpress.Utils.ToolTipItem = New DevExpress.Utils.ToolTipItem()
-        Dim SuperToolTip4 As DevExpress.Utils.SuperToolTip = New DevExpress.Utils.SuperToolTip()
-        Dim ToolTipItem4 As DevExpress.Utils.ToolTipItem = New DevExpress.Utils.ToolTipItem()
-        Dim SuperToolTip5 As DevExpress.Utils.SuperToolTip = New DevExpress.Utils.SuperToolTip()
-        Dim ToolTipTitleItem4 As DevExpress.Utils.ToolTipTitleItem = New DevExpress.Utils.ToolTipTitleItem()
-        Dim ToolTipItem5 As DevExpress.Utils.ToolTipItem = New DevExpress.Utils.ToolTipItem()
+        Dim SuperToolTip21 As DevExpress.Utils.SuperToolTip = New DevExpress.Utils.SuperToolTip()
+        Dim ToolTipTitleItem17 As DevExpress.Utils.ToolTipTitleItem = New DevExpress.Utils.ToolTipTitleItem()
+        Dim ToolTipItem21 As DevExpress.Utils.ToolTipItem = New DevExpress.Utils.ToolTipItem()
+        Dim SuperToolTip22 As DevExpress.Utils.SuperToolTip = New DevExpress.Utils.SuperToolTip()
+        Dim ToolTipTitleItem18 As DevExpress.Utils.ToolTipTitleItem = New DevExpress.Utils.ToolTipTitleItem()
+        Dim ToolTipItem22 As DevExpress.Utils.ToolTipItem = New DevExpress.Utils.ToolTipItem()
+        Dim SuperToolTip23 As DevExpress.Utils.SuperToolTip = New DevExpress.Utils.SuperToolTip()
+        Dim ToolTipTitleItem19 As DevExpress.Utils.ToolTipTitleItem = New DevExpress.Utils.ToolTipTitleItem()
+        Dim ToolTipItem23 As DevExpress.Utils.ToolTipItem = New DevExpress.Utils.ToolTipItem()
+        Dim SuperToolTip24 As DevExpress.Utils.SuperToolTip = New DevExpress.Utils.SuperToolTip()
+        Dim ToolTipItem24 As DevExpress.Utils.ToolTipItem = New DevExpress.Utils.ToolTipItem()
+        Dim SuperToolTip25 As DevExpress.Utils.SuperToolTip = New DevExpress.Utils.SuperToolTip()
+        Dim ToolTipTitleItem20 As DevExpress.Utils.ToolTipTitleItem = New DevExpress.Utils.ToolTipTitleItem()
+        Dim ToolTipItem25 As DevExpress.Utils.ToolTipItem = New DevExpress.Utils.ToolTipItem()
         Me.navbarImageListLarge = New System.Windows.Forms.ImageList(Me.components)
         Me.navbarImageList = New System.Windows.Forms.ImageList(Me.components)
         Me.RibbonControl = New DevExpress.XtraBars.Ribbon.RibbonControl()
@@ -438,8 +438,8 @@ Partial Class frmMain
         Me.dockManagerMain = New DevExpress.XtraBars.Docking.DockManager(Me.components)
         Me.dockPanelWorkZones = New DevExpress.XtraBars.Docking.DockPanel()
         Me.dockPanelEntityList = New DevExpress.XtraBars.Docking.DockPanel()
-        Me.dockPanelCreateHole = New DevExpress.XtraBars.Docking.DockPanel()
         Me.dpModify = New DevExpress.XtraBars.Docking.DockPanel()
+        Me.dockPanelCreateHole = New DevExpress.XtraBars.Docking.DockPanel()
         CType(Me.RibbonControl, System.ComponentModel.ISupportInitialize).BeginInit()
         CType(Me.appMenu, System.ComponentModel.ISupportInitialize).BeginInit()
         CType(Me.ribbonImageCollection, System.ComponentModel.ISupportInitialize).BeginInit()
@@ -504,8 +504,8 @@ Partial Class frmMain
         CType(Me.dockManagerMain, System.ComponentModel.ISupportInitialize).BeginInit()
         Me.dockPanelWorkZones.SuspendLayout()
         Me.dockPanelEntityList.SuspendLayout()
-        Me.dockPanelCreateHole.SuspendLayout()
         Me.dpModify.SuspendLayout()
+        Me.dockPanelCreateHole.SuspendLayout()
         Me.SuspendLayout()
         '
         'navbarImageListLarge
@@ -1779,11 +1779,11 @@ Partial Class frmMain
         Me.bbConfigMan.Id = 211
         Me.bbConfigMan.ImageOptions.LargeImageIndex = 176
         Me.bbConfigMan.Name = "bbConfigMan"
-        ToolTipTitleItem1.Text = "Configuration Manager"
-        ToolTipItem1.LeftIndent = 6
-        SuperToolTip1.Items.Add(ToolTipTitleItem1)
-        SuperToolTip1.Items.Add(ToolTipItem1)
-        Me.bbConfigMan.SuperTip = SuperToolTip1
+        ToolTipTitleItem17.Text = "Configuration Manager"
+        ToolTipItem21.LeftIndent = 6
+        SuperToolTip21.Items.Add(ToolTipTitleItem17)
+        SuperToolTip21.Items.Add(ToolTipItem21)
+        Me.bbConfigMan.SuperTip = SuperToolTip21
         '
         'bbNesting
         '
@@ -2272,13 +2272,13 @@ Partial Class frmMain
         Me.bbShowWelcome.Id = 385
         Me.bbShowWelcome.ImageOptions.LargeImageIndex = 203
         Me.bbShowWelcome.Name = "bbShowWelcome"
-        ToolTipTitleItem2.Text = "Show Welcome Dilaog"
-        ToolTipItem2.LeftIndent = 6
-        ToolTipItem2.Text = "This button displys the Welcome dialog that appears when you first execute the ap" &
+        ToolTipTitleItem18.Text = "Show Welcome Dilaog"
+        ToolTipItem22.LeftIndent = 6
+        ToolTipItem22.Text = "This button displys the Welcome dialog that appears when you first execute the ap" &
     "plicatuon."
-        SuperToolTip2.Items.Add(ToolTipTitleItem2)
-        SuperToolTip2.Items.Add(ToolTipItem2)
-        Me.bbShowWelcome.SuperTip = SuperToolTip2
+        SuperToolTip22.Items.Add(ToolTipTitleItem18)
+        SuperToolTip22.Items.Add(ToolTipItem22)
+        Me.bbShowWelcome.SuperTip = SuperToolTip22
         '
         'bbiWECAD
         '
@@ -2300,12 +2300,12 @@ Partial Class frmMain
         Me.bbiDeactivate.Id = 389
         Me.bbiDeactivate.ImageOptions.LargeImageIndex = 206
         Me.bbiDeactivate.Name = "bbiDeactivate"
-        ToolTipTitleItem3.Text = "DeActivate"
-        ToolTipItem3.LeftIndent = 6
-        ToolTipItem3.Text = "Deactivate the licnse on This PC in order to instal WE-CIMl and license a new PC"
-        SuperToolTip3.Items.Add(ToolTipTitleItem3)
-        SuperToolTip3.Items.Add(ToolTipItem3)
-        Me.bbiDeactivate.SuperTip = SuperToolTip3
+        ToolTipTitleItem19.Text = "DeActivate"
+        ToolTipItem23.LeftIndent = 6
+        ToolTipItem23.Text = "Deactivate the licnse on This PC in order to instal WE-CIMl and license a new PC"
+        SuperToolTip23.Items.Add(ToolTipTitleItem19)
+        SuperToolTip23.Items.Add(ToolTipItem23)
+        Me.bbiDeactivate.SuperTip = SuperToolTip23
         '
         'bbiBenchMark
         '
@@ -2322,9 +2322,9 @@ Partial Class frmMain
         Me.BarButtonItem16.ImageOptions.Image = CType(resources.GetObject("BarButtonItem16.ImageOptions.Image"), System.Drawing.Image)
         Me.BarButtonItem16.ImageOptions.LargeImage = Global.FabV25_WIN8.My.Resources.Resources.reset
         Me.BarButtonItem16.Name = "BarButtonItem16"
-        ToolTipItem4.Text = "Rsets the last PDB setting in the registry"
-        SuperToolTip4.Items.Add(ToolTipItem4)
-        Me.BarButtonItem16.SuperTip = SuperToolTip4
+        ToolTipItem24.Text = "Rsets the last PDB setting in the registry"
+        SuperToolTip24.Items.Add(ToolTipItem24)
+        Me.BarButtonItem16.SuperTip = SuperToolTip24
         '
         'beGraphicsPref
         '
@@ -3175,12 +3175,12 @@ Partial Class frmMain
         'rpgCustomMacros
         '
         Me.rpgCustomMacros.Name = "rpgCustomMacros"
-        ToolTipTitleItem4.Text = "Add an Icon"
-        ToolTipItem5.LeftIndent = 6
-        ToolTipItem5.Text = "Click the arrows in the lower right corner to add " & Global.Microsoft.VisualBasic.ChrW(13) & Global.Microsoft.VisualBasic.ChrW(10) & "Macros to the ToolBar"
-        SuperToolTip5.Items.Add(ToolTipTitleItem4)
-        SuperToolTip5.Items.Add(ToolTipItem5)
-        Me.rpgCustomMacros.SuperTip = SuperToolTip5
+        ToolTipTitleItem20.Text = "Add an Icon"
+        ToolTipItem25.LeftIndent = 6
+        ToolTipItem25.Text = "Click the arrows in the lower right corner to add " & Global.Microsoft.VisualBasic.ChrW(13) & Global.Microsoft.VisualBasic.ChrW(10) & "Macros to the ToolBar"
+        SuperToolTip25.Items.Add(ToolTipTitleItem20)
+        SuperToolTip25.Items.Add(ToolTipItem25)
+        Me.rpgCustomMacros.SuperTip = SuperToolTip25
         Me.rpgCustomMacros.Text = "Custom Macros"
         '
         'AdminRibbonPage
@@ -3373,20 +3373,20 @@ Partial Class frmMain
         Me.defaultToolTipController1.SetAllowHtmlText(Me.ToolStripContainer1.ContentPanel, DevExpress.Utils.DefaultBoolean.[Default])
         Me.ToolStripContainer1.ContentPanel.Controls.Add(Me.splitContainerControl)
         Me.ToolStripContainer1.ContentPanel.Margin = New System.Windows.Forms.Padding(0)
-        Me.ToolStripContainer1.ContentPanel.Size = New System.Drawing.Size(1110, 518)
+        Me.ToolStripContainer1.ContentPanel.Size = New System.Drawing.Size(1102, 518)
         Me.ToolStripContainer1.Dock = System.Windows.Forms.DockStyle.Fill
         '
         'ToolStripContainer1.LeftToolStripPanel
         '
         Me.defaultToolTipController1.SetAllowHtmlText(Me.ToolStripContainer1.LeftToolStripPanel, DevExpress.Utils.DefaultBoolean.[Default])
-        Me.ToolStripContainer1.Location = New System.Drawing.Point(242, 147)
+        Me.ToolStripContainer1.Location = New System.Drawing.Point(250, 147)
         Me.ToolStripContainer1.Margin = New System.Windows.Forms.Padding(0)
         Me.ToolStripContainer1.Name = "ToolStripContainer1"
         '
         'ToolStripContainer1.RightToolStripPanel
         '
         Me.defaultToolTipController1.SetAllowHtmlText(Me.ToolStripContainer1.RightToolStripPanel, DevExpress.Utils.DefaultBoolean.[Default])
-        Me.ToolStripContainer1.Size = New System.Drawing.Size(1110, 550)
+        Me.ToolStripContainer1.Size = New System.Drawing.Size(1102, 550)
         Me.ToolStripContainer1.TabIndex = 19
         Me.ToolStripContainer1.Text = "ToolStripContainer1"
         '
@@ -3414,7 +3414,7 @@ Partial Class frmMain
         Me.splitContainerControl.Panel2.Padding = New System.Windows.Forms.Padding(5)
         Me.splitContainerControl.Panel2.Text = "Panel2"
         Me.splitContainerControl.PanelVisibility = DevExpress.XtraEditors.SplitPanelVisibility.Panel2
-        Me.splitContainerControl.Size = New System.Drawing.Size(1110, 518)
+        Me.splitContainerControl.Size = New System.Drawing.Size(1102, 518)
         Me.splitContainerControl.SplitterPosition = 21
         Me.splitContainerControl.TabIndex = 28
         Me.splitContainerControl.Text = "splitContainerControl1"
@@ -3432,7 +3432,7 @@ Partial Class frmMain
         Me.pnlPicmodeler.Margin = New System.Windows.Forms.Padding(50)
         Me.pnlPicmodeler.MinimumSize = New System.Drawing.Size(150, 150)
         Me.pnlPicmodeler.Name = "pnlPicmodeler"
-        Me.pnlPicmodeler.Size = New System.Drawing.Size(1096, 471)
+        Me.pnlPicmodeler.Size = New System.Drawing.Size(1088, 471)
         Me.pnlPicmodeler.TabIndex = 5
         '
         'pnlNestCombos
@@ -3446,7 +3446,7 @@ Partial Class frmMain
         Me.pnlNestCombos.Dock = System.Windows.Forms.DockStyle.Top
         Me.pnlNestCombos.Location = New System.Drawing.Point(5, 5)
         Me.pnlNestCombos.Name = "pnlNestCombos"
-        Me.pnlNestCombos.Size = New System.Drawing.Size(1096, 33)
+        Me.pnlNestCombos.Size = New System.Drawing.Size(1088, 33)
         Me.pnlNestCombos.TabIndex = 54
         Me.pnlNestCombos.Visible = False
         '
@@ -3638,7 +3638,7 @@ Partial Class frmMain
         Me.tbSelect.GripMargin = New System.Windows.Forms.Padding(6)
         Me.tbSelect.ImageScalingSize = New System.Drawing.Size(24, 24)
         Me.tbSelect.Items.AddRange(New System.Windows.Forms.ToolStripItem() {Me.tbSelect_Enable, Me.tbSelect_Layers, Me.tbSelect_Tools, Me.tbSelect_Lines, Me.tbSelect_Arcs, Me.tbSelect_Circle, Me.tbSelect_Holes, Me.tbSelect_Points, Me.tbSelect_Command, Me.tbSelect_Profiles, Me.tbSelect_Features, Me.tbSelect_ByWindow, Me.tbSelect_AddAllByFilter, Me.tbSelect_RemoveAllByFilter, Me.tbSelect_All, Me.tbSelect_RemoveAll, Me.tbSelect_HotDot})
-        Me.tbSelect.Location = New System.Drawing.Point(394, 0)
+        Me.tbSelect.Location = New System.Drawing.Point(334, 0)
         Me.tbSelect.Name = "tbSelect"
         Me.tbSelect.Size = New System.Drawing.Size(500, 32)
         Me.tbSelect.TabIndex = 3
@@ -3889,7 +3889,7 @@ Partial Class frmMain
         Me.ControlContainer1.Controls.Add(Me.vgCreateHoles)
         Me.ControlContainer1.Location = New System.Drawing.Point(3, 29)
         Me.ControlContainer1.Name = "ControlContainer1"
-        Me.ControlContainer1.Size = New System.Drawing.Size(235, 518)
+        Me.ControlContainer1.Size = New System.Drawing.Size(243, 518)
         Me.ControlContainer1.TabIndex = 0
         '
         'lcHoleDefinition
@@ -3942,7 +3942,7 @@ Partial Class frmMain
         Me.defaultToolTipController1.SetAllowHtmlText(Me.ControlContainer3, DevExpress.Utils.DefaultBoolean.[Default])
         Me.ControlContainer3.Location = New System.Drawing.Point(3, 29)
         Me.ControlContainer3.Name = "ControlContainer3"
-        Me.ControlContainer3.Size = New System.Drawing.Size(193, 518)
+        Me.ControlContainer3.Size = New System.Drawing.Size(318, 518)
         Me.ControlContainer3.TabIndex = 0
         '
         'tbUndo
@@ -3955,7 +3955,7 @@ Partial Class frmMain
         Me.tbUndo.GripMargin = New System.Windows.Forms.Padding(6)
         Me.tbUndo.ImageScalingSize = New System.Drawing.Size(24, 24)
         Me.tbUndo.Items.AddRange(New System.Windows.Forms.ToolStripItem() {Me.tbUndo_Undo, Me.tbUndo_Redo})
-        Me.tbUndo.Location = New System.Drawing.Point(1034, 0)
+        Me.tbUndo.Location = New System.Drawing.Point(834, 0)
         Me.tbUndo.Name = "tbUndo"
         Me.HelpProvider1.SetShowHelp(Me.tbUndo, True)
         Me.tbUndo.Size = New System.Drawing.Size(76, 31)
@@ -4143,17 +4143,6 @@ Partial Class frmMain
         Me.dockPanelEntityList.Text = "Entity List"
         Me.dockPanelEntityList.Visibility = DevExpress.XtraBars.Docking.DockVisibility.Hidden
         '
-        'dockPanelCreateHole
-        '
-        Me.dockPanelCreateHole.Controls.Add(Me.ControlContainer1)
-        Me.dockPanelCreateHole.Dock = DevExpress.XtraBars.Docking.DockingStyle.Left
-        Me.dockPanelCreateHole.ID = New System.Guid("c3ee2e2c-f97c-4e32-9d29-b4fe37f77a03")
-        Me.dockPanelCreateHole.Location = New System.Drawing.Point(0, 147)
-        Me.dockPanelCreateHole.Name = "dockPanelCreateHole"
-        Me.dockPanelCreateHole.OriginalSize = New System.Drawing.Size(242, 200)
-        Me.dockPanelCreateHole.Size = New System.Drawing.Size(242, 550)
-        Me.dockPanelCreateHole.Text = "Create Hole"
-        '
         'dpModify
         '
         Me.dpModify.Controls.Add(Me.ControlContainer3)
@@ -4161,11 +4150,22 @@ Partial Class frmMain
         Me.dpModify.ID = New System.Guid("fff3be43-0068-4778-bcaa-cb9d70a4203d")
         Me.dpModify.Location = New System.Drawing.Point(0, 147)
         Me.dpModify.Name = "dpModify"
-        Me.dpModify.OriginalSize = New System.Drawing.Size(200, 200)
+        Me.dpModify.OriginalSize = New System.Drawing.Size(325, 200)
         Me.dpModify.SavedDock = DevExpress.XtraBars.Docking.DockingStyle.Left
         Me.dpModify.SavedIndex = 0
-        Me.dpModify.Size = New System.Drawing.Size(200, 550)
+        Me.dpModify.Size = New System.Drawing.Size(175, 550)
         Me.dpModify.Visibility = DevExpress.XtraBars.Docking.DockVisibility.Hidden
+        '
+        'dockPanelCreateHole
+        '
+        Me.dockPanelCreateHole.Controls.Add(Me.ControlContainer1)
+        Me.dockPanelCreateHole.Dock = DevExpress.XtraBars.Docking.DockingStyle.Left
+        Me.dockPanelCreateHole.ID = New System.Guid("c3ee2e2c-f97c-4e32-9d29-b4fe37f77a03")
+        Me.dockPanelCreateHole.Location = New System.Drawing.Point(0, 147)
+        Me.dockPanelCreateHole.Name = "dockPanelCreateHole"
+        Me.dockPanelCreateHole.OriginalSize = New System.Drawing.Size(250, 200)
+        Me.dockPanelCreateHole.Size = New System.Drawing.Size(250, 550)
+        Me.dockPanelCreateHole.Text = "Create Hole"
         '
         'frmMain
         '
@@ -4264,8 +4264,8 @@ Partial Class frmMain
         CType(Me.dockManagerMain, System.ComponentModel.ISupportInitialize).EndInit()
         Me.dockPanelWorkZones.ResumeLayout(False)
         Me.dockPanelEntityList.ResumeLayout(False)
-        Me.dockPanelCreateHole.ResumeLayout(False)
         Me.dpModify.ResumeLayout(False)
+        Me.dockPanelCreateHole.ResumeLayout(False)
         Me.ResumeLayout(False)
         Me.PerformLayout()
 

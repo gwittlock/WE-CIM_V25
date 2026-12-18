@@ -21,24 +21,28 @@ Partial Class frmSplit
     Private Sub InitializeComponent()
         Dim resources As System.ComponentModel.ComponentResourceManager = New System.ComponentModel.ComponentResourceManager(GetType(frmSplit))
         Me.pcSplit1 = New DevExpress.XtraEditors.PanelControl()
-        Me.pcSplit2 = New DevExpress.XtraEditors.PanelControl()
-        Me.sbAccept = New DevExpress.XtraEditors.SimpleButton()
         Me.vgSplit = New DevExpress.XtraVerticalGrid.VGridControl()
+        Me.repSplitMethod = New DevExpress.XtraEditors.Repository.RepositoryItemComboBox()
         Me.catSplitMain = New DevExpress.XtraVerticalGrid.Rows.CategoryRow()
         Me.rowSplitMethod = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
-        Me.repSpliMethod = New DevExpress.XtraEditors.Repository.RepositoryItemComboBox()
         Me.rowSpltEntity = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
         Me.rowSplitDistance = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
         Me.catSplitNearPoint = New DevExpress.XtraVerticalGrid.Rows.CategoryRow()
         Me.rowSplitX = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
         Me.rowSplitY = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
         Me.rowSplitIntersector = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
+        Me.pcSplit2 = New DevExpress.XtraEditors.PanelControl()
+        Me.sbCancel = New DevExpress.XtraEditors.SimpleButton()
+        Me.sbAccept = New DevExpress.XtraEditors.SimpleButton()
+        Me.rowGeometryFilter = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
+        Me.repGeometryFilter = New DevExpress.XtraEditors.Repository.RepositoryItemComboBox()
         CType(Me.pcSplit1, System.ComponentModel.ISupportInitialize).BeginInit()
         Me.pcSplit1.SuspendLayout()
+        CType(Me.vgSplit, System.ComponentModel.ISupportInitialize).BeginInit()
+        CType(Me.repSplitMethod, System.ComponentModel.ISupportInitialize).BeginInit()
         CType(Me.pcSplit2, System.ComponentModel.ISupportInitialize).BeginInit()
         Me.pcSplit2.SuspendLayout()
-        CType(Me.vgSplit, System.ComponentModel.ISupportInitialize).BeginInit()
-        CType(Me.repSpliMethod, System.ComponentModel.ISupportInitialize).BeginInit()
+        CType(Me.repGeometryFilter, System.ComponentModel.ISupportInitialize).BeginInit()
         Me.SuspendLayout()
         '
         'pcSplit1
@@ -50,33 +54,23 @@ Partial Class frmSplit
         Me.pcSplit1.Size = New System.Drawing.Size(264, 316)
         Me.pcSplit1.TabIndex = 0
         '
-        'pcSplit2
-        '
-        Me.pcSplit2.Controls.Add(Me.sbAccept)
-        Me.pcSplit2.Dock = System.Windows.Forms.DockStyle.Bottom
-        Me.pcSplit2.Location = New System.Drawing.Point(0, 281)
-        Me.pcSplit2.Name = "pcSplit2"
-        Me.pcSplit2.Size = New System.Drawing.Size(264, 35)
-        Me.pcSplit2.TabIndex = 1
-        '
-        'sbAccept
-        '
-        Me.sbAccept.Dock = System.Windows.Forms.DockStyle.Fill
-        Me.sbAccept.Location = New System.Drawing.Point(2, 2)
-        Me.sbAccept.Name = "sbAccept"
-        Me.sbAccept.Size = New System.Drawing.Size(260, 31)
-        Me.sbAccept.TabIndex = 0
-        Me.sbAccept.Text = "Accept"
-        '
         'vgSplit
         '
         Me.vgSplit.Dock = System.Windows.Forms.DockStyle.Fill
         Me.vgSplit.Location = New System.Drawing.Point(2, 2)
         Me.vgSplit.Name = "vgSplit"
-        Me.vgSplit.RepositoryItems.AddRange(New DevExpress.XtraEditors.Repository.RepositoryItem() {Me.repSpliMethod})
-        Me.vgSplit.Rows.AddRange(New DevExpress.XtraVerticalGrid.Rows.BaseRow() {Me.catSplitMain, Me.rowSplitMethod, Me.rowSpltEntity, Me.rowSplitDistance, Me.catSplitNearPoint, Me.rowSplitX, Me.rowSplitY, Me.rowSplitIntersector})
+        Me.vgSplit.RepositoryItems.AddRange(New DevExpress.XtraEditors.Repository.RepositoryItem() {Me.repSplitMethod, Me.repGeometryFilter})
+        Me.vgSplit.Rows.AddRange(New DevExpress.XtraVerticalGrid.Rows.BaseRow() {Me.catSplitMain, Me.rowSplitMethod, Me.rowGeometryFilter, Me.rowSpltEntity, Me.rowSplitDistance, Me.catSplitNearPoint, Me.rowSplitX, Me.rowSplitY, Me.rowSplitIntersector})
         Me.vgSplit.Size = New System.Drawing.Size(260, 312)
         Me.vgSplit.TabIndex = 0
+        '
+        'repSplitMethod
+        '
+        Me.repSplitMethod.AutoHeight = False
+        Me.repSplitMethod.Buttons.AddRange(New DevExpress.XtraEditors.Controls.EditorButton() {New DevExpress.XtraEditors.Controls.EditorButton(DevExpress.XtraEditors.Controls.ButtonPredefines.Combo)})
+        Me.repSplitMethod.Items.AddRange(New Object() {"Split At Midpoint", "Split From Start", "Split From End", "Split At Near Point", "Split At Intersector"})
+        Me.repSplitMethod.Name = "repSplitMethod"
+        Me.repSplitMethod.TextEditStyle = DevExpress.XtraEditors.Controls.TextEditStyles.DisableTextEditor
         '
         'catSplitMain
         '
@@ -86,19 +80,13 @@ Partial Class frmSplit
         'rowSplitMethod
         '
         Me.rowSplitMethod.Name = "rowSplitMethod"
-        Me.rowSplitMethod.Properties.Caption = "rowSpltMethod"
-        '
-        'repSpliMethod
-        '
-        Me.repSpliMethod.AutoHeight = False
-        Me.repSpliMethod.Buttons.AddRange(New DevExpress.XtraEditors.Controls.EditorButton() {New DevExpress.XtraEditors.Controls.EditorButton(DevExpress.XtraEditors.Controls.ButtonPredefines.Combo)})
-        Me.repSpliMethod.Items.AddRange(New Object() {"Split At Midpoint", "Split From Start", "Split From End", "Split At Near Point", "Split At Intersector"})
-        Me.repSpliMethod.Name = "repSpliMethod"
+        Me.rowSplitMethod.Properties.Caption = "Split Method"
+        Me.rowSplitMethod.Properties.RowEdit = Me.repSplitMethod
         '
         'rowSpltEntity
         '
         Me.rowSpltEntity.Name = "rowSpltEntity"
-        Me.rowSpltEntity.Properties.Caption = "Split Enity"
+        Me.rowSpltEntity.Properties.Caption = "Entity To Split"
         '
         'rowSplitDistance
         '
@@ -125,6 +113,49 @@ Partial Class frmSplit
         Me.rowSplitIntersector.Name = "rowSplitIntersector"
         Me.rowSplitIntersector.Properties.Caption = "Split Intersector"
         '
+        'pcSplit2
+        '
+        Me.pcSplit2.Controls.Add(Me.sbCancel)
+        Me.pcSplit2.Controls.Add(Me.sbAccept)
+        Me.pcSplit2.Dock = System.Windows.Forms.DockStyle.Bottom
+        Me.pcSplit2.Location = New System.Drawing.Point(0, 281)
+        Me.pcSplit2.Name = "pcSplit2"
+        Me.pcSplit2.Size = New System.Drawing.Size(264, 35)
+        Me.pcSplit2.TabIndex = 1
+        '
+        'sbCancel
+        '
+        Me.sbCancel.Dock = System.Windows.Forms.DockStyle.Right
+        Me.sbCancel.Location = New System.Drawing.Point(137, 2)
+        Me.sbCancel.Name = "sbCancel"
+        Me.sbCancel.Size = New System.Drawing.Size(125, 31)
+        Me.sbCancel.TabIndex = 2
+        Me.sbCancel.Text = "Cancel"
+        '
+        'sbAccept
+        '
+        Me.sbAccept.Dock = System.Windows.Forms.DockStyle.Left
+        Me.sbAccept.Enabled = False
+        Me.sbAccept.Location = New System.Drawing.Point(2, 2)
+        Me.sbAccept.Name = "sbAccept"
+        Me.sbAccept.Size = New System.Drawing.Size(125, 31)
+        Me.sbAccept.TabIndex = 0
+        Me.sbAccept.Text = "Accept"
+        '
+        'rowGeometryFilter
+        '
+        Me.rowGeometryFilter.Name = "rowGeometryFilter"
+        Me.rowGeometryFilter.Properties.Caption = "Geometry Filter"
+        Me.rowGeometryFilter.Properties.RowEdit = Me.repGeometryFilter
+        '
+        'repGeometryFilter
+        '
+        Me.repGeometryFilter.AutoHeight = False
+        Me.repGeometryFilter.Buttons.AddRange(New DevExpress.XtraEditors.Controls.EditorButton() {New DevExpress.XtraEditors.Controls.EditorButton(DevExpress.XtraEditors.Controls.ButtonPredefines.Combo)})
+        Me.repGeometryFilter.Items.AddRange(New Object() {"All Geometry", "PartGeo", "ManufacturingGeo"})
+        Me.repGeometryFilter.Name = "repGeometryFilter"
+        Me.repGeometryFilter.TextEditStyle = DevExpress.XtraEditors.Controls.TextEditStyles.DisableTextEditor
+        '
         'frmSplit
         '
         Me.AutoScaleDimensions = New System.Drawing.SizeF(6.0!, 13.0!)
@@ -139,10 +170,11 @@ Partial Class frmSplit
         Me.Text = "Split Entity"
         CType(Me.pcSplit1, System.ComponentModel.ISupportInitialize).EndInit()
         Me.pcSplit1.ResumeLayout(False)
+        CType(Me.vgSplit, System.ComponentModel.ISupportInitialize).EndInit()
+        CType(Me.repSplitMethod, System.ComponentModel.ISupportInitialize).EndInit()
         CType(Me.pcSplit2, System.ComponentModel.ISupportInitialize).EndInit()
         Me.pcSplit2.ResumeLayout(False)
-        CType(Me.vgSplit, System.ComponentModel.ISupportInitialize).EndInit()
-        CType(Me.repSpliMethod, System.ComponentModel.ISupportInitialize).EndInit()
+        CType(Me.repGeometryFilter, System.ComponentModel.ISupportInitialize).EndInit()
         Me.ResumeLayout(False)
 
     End Sub
@@ -150,7 +182,7 @@ Partial Class frmSplit
     Friend WithEvents pcSplit1 As PanelControl
     Friend WithEvents pcSplit2 As PanelControl
     Friend WithEvents vgSplit As DevExpress.XtraVerticalGrid.VGridControl
-    Friend WithEvents repSpliMethod As Repository.RepositoryItemComboBox
+    Friend WithEvents repSplitMethod As Repository.RepositoryItemComboBox
     Friend WithEvents catSplitMain As DevExpress.XtraVerticalGrid.Rows.CategoryRow
     Friend WithEvents rowSplitMethod As DevExpress.XtraVerticalGrid.Rows.EditorRow
     Friend WithEvents rowSpltEntity As DevExpress.XtraVerticalGrid.Rows.EditorRow
@@ -160,4 +192,7 @@ Partial Class frmSplit
     Friend WithEvents rowSplitY As DevExpress.XtraVerticalGrid.Rows.EditorRow
     Friend WithEvents rowSplitIntersector As DevExpress.XtraVerticalGrid.Rows.EditorRow
     Friend WithEvents sbAccept As SimpleButton
+    Friend WithEvents sbCancel As SimpleButton
+    Friend WithEvents repGeometryFilter As Repository.RepositoryItemComboBox
+    Friend WithEvents rowGeometryFilter As DevExpress.XtraVerticalGrid.Rows.EditorRow
 End Class

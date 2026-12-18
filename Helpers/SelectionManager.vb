@@ -2867,7 +2867,8 @@ Public Class SelectionManager
 
     Private Function EvaluateTrimExtendSegmentDistance(
     segment As IPathSegment,
-    ptWorld As PointF) As Double
+    ptWorld As PointF,
+    Optional allowCircles As Boolean = False) As Double
 
         If segment Is Nothing Then
             Return Double.MaxValue
@@ -2923,14 +2924,25 @@ Public Class SelectionManager
                 arc.EndAngle,
                 arc.IsClockwise)
 
-            ' Exclude zero-sweep and full-circle arcs.
+            ' Exclude invalid and zero-sweep arcs.
             If Double.IsNaN(sweep) OrElse
-           Double.IsInfinity(sweep) OrElse
-           sweep <= 0.000000000001R OrElse
-           sweep >= Math.PI * 2.0R -
-                    0.000000000001R Then
+                 Double.IsInfinity(sweep) OrElse
+                 sweep <= 0.000000000001R Then
 
                 Return Double.MaxValue
+
+            End If
+
+            ' Full-circle geometry is eligible only when explicitly allowed.
+            If sweep >= Math.PI * 2.0R -
+                0.000000000001R Then
+
+                If Not allowCircles Then
+                    Return Double.MaxValue
+                End If
+
+                Return Math.Abs(
+                     radialDistance - arc.Radius)
 
             End If
 
@@ -2957,7 +2969,8 @@ Public Class SelectionManager
     ptWorld As PointF,
     tolWorld As Single,
     ByRef segmentIndex As Integer,
-    ByRef hitDistance As Double) As ContourFeature
+    ByRef hitDistance As Double,
+    Optional allowCircles As Boolean = False) As ContourFeature
 
         segmentIndex = -1
         hitDistance = Double.MaxValue
@@ -3000,10 +3013,7 @@ Public Class SelectionManager
 
                 End If
 
-                Dim distance As Double =
-                EvaluateTrimExtendSegmentDistance(
-                    segment,
-                    ptWorld)
+                Dim distance As Double = EvaluateTrimExtendSegmentDistance(segment, ptWorld, allowCircles)
 
                 If Double.IsNaN(distance) OrElse
                Double.IsInfinity(distance) Then
@@ -3036,7 +3046,8 @@ Public Class SelectionManager
     ByRef partEntity As GeoEntity,
     ByRef manufacturingContour As ContourFeature,
     ByRef segmentIndex As Integer,
-    ByRef isAmbiguous As Boolean) As Boolean
+    ByRef isAmbiguous As Boolean,
+    Optional allowCircles As Boolean = False) As Boolean
 
         partEntity = Nothing
         manufacturingContour = Nothing
@@ -3058,10 +3069,11 @@ Public Class SelectionManager
              TrimExtendGeometryFilter.PartGeo
 
                 partHit =
-                HitTestTrimExtendPartEntity(
-                    ptWorld,
-                    tolWorld,
-                    partDistance)
+                    HitTestTrimExtendPartEntity(
+                        ptWorld,
+                        tolWorld,
+                        partDistance,
+                        allowCircles)
 
         End Select
 
@@ -3071,11 +3083,12 @@ Public Class SelectionManager
              TrimExtendGeometryFilter.ManufacturingGeo
 
                 manufacturingHit =
-                HitTestTrimExtendManufacturingSegment(
-                    ptWorld,
-                    tolWorld,
-                    manufacturingIndex,
-                    manufacturingDistance)
+                    HitTestTrimExtendManufacturingSegment(
+                        ptWorld,
+                        tolWorld,
+                        manufacturingIndex,
+                        manufacturingDistance,
+                        allowCircles)
 
         End Select
 
@@ -3172,7 +3185,8 @@ Public Class SelectionManager
     Public Function HitTestTrimExtendPartEntity(
     ptWorld As PointF,
     tolWorld As Single,
-    ByRef hitDistance As Double) As GeoEntity
+    ByRef hitDistance As Double,
+    Optional allowCircles As Boolean = False) As GeoEntity
 
         hitDistance = Double.MaxValue
 
@@ -3215,9 +3229,12 @@ Public Class SelectionManager
 
             If entity Is Nothing Then Continue For
 
-            ' Only lines and partial arcs are eligible.
+            ' Lines and arcs are eligible.
+            ' Circles require explicit permission.
             If Not TypeOf entity Is GeoLine AndAlso
-               Not TypeOf entity Is GeoArc Then
+                    Not TypeOf entity Is GeoArc AndAlso
+                    Not (allowCircles AndAlso
+                    TypeOf entity Is GeoCircle) Then
 
                 Continue For
 

@@ -6649,14 +6649,6435 @@ Namespace ToolShapes
 
         End Function
 
+        Public Shared Function TryGetLineSplitPoint(
+    startX As Double,
+    startY As Double,
+    endX As Double,
+    endY As Double,
+    distanceFromStart As Double,
+    ByRef splitX As Double,
+    ByRef splitY As Double) As Boolean
+
+            splitX = 0.0
+            splitY = 0.0
+
+            Const tolerance As Double = 0.000000000001
+
+            Dim dx As Double = endX - startX
+            Dim dy As Double = endY - startY
+
+            Dim length As Double =
+                Math.Sqrt(dx * dx + dy * dy)
+
+            ' Reject invalid or degenerate geometry.
+            If Double.IsNaN(length) OrElse
+               Double.IsInfinity(length) OrElse
+               length <= tolerance Then
+
+                Return False
+
+            End If
+
+            ' Reject invalid split distances.
+            If Double.IsNaN(distanceFromStart) OrElse
+               Double.IsInfinity(distanceFromStart) Then
+
+                Return False
+
+            End If
+
+            ' Both resulting lines must have nonzero length.
+            If distanceFromStart <= tolerance OrElse
+               length - distanceFromStart <= tolerance Then
+
+                Return False
+
+            End If
+
+            Dim fraction As Double =
+                distanceFromStart / length
+
+            Dim candidateX As Double =
+                startX + dx * fraction
+
+            Dim candidateY As Double =
+                startY + dy * fraction
+
+            If Double.IsNaN(candidateX) OrElse
+               Double.IsInfinity(candidateX) OrElse
+               Double.IsNaN(candidateY) OrElse
+               Double.IsInfinity(candidateY) Then
+
+                Return False
+
+            End If
+
+            ' Reject a split that rounds to either endpoint.
+            If (candidateX = startX AndAlso
+                candidateY = startY) OrElse
+               (candidateX = endX AndAlso
+                candidateY = endY) Then
+
+                Return False
+
+            End If
+
+            splitX = candidateX
+            splitY = candidateY
+
+            Return True
+
+        End Function
+
+        Public Shared Function TryGetArcSplitPoint(
+    centerX As Double,
+    centerY As Double,
+    radius As Double,
+    startAngle As Double,
+    endAngle As Double,
+    isClockwise As Boolean,
+    distanceFromStart As Double,
+    ByRef splitX As Double,
+    ByRef splitY As Double) As Boolean
+
+            splitX = 0.0
+            splitY = 0.0
+
+            Const tolerance As Double = 0.000000000001
+
+            ' Validate the center and radius.
+            If Double.IsNaN(centerX) OrElse
+               Double.IsInfinity(centerX) OrElse
+               Double.IsNaN(centerY) OrElse
+               Double.IsInfinity(centerY) OrElse
+               Double.IsNaN(radius) OrElse
+               Double.IsInfinity(radius) OrElse
+               radius <= 0.0 Then
+
+                Return False
+
+            End If
+
+            ' Determine the original directed sweep.
+            Dim sweep As Double =
+                GetDirectedArcSweep(
+                    startAngle,
+                    endAngle,
+                    isClockwise)
+
+            If Double.IsNaN(sweep) OrElse
+               Double.IsInfinity(sweep) OrElse
+               sweep <= tolerance Then
+
+                Return False
+
+            End If
+
+            Dim length As Double =
+                radius * sweep
+
+            If Double.IsNaN(length) OrElse
+               Double.IsInfinity(length) OrElse
+               length <= tolerance Then
+
+                Return False
+
+            End If
+
+            ' Validate the requested distance.
+            If Double.IsNaN(distanceFromStart) OrElse
+               Double.IsInfinity(distanceFromStart) Then
+
+                Return False
+
+            End If
+
+            If distanceFromStart <= tolerance OrElse
+               length - distanceFromStart <= tolerance Then
+
+                Return False
+
+            End If
+
+            ' Convert linear travel into angular travel.
+            Dim angularDistance As Double =
+                distanceFromStart / radius
+
+            If angularDistance <= tolerance OrElse
+               sweep - angularDistance <= tolerance Then
+
+                Return False
+
+            End If
+
+            Dim direction As Double =
+                If(isClockwise, -1.0, 1.0)
+
+            Dim splitAngle As Double =
+                startAngle + direction * angularDistance
+
+            Dim center As New PointD(centerX, centerY)
+
+            Dim candidate As PointD =
+                PointOnCircleD(
+                    center,
+                    radius,
+                    splitAngle)
+
+            If Double.IsNaN(candidate.X) OrElse
+               Double.IsInfinity(candidate.X) OrElse
+               Double.IsNaN(candidate.Y) OrElse
+               Double.IsInfinity(candidate.Y) Then
+
+                Return False
+
+            End If
+
+            Dim originalStart As PointD =
+                PointOnCircleD(center, radius, startAngle)
+
+            Dim originalEnd As PointD =
+                PointOnCircleD(center, radius, endAngle)
+
+            ' Reject a split that rounds to either endpoint.
+            If (candidate.X = originalStart.X AndAlso
+                candidate.Y = originalStart.Y) OrElse
+               (candidate.X = originalEnd.X AndAlso
+                candidate.Y = originalEnd.Y) Then
+
+                Return False
+
+            End If
+
+            splitX = candidate.X
+            splitY = candidate.Y
+
+            Return True
+
+        End Function
+
+        Public Shared Sub TestLineSplitPoint()
+
+            Dim passed As Integer = 0
+            Dim failed As Integer = 0
+
+            Const tolerance As Double = 0.000000001
+
+            Dim check As Action(Of String,
+                                   Double, Double,
+                                   Double, Double,
+                                   Double, Boolean,
+                                   Double, Double) =
+                Sub(description,
+                    sx, sy, ex, ey,
+                    distance, expected,
+                    expectedX, expectedY)
+
+                    Dim x As Double
+                    Dim y As Double
+
+                    Dim actual As Boolean =
+                        TryGetLineSplitPoint(
+                            sx, sy,
+                            ex, ey,
+                            distance,
+                            x, y)
+
+                    Dim success As Boolean =
+                        actual = expected
+
+                    If success Then
+
+                        success =
+                            Math.Abs(x - expectedX) <= tolerance AndAlso
+                            Math.Abs(y - expectedY) <= tolerance
+
+                    End If
+
+                    If success Then
+                        passed += 1
+                    Else
+                        failed += 1
+                    End If
+
+                    Debug.WriteLine(
+                        $"{If(success, "PASS", "FAIL")} | " &
+                        $"{description} | " &
+                        $"Valid={actual} | " &
+                        $"X={x:F6} | Y={y:F6}")
+
+                End Sub
+
+            Debug.WriteLine("")
+            Debug.WriteLine("===== LINE SPLIT POINT TESTS =====")
+
+            ' Horizontal lines.
+            check("Horizontal midpoint",
+                  0, 0, 10, 0, 5, True, 5, 0)
+
+            check("Horizontal from start",
+                  0, 0, 10, 0, 2, True, 2, 0)
+
+            check("Horizontal from end",
+                  0, 0, 10, 0, 8, True, 8, 0)
+
+            check("Reversed horizontal",
+                  10, 0, 0, 0, 2, True, 8, 0)
+
+            ' Vertical lines.
+            check("Vertical midpoint",
+                  2, 0, 2, 10, 5, True, 2, 5)
+
+            check("Reversed vertical",
+                  2, 10, 2, 0, 3, True, 2, 7)
+
+            ' Diagonal lines.
+            check("Diagonal midpoint",
+                  0, 0, 6, 8, 5, True, 3, 4)
+
+            check("Diagonal from start",
+                  0, 0, 6, 8, 2.5, True, 1.5, 2)
+
+            check("Reversed diagonal",
+                  6, 8, 0, 0, 2.5, True, 4.5, 6)
+
+            check("Negative coordinates",
+                  -6, -8, 0, 0, 5, True, -3, -4)
+
+            check("Translated diagonal",
+                  10, 20, 16, 28, 5, True, 13, 24)
+
+            ' Invalid distances.
+            check("Zero distance",
+                  0, 0, 10, 0, 0, False, 0, 0)
+
+            check("Negative distance",
+                  0, 0, 10, 0, -1, False, 0, 0)
+
+            check("Distance equals length",
+                  0, 0, 10, 0, 10, False, 0, 0)
+
+            check("Distance exceeds length",
+                  0, 0, 10, 0, 11, False, 0, 0)
+
+            ' Degenerate geometry.
+            check("Zero length line",
+                  2, 2, 2, 2, 1, False, 0, 0)
+
+            check("Near zero length line",
+                  0, 0, 0.0000000000001, 0,
+                  0.00000000000005, False, 0, 0)
+
+            ' Numerical endpoint protection.
+            check("Too close to start",
+                  0, 0, 10, 0,
+                  0.0000000000001, False, 0, 0)
+
+            check("Too close to end",
+                  0, 0, 10, 0,
+                  10.0 - 0.0000000000001, False, 0, 0)
+
+            check("Valid short split",
+                  0, 0, 10, 0,
+                  0.000001, True, 0.000001, 0)
+
+            ' Invalid numerical values.
+            check("NaN distance",
+                  0, 0, 10, 0,
+                  Double.NaN, False, 0, 0)
+
+            check("Infinite distance",
+                  0, 0, 10, 0,
+                  Double.PositiveInfinity, False, 0, 0)
+
+            check("NaN coordinate",
+                  Double.NaN, 0, 10, 0,
+                  5, False, 0, 0)
+
+            check("Infinite coordinate",
+                  0, 0, Double.PositiveInfinity, 0,
+                  5, False, 0, 0)
+
+            Debug.WriteLine("---------------------------------")
+            Debug.WriteLine($"Passed: {passed}")
+            Debug.WriteLine($"Failed: {failed}")
+            Debug.WriteLine("=================================")
+
+        End Sub
+
+        Public Shared Sub TestArcSplitPoint()
+
+            Dim passed As Integer = 0
+            Dim failed As Integer = 0
+
+            Const tolerance As Double = 0.000000001
+            Const DegToRad As Double = Math.PI / 180.0
+            Const TwoPi As Double = Math.PI * 2.0
+
+            Dim check As Action(Of String,
+                                   Double, Double, Double,
+                                   Double, Double, Boolean,
+                                   Double, Boolean,
+                                   Double, Double) =
+                Sub(description,
+                    cx, cy, radius,
+                    startDeg, endDeg, clockwise,
+                    distance, expected,
+                    expectedX, expectedY)
+
+                    Dim x As Double
+                    Dim y As Double
+
+                    Dim actual As Boolean =
+                        TryGetArcSplitPoint(
+                            cx, cy, radius,
+                            startDeg * DegToRad,
+                            endDeg * DegToRad,
+                            clockwise,
+                            distance,
+                            x, y)
+
+                    Dim success As Boolean =
+                        actual = expected
+
+                    If success Then
+
+                        success =
+                            Math.Abs(x - expectedX) <= tolerance AndAlso
+                            Math.Abs(y - expectedY) <= tolerance
+
+                    End If
+
+                    If success Then
+                        passed += 1
+                    Else
+                        failed += 1
+                    End If
+
+                    Debug.WriteLine(
+                        $"{If(success, "PASS", "FAIL")} | " &
+                        $"{description} | " &
+                        $"Valid={actual} | " &
+                        $"X={x:F9} | Y={y:F9}")
+
+                End Sub
+
+            Debug.WriteLine("")
+            Debug.WriteLine("===== ARC SPLIT POINT TESTS =====")
+
+            Dim diagonal As Double = Math.Sqrt(2.0)
+
+            '-----------------------------------------
+            ' Standard arcs.
+            '-----------------------------------------
+
+            check("CCW quarter arc midpoint",
+                  0, 0, 2, 0, 90, False,
+                  Math.PI / 2.0, True,
+                  diagonal, diagonal)
+
+            check("CW quarter arc midpoint",
+                  0, 0, 2, 90, 0, True,
+                  Math.PI / 2.0, True,
+                  diagonal, diagonal)
+
+            check("CCW semicircle midpoint",
+                  0, 0, 2, 0, 180, False,
+                  Math.PI, True, 0, 2)
+
+            check("CW semicircle midpoint",
+                  0, 0, 2, 0, 180, True,
+                  Math.PI, True, 0, -2)
+
+            '-----------------------------------------
+            ' Major arcs.
+            '-----------------------------------------
+
+            check("CCW major arc midpoint",
+                  0, 0, 2, 90, 0, False,
+                  1.5 * Math.PI, True,
+                  -diagonal, -diagonal)
+
+            check("CW major arc midpoint",
+                  0, 0, 2, 0, 90, True,
+                  1.5 * Math.PI, True,
+                  -diagonal, -diagonal)
+
+            '-----------------------------------------
+            ' Distance from Start and End.
+            '-----------------------------------------
+
+            check("CCW distance from start",
+                  0, 0, 2, 0, 180, False,
+                  Math.PI / 2.0, True,
+                  diagonal, diagonal)
+
+            check("CCW distance from end",
+                  0, 0, 2, 0, 180, False,
+                  1.5 * Math.PI, True,
+                  -diagonal, diagonal)
+
+            check("CW distance from start",
+                  0, 0, 2, 0, 180, True,
+                  Math.PI / 2.0, True,
+                  diagonal, -diagonal)
+
+            check("CW distance from end",
+                  0, 0, 2, 0, 180, True,
+                  1.5 * Math.PI, True,
+                  -diagonal, -diagonal)
+
+            '-----------------------------------------
+            ' Zero-degree crossings.
+            '-----------------------------------------
+
+            check("CCW wraparound midpoint",
+                  0, 0, 2, 350, 10, False,
+                  20 * DegToRad, True, 2, 0)
+
+            check("CW wraparound midpoint",
+                  0, 0, 2, 10, 350, True,
+                  20 * DegToRad, True, 2, 0)
+
+            check("CCW negative start angle",
+                  0, 0, 2, -45, 45, False,
+                  Math.PI / 2.0, True, 2, 0)
+
+            check("CW negative end angle",
+                  0, 0, 2, 45, -45, True,
+                  Math.PI / 2.0, True, 2, 0)
+
+            check("CCW angles above 360",
+                  0, 0, 2, 360, 450, False,
+                  Math.PI / 2.0, True,
+                  diagonal, diagonal)
+
+            '-----------------------------------------
+            ' Translated geometry.
+            '-----------------------------------------
+
+            check("Translated arc",
+                  10, 20, 2, 0, 180, False,
+                  Math.PI, True, 10, 22)
+
+            check("Negative center coordinates",
+                  -10, -20, 2, 0, 180, True,
+                  Math.PI, True, -10, -22)
+
+            '-----------------------------------------
+            ' Full circles.
+            '-----------------------------------------
+
+            check("CCW circle midpoint",
+                  0, 0, 2, 0, 360, False,
+                  TwoPi, True, -2, 0)
+
+            check("CW circle midpoint",
+                  0, 0, 2, 360, 0, True,
+                  TwoPi, True, -2, 0)
+
+            check("CCW circle from start",
+                  0, 0, 2, 0, 360, False,
+                  Math.PI, True, 0, 2)
+
+            check("CW circle from start",
+                  0, 0, 2, 360, 0, True,
+                  Math.PI, True, 0, -2)
+
+            check("CCW circle from end",
+                  0, 0, 2, 0, 360, False,
+                  3.0 * Math.PI, True, 0, -2)
+
+            check("CW circle from end",
+                  0, 0, 2, 360, 0, True,
+                  3.0 * Math.PI, True, 0, 2)
+
+            check("Shifted CCW circle midpoint",
+                  0, 0, 2, 90, 450, False,
+                  TwoPi, True, 0, -2)
+
+            check("Shifted CW circle midpoint",
+                  0, 0, 2, 450, 90, True,
+                  TwoPi, True, 0, -2)
+
+            '-----------------------------------------
+            ' Invalid distances.
+            '-----------------------------------------
+
+            check("Zero distance",
+                  0, 0, 2, 0, 90, False,
+                  0, False, 0, 0)
+
+            check("Negative distance",
+                  0, 0, 2, 0, 90, False,
+                  -1, False, 0, 0)
+
+            check("Distance equals arc length",
+                  0, 0, 2, 0, 90, False,
+                  Math.PI, False, 0, 0)
+
+            check("Distance exceeds arc length",
+                  0, 0, 2, 0, 90, False,
+                  4, False, 0, 0)
+
+            check("Distance equals circumference",
+                  0, 0, 2, 0, 360, False,
+                  4.0 * Math.PI, False, 0, 0)
+
+            '-----------------------------------------
+            ' Degenerate geometry.
+            '-----------------------------------------
+
+            check("Zero radius",
+                  0, 0, 0, 0, 90, False,
+                  1, False, 0, 0)
+
+            check("Negative radius",
+                  0, 0, -2, 0, 90, False,
+                  1, False, 0, 0)
+
+            check("Zero CCW sweep",
+                  0, 0, 2, 90, 90, False,
+                  1, False, 0, 0)
+
+            check("Zero CW sweep",
+                  0, 0, 2, 90, 90, True,
+                  1, False, 0, 0)
+
+            '-----------------------------------------
+            ' Numerical endpoint protection.
+            '-----------------------------------------
+
+            check("Too close to arc start",
+                  0, 0, 2, 0, 90, False,
+                  0.0000000000001, False, 0, 0)
+
+            check("Too close to arc end",
+                  0, 0, 2, 0, 90, False,
+                  Math.PI - 0.0000000000001,
+                  False, 0, 0)
+
+            check("Valid short arc split",
+                  0, 0, 2, 0, 90, False,
+                  0.000001, True,
+                  2.0 * Math.Cos(0.0000005),
+                  2.0 * Math.Sin(0.0000005))
+
+            '-----------------------------------------
+            ' Invalid numerical values.
+            '-----------------------------------------
+
+            check("NaN distance",
+                  0, 0, 2, 0, 90, False,
+                  Double.NaN, False, 0, 0)
+
+            check("Infinite distance",
+                  0, 0, 2, 0, 90, False,
+                  Double.PositiveInfinity, False, 0, 0)
+
+            check("NaN radius",
+                  0, 0, Double.NaN, 0, 90, False,
+                  1, False, 0, 0)
+
+            check("Infinite radius",
+                  0, 0, Double.PositiveInfinity,
+                  0, 90, False,
+                  1, False, 0, 0)
+
+            check("NaN center",
+                  Double.NaN, 0, 2, 0, 90, False,
+                  1, False, 0, 0)
+
+            check("Infinite center",
+                  0, Double.PositiveInfinity,
+                  2, 0, 90, False,
+                  1, False, 0, 0)
+
+            check("NaN start angle",
+                  0, 0, 2, Double.NaN, 90, False,
+                  1, False, 0, 0)
+
+            check("Infinite end angle",
+                  0, 0, 2, 0,
+                  Double.PositiveInfinity, False,
+                  1, False, 0, 0)
+
+            Debug.WriteLine("---------------------------------")
+            Debug.WriteLine($"Passed: {passed}")
+            Debug.WriteLine($"Failed: {failed}")
+            Debug.WriteLine("=================================")
+
+        End Sub
+
+        Public Shared Function TryGetLineNearPointSplit(
+    startX As Double,
+    startY As Double,
+    endX As Double,
+    endY As Double,
+    nearX As Double,
+    nearY As Double,
+    ByRef splitX As Double,
+    ByRef splitY As Double) As Boolean
+
+            splitX = 0.0
+            splitY = 0.0
+
+            Const tolerance As Double = 0.000000000001
+
+            ' Validate the operator-entered Near Point.
+            If Double.IsNaN(nearX) OrElse
+               Double.IsInfinity(nearX) OrElse
+               Double.IsNaN(nearY) OrElse
+               Double.IsInfinity(nearY) Then
+
+                Return False
+
+            End If
+
+            ' Calculate the original line direction.
+            Dim dx As Double = endX - startX
+            Dim dy As Double = endY - startY
+
+            Dim length As Double =
+                Math.Sqrt(dx * dx + dy * dy)
+
+            ' Reject invalid or degenerate geometry.
+            If Double.IsNaN(length) OrElse
+               Double.IsInfinity(length) OrElse
+               length <= tolerance Then
+
+                Return False
+
+            End If
+
+            ' Normalize the original line direction.
+            Dim ux As Double = dx / length
+            Dim uy As Double = dy / length
+
+            ' Calculate the vector from the original
+            ' start point to the Near Point.
+            Dim vx As Double = nearX - startX
+            Dim vy As Double = nearY - startY
+
+            ' Project the Near Point onto the supporting line.
+            Dim distanceFromStart As Double =
+                vx * ux + vy * uy
+
+            ' Reuse the existing Split Point calculation
+            ' and its endpoint and numerical validation.
+            Return TryGetLineSplitPoint(
+                startX,
+                startY,
+                endX,
+                endY,
+                distanceFromStart,
+                splitX,
+                splitY)
+
+        End Function
+
+        Public Shared Sub TestLineNearPointSplit()
+
+            Dim passed As Integer = 0
+            Dim failed As Integer = 0
+
+            Const tolerance As Double = 0.000000001
+
+            Dim check As Action(Of String,
+                                   Double, Double,
+                                   Double, Double,
+                                   Double, Double,
+                                   Boolean, Double, Double) =
+                Sub(description,
+                    sx, sy, ex, ey,
+                    nearX, nearY,
+                    expected, expectedX, expectedY)
+
+                    Dim x As Double
+                    Dim y As Double
+
+                    Dim actual As Boolean =
+                        TryGetLineNearPointSplit(
+                            sx, sy,
+                            ex, ey,
+                            nearX, nearY,
+                            x, y)
+
+                    Dim success As Boolean =
+                        actual = expected
+
+                    If success Then
+
+                        success =
+                            Math.Abs(x - expectedX) <= tolerance AndAlso
+                            Math.Abs(y - expectedY) <= tolerance
+
+                    End If
+
+                    If success Then
+                        passed += 1
+                    Else
+                        failed += 1
+                    End If
+
+                    Debug.WriteLine(
+                        $"{If(success, "PASS", "FAIL")} | " &
+                        $"{description} | " &
+                        $"Valid={actual} | " &
+                        $"X={x:F9} | Y={y:F9}")
+
+                End Sub
+
+            Debug.WriteLine("")
+            Debug.WriteLine("===== LINE NEAR POINT SPLIT TESTS =====")
+
+            '-----------------------------------------
+            ' Horizontal lines.
+            '-----------------------------------------
+
+            check("Near point above horizontal line",
+                  0, 0, 10, 0,
+                  4, 3, True, 4, 0)
+
+            check("Near point below horizontal line",
+                  0, 0, 10, 0,
+                  7, -3, True, 7, 0)
+
+            check("Reversed horizontal line",
+                  10, 0, 0, 0,
+                  4, 3, True, 4, 0)
+
+            check("Near point already on horizontal line",
+                  0, 0, 10, 0,
+                  6, 0, True, 6, 0)
+
+            '-----------------------------------------
+            ' Vertical lines.
+            '-----------------------------------------
+
+            check("Near point left of vertical line",
+                  2, 0, 2, 10,
+                  -3, 4, True, 2, 4)
+
+            check("Near point right of vertical line",
+                  2, 0, 2, 10,
+                  7, 6, True, 2, 6)
+
+            check("Reversed vertical line",
+                  2, 10, 2, 0,
+                  7, 6, True, 2, 6)
+
+            '-----------------------------------------
+            ' Diagonal lines.
+            '-----------------------------------------
+
+            check("Diagonal projection",
+                  0, 0, 10, 10,
+                  6, 2, True, 4, 4)
+
+            check("Reversed diagonal projection",
+                  10, 10, 0, 0,
+                  6, 2, True, 4, 4)
+
+            check("Negative slope diagonal",
+                  0, 10, 10, 0,
+                  6, 6, True, 5, 5)
+
+            check("Three-four-five projection",
+                  0, 0, 6, 8,
+                  7, 1, True, 3, 4)
+
+            check("Translated diagonal",
+                  10, 20, 16, 28,
+                  17, 21, True, 13, 24)
+
+            check("Negative coordinates",
+                  -10, -10, 0, 0,
+                  -6, -2, True, -4, -4)
+
+            '-----------------------------------------
+            ' Projection outside original line.
+            '-----------------------------------------
+
+            check("Projection before start",
+                  0, 0, 10, 0,
+                  -2, 3, False, 0, 0)
+
+            check("Projection beyond end",
+                  0, 0, 10, 0,
+                  12, 3, False, 0, 0)
+
+            check("Reversed line before start",
+                  10, 0, 0, 0,
+                  12, 3, False, 0, 0)
+
+            check("Reversed line beyond end",
+                  10, 0, 0, 0,
+                  -2, 3, False, 0, 0)
+
+            check("Diagonal projection outside line",
+                  0, 0, 10, 10,
+                  12, 14, False, 0, 0)
+
+            '-----------------------------------------
+            ' Endpoint protection.
+            '-----------------------------------------
+
+            check("Near point exactly at start",
+                  0, 0, 10, 0,
+                  0, 0, False, 0, 0)
+
+            check("Near point exactly at end",
+                  0, 0, 10, 0,
+                  10, 0, False, 0, 0)
+
+            check("Projection onto start",
+                  0, 0, 10, 0,
+                  0, 5, False, 0, 0)
+
+            check("Projection onto end",
+                  0, 0, 10, 0,
+                  10, -5, False, 0, 0)
+
+            check("Projection too close to start",
+                  0, 0, 10, 0,
+                  0.0000000000001, 5,
+                  False, 0, 0)
+
+            check("Projection too close to end",
+                  0, 0, 10, 0,
+                  10.0 - 0.0000000000001, 5,
+                  False, 0, 0)
+
+            check("Valid short split",
+                  0, 0, 10, 0,
+                  0.000001, 5,
+                  True, 0.000001, 0)
+
+            '-----------------------------------------
+            ' Degenerate geometry.
+            '-----------------------------------------
+
+            check("Zero length line",
+                  2, 2, 2, 2,
+                  4, 5, False, 0, 0)
+
+            check("Near zero length line",
+                  0, 0, 0.0000000000001, 0,
+                  0.00000000000005, 1,
+                  False, 0, 0)
+
+            '-----------------------------------------
+            ' Invalid numerical values.
+            '-----------------------------------------
+
+            check("NaN Near Point X",
+                  0, 0, 10, 0,
+                  Double.NaN, 5, False, 0, 0)
+
+            check("NaN Near Point Y",
+                  0, 0, 10, 0,
+                  5, Double.NaN, False, 0, 0)
+
+            check("Infinite Near Point X",
+                  0, 0, 10, 0,
+                  Double.PositiveInfinity, 5,
+                  False, 0, 0)
+
+            check("Infinite Near Point Y",
+                  0, 0, 10, 0,
+                  5, Double.NegativeInfinity,
+                  False, 0, 0)
+
+            check("NaN original geometry",
+                  Double.NaN, 0, 10, 0,
+                  5, 5, False, 0, 0)
+
+            check("Infinite original geometry",
+                  0, 0, Double.PositiveInfinity, 0,
+                  5, 5, False, 0, 0)
+
+            '-----------------------------------------
+            ' Distant Near Points.
+            '-----------------------------------------
+
+            check("Distant perpendicular Near Point",
+                  0, 0, 10, 0,
+                  5, 1000000, True, 5, 0)
+
+            check("Distant Near Point outside line",
+                  0, 0, 10, 0,
+                  15, 1000000, False, 0, 0)
+
+            Debug.WriteLine("-------------------------------------")
+            Debug.WriteLine($"Passed: {passed}")
+            Debug.WriteLine($"Failed: {failed}")
+            Debug.WriteLine("=====================================")
+
+        End Sub
+
+        Public Shared Function TryGetArcNearPointSplit(
+    centerX As Double,
+    centerY As Double,
+    radius As Double,
+    startAngle As Double,
+    endAngle As Double,
+    isClockwise As Boolean,
+    nearX As Double,
+    nearY As Double,
+    ByRef splitX As Double,
+    ByRef splitY As Double) As Boolean
+
+            splitX = 0.0
+            splitY = 0.0
+
+            Const tolerance As Double = 0.000000000001
+            Const TwoPi As Double = Math.PI * 2.0
+
+            ' Validate the original circular geometry.
+            If Double.IsNaN(centerX) OrElse
+               Double.IsInfinity(centerX) OrElse
+               Double.IsNaN(centerY) OrElse
+               Double.IsInfinity(centerY) OrElse
+               Double.IsNaN(radius) OrElse
+               Double.IsInfinity(radius) OrElse
+               radius <= 0.0 Then
+
+                Return False
+
+            End If
+
+            ' Validate the operator-entered Near Point.
+            If Double.IsNaN(nearX) OrElse
+               Double.IsInfinity(nearX) OrElse
+               Double.IsNaN(nearY) OrElse
+               Double.IsInfinity(nearY) Then
+
+                Return False
+
+            End If
+
+            ' Determine the original directed sweep.
+            Dim sweep As Double =
+                GetDirectedArcSweep(
+                    startAngle,
+                    endAngle,
+                    isClockwise)
+
+            If Double.IsNaN(sweep) OrElse
+               Double.IsInfinity(sweep) OrElse
+               sweep <= tolerance Then
+
+                Return False
+
+            End If
+
+            ' Calculate the vector from the center
+            ' to the operator-entered Near Point.
+            Dim dx As Double = nearX - centerX
+            Dim dy As Double = nearY - centerY
+
+            If Double.IsNaN(dx) OrElse
+               Double.IsInfinity(dx) OrElse
+               Double.IsNaN(dy) OrElse
+               Double.IsInfinity(dy) Then
+
+                Return False
+
+            End If
+
+            ' A Near Point at the center has no
+            ' unique radial projection.
+            If dx = 0.0 AndAlso dy = 0.0 Then
+                Return False
+            End If
+
+            ' Determine the radial projection angle.
+            Dim nearAngle As Double =
+                Math.Atan2(dy, dx)
+
+            ' Normalize the original start angle.
+            Dim normalizedStart As Double =
+                startAngle Mod TwoPi
+
+            If normalizedStart < 0.0 Then
+                normalizedStart += TwoPi
+            End If
+
+            ' Calculate angular travel from the original
+            ' start in the original direction.
+            Dim angularDistance As Double
+
+            If isClockwise Then
+
+                angularDistance =
+                    normalizedStart - nearAngle
+
+            Else
+
+                angularDistance =
+                    nearAngle - normalizedStart
+
+            End If
+
+            angularDistance = angularDistance Mod TwoPi
+
+            If angularDistance < 0.0 Then
+                angularDistance += TwoPi
+            End If
+
+            ' Reject projections outside the actual arc
+            ' or onto either endpoint.
+            If angularDistance <= tolerance OrElse
+               sweep - angularDistance <= tolerance Then
+
+                Return False
+
+            End If
+
+            ' Convert angular travel into linear travel.
+            Dim distanceFromStart As Double =
+                radius * angularDistance
+
+            ' Reuse the existing Arc Split Point calculation
+            ' and its numerical validation.
+            Return TryGetArcSplitPoint(
+                centerX,
+                centerY,
+                radius,
+                startAngle,
+                endAngle,
+                isClockwise,
+                distanceFromStart,
+                splitX,
+                splitY)
+
+        End Function
+
+        Public Shared Sub TestArcNearPointSplit()
+
+            Dim passed As Integer = 0
+            Dim failed As Integer = 0
+
+            Const tolerance As Double = 0.000000001
+            Const DegToRad As Double = Math.PI / 180.0
+
+            Dim diagonal As Double = Math.Sqrt(2.0)
+
+            Dim check As Action(Of String,
+                                   Double, Double, Double,
+                                   Double, Double, Boolean,
+                                   Double, Double,
+                                   Boolean, Double, Double) =
+                Sub(description,
+                    cx, cy, radius,
+                    startDeg, endDeg, clockwise,
+                    nearX, nearY,
+                    expected, expectedX, expectedY)
+
+                    Dim x As Double
+                    Dim y As Double
+
+                    Dim actual As Boolean =
+                        TryGetArcNearPointSplit(
+                            cx, cy, radius,
+                            startDeg * DegToRad,
+                            endDeg * DegToRad,
+                            clockwise,
+                            nearX, nearY,
+                            x, y)
+
+                    Dim success As Boolean =
+                        actual = expected
+
+                    If success Then
+
+                        success =
+                            Math.Abs(x - expectedX) <= tolerance AndAlso
+                            Math.Abs(y - expectedY) <= tolerance
+
+                    End If
+
+                    If success Then
+                        passed += 1
+                    Else
+                        failed += 1
+                    End If
+
+                    Debug.WriteLine(
+                        $"{If(success, "PASS", "FAIL")} | " &
+                        $"{description} | " &
+                        $"Valid={actual} | " &
+                        $"X={x:F9} | Y={y:F9}")
+
+                End Sub
+
+            Debug.WriteLine("")
+            Debug.WriteLine("===== ARC NEAR POINT SPLIT TESTS =====")
+
+            '-----------------------------------------
+            ' Standard arcs.
+            '-----------------------------------------
+
+            check("CCW quarter arc",
+                  0, 0, 2, 0, 90, False,
+                  5, 5, True, diagonal, diagonal)
+
+            check("CW quarter arc",
+                  0, 0, 2, 90, 0, True,
+                  5, 5, True, diagonal, diagonal)
+
+            check("CCW semicircle",
+                  0, 0, 2, 0, 180, False,
+                  0, 5, True, 0, 2)
+
+            check("CW semicircle",
+                  0, 0, 2, 0, 180, True,
+                  0, -5, True, 0, -2)
+
+            '-----------------------------------------
+            ' Near Point radial position.
+            '-----------------------------------------
+
+            check("Near Point inside radius",
+                  0, 0, 2, 0, 90, False,
+                  0.5, 0.5, True, diagonal, diagonal)
+
+            check("Near Point outside radius",
+                  0, 0, 2, 0, 90, False,
+                  10, 10, True, diagonal, diagonal)
+
+            check("Near Point already on arc",
+                  0, 0, 2, 0, 90, False,
+                  diagonal, diagonal,
+                  True, diagonal, diagonal)
+
+            check("Distant radial Near Point",
+                  0, 0, 2, 0, 90, False,
+                  1000000, 1000000,
+                  True, diagonal, diagonal)
+
+            '-----------------------------------------
+            ' Major arcs.
+            '-----------------------------------------
+
+            check("CCW major arc",
+                  0, 0, 2, 90, 0, False,
+                  -5, -5, True, -diagonal, -diagonal)
+
+            check("CW major arc",
+                  0, 0, 2, 0, 90, True,
+                  -5, -5, True, -diagonal, -diagonal)
+
+            check("CCW major arc excluded quadrant",
+                  0, 0, 2, 90, 0, False,
+                  5, 5, False, 0, 0)
+
+            check("CW major arc excluded quadrant",
+                  0, 0, 2, 0, 90, True,
+                  5, 5, False, 0, 0)
+
+            '-----------------------------------------
+            ' Zero-degree crossings and shifted angles.
+            '-----------------------------------------
+
+            check("CCW wraparound",
+                  0, 0, 2, 350, 10, False,
+                  5, 0, True, 2, 0)
+
+            check("CW wraparound",
+                  0, 0, 2, 10, 350, True,
+                  5, 0, True, 2, 0)
+
+            check("CCW negative start",
+                  0, 0, 2, -45, 45, False,
+                  5, 0, True, 2, 0)
+
+            check("CW negative end",
+                  0, 0, 2, 45, -45, True,
+                  5, 0, True, 2, 0)
+
+            check("CCW shifted arc",
+                  0, 0, 2, 360, 450, False,
+                  5, 5, True, diagonal, diagonal)
+
+            check("CW shifted arc",
+                  0, 0, 2, 450, 360, True,
+                  5, 5, True, diagonal, diagonal)
+
+            '-----------------------------------------
+            ' Translated geometry.
+            '-----------------------------------------
+
+            check("Translated CCW arc",
+                  10, 20, 2, 0, 180, False,
+                  10, 30, True, 10, 22)
+
+            check("Translated CW arc",
+                  -10, -20, 2, 0, 180, True,
+                  -10, -30, True, -10, -22)
+
+            '-----------------------------------------
+            ' Full circles.
+            '-----------------------------------------
+
+            check("CCW circle upper quadrant",
+                  0, 0, 2, 0, 360, False,
+                  0, 5, True, 0, 2)
+
+            check("CCW circle lower quadrant",
+                  0, 0, 2, 0, 360, False,
+                  0, -5, True, 0, -2)
+
+            check("CW circle upper quadrant",
+                  0, 0, 2, 360, 0, True,
+                  0, 5, True, 0, 2)
+
+            check("CW circle lower quadrant",
+                  0, 0, 2, 360, 0, True,
+                  0, -5, True, 0, -2)
+
+            check("CCW circle opposite start",
+                  0, 0, 2, 0, 360, False,
+                  -5, 0, True, -2, 0)
+
+            check("CW circle opposite start",
+                  0, 0, 2, 360, 0, True,
+                  -5, 0, True, -2, 0)
+
+            check("CCW shifted full circle",
+                  0, 0, 2, 90, 450, False,
+                  0, -5, True, 0, -2)
+
+            check("CW shifted full circle",
+                  0, 0, 2, 450, 90, True,
+                  0, -5, True, 0, -2)
+
+            '-----------------------------------------
+            ' Projection outside original arc.
+            '-----------------------------------------
+
+            check("CCW projection before start",
+                  0, 0, 2, 0, 90, False,
+                  5, -5, False, 0, 0)
+
+            check("CCW projection beyond end",
+                  0, 0, 2, 0, 90, False,
+                  -5, 5, False, 0, 0)
+
+            check("CW projection before start",
+                  0, 0, 2, 90, 0, True,
+                  -5, 5, False, 0, 0)
+
+            check("CW projection beyond end",
+                  0, 0, 2, 90, 0, True,
+                  5, -5, False, 0, 0)
+
+            '-----------------------------------------
+            ' Endpoint protection.
+            '-----------------------------------------
+
+            check("CCW projection onto start",
+                  0, 0, 2, 0, 90, False,
+                  5, 0, False, 0, 0)
+
+            check("CCW projection onto end",
+                  0, 0, 2, 0, 90, False,
+                  0, 5, False, 0, 0)
+
+            check("CW projection onto start",
+                  0, 0, 2, 90, 0, True,
+                  0, 5, False, 0, 0)
+
+            check("CW projection onto end",
+                  0, 0, 2, 90, 0, True,
+                  5, 0, False, 0, 0)
+
+            check("CCW circle projection onto start",
+                  0, 0, 2, 0, 360, False,
+                  5, 0, False, 0, 0)
+
+            check("CW circle projection onto start",
+                  0, 0, 2, 360, 0, True,
+                  5, 0, False, 0, 0)
+
+            check("Projection too close to start",
+                  0, 0, 2, 0, 90, False,
+                  1, 0.0000000000001,
+                  False, 0, 0)
+
+            check("Projection too close to end",
+                  0, 0, 2, 0, 90, False,
+                  0.0000000000001, 1,
+                  False, 0, 0)
+
+            check("Valid short angular split",
+                  0, 0, 2, 0, 90, False,
+                  Math.Cos(0.000001),
+                  Math.Sin(0.000001),
+                  True,
+                  2 * Math.Cos(0.000001),
+                  2 * Math.Sin(0.000001))
+
+            '-----------------------------------------
+            ' Ambiguous center projections.
+            '-----------------------------------------
+
+            check("Near Point at arc center",
+                  0, 0, 2, 0, 90, False,
+                  0, 0, False, 0, 0)
+
+            check("Near Point at circle center",
+                  0, 0, 2, 0, 360, False,
+                  0, 0, False, 0, 0)
+
+            check("Near Point at translated center",
+                  10, 20, 2, 0, 360, False,
+                  10, 20, False, 0, 0)
+
+            '-----------------------------------------
+            ' Degenerate geometry.
+            '-----------------------------------------
+
+            check("Zero radius",
+                  0, 0, 0, 0, 90, False,
+                  5, 5, False, 0, 0)
+
+            check("Negative radius",
+                  0, 0, -2, 0, 90, False,
+                  5, 5, False, 0, 0)
+
+            check("CCW zero sweep",
+                  0, 0, 2, 45, 45, False,
+                  5, 5, False, 0, 0)
+
+            check("CW zero sweep",
+                  0, 0, 2, 45, 45, True,
+                  5, 5, False, 0, 0)
+
+            '-----------------------------------------
+            ' Invalid numerical values.
+            '-----------------------------------------
+
+            check("NaN Near Point X",
+                  0, 0, 2, 0, 90, False,
+                  Double.NaN, 5, False, 0, 0)
+
+            check("NaN Near Point Y",
+                  0, 0, 2, 0, 90, False,
+                  5, Double.NaN, False, 0, 0)
+
+            check("Infinite Near Point X",
+                  0, 0, 2, 0, 90, False,
+                  Double.PositiveInfinity, 5,
+                  False, 0, 0)
+
+            check("Infinite Near Point Y",
+                  0, 0, 2, 0, 90, False,
+                  5, Double.NegativeInfinity,
+                  False, 0, 0)
+
+            check("NaN radius",
+                  0, 0, Double.NaN, 0, 90, False,
+                  5, 5, False, 0, 0)
+
+            check("Infinite radius",
+                  0, 0, Double.PositiveInfinity,
+                  0, 90, False,
+                  5, 5, False, 0, 0)
+
+            check("NaN center X",
+                  Double.NaN, 0, 2, 0, 90, False,
+                  5, 5, False, 0, 0)
+
+            check("Infinite center Y",
+                  0, Double.PositiveInfinity,
+                  2, 0, 90, False,
+                  5, 5, False, 0, 0)
+
+            check("NaN start angle",
+                  0, 0, 2, Double.NaN, 90, False,
+                  5, 5, False, 0, 0)
+
+            check("Infinite end angle",
+                  0, 0, 2, 0,
+                  Double.PositiveInfinity, False,
+                  5, 5, False, 0, 0)
+
+            Debug.WriteLine("-------------------------------------")
+            Debug.WriteLine($"Passed: {passed}")
+            Debug.WriteLine($"Failed: {failed}")
+            Debug.WriteLine("=====================================")
+
+        End Sub
+
+        Public Shared Function IsPointOnSplitLine(
+    startX As Double,
+    startY As Double,
+    endX As Double,
+    endY As Double,
+    pointX As Double,
+    pointY As Double,
+    Optional includeEndpoints As Boolean = True) As Boolean
+
+            Const tolerance As Double = 0.000000000001
+
+            ' Validate the candidate intersection.
+            If Double.IsNaN(pointX) OrElse
+               Double.IsInfinity(pointX) OrElse
+               Double.IsNaN(pointY) OrElse
+               Double.IsInfinity(pointY) Then
+
+                Return False
+
+            End If
+
+            ' Calculate the original line length.
+            Dim dx As Double = endX - startX
+            Dim dy As Double = endY - startY
+
+            Dim length As Double =
+                Math.Sqrt(dx * dx + dy * dy)
+
+            ' Reject invalid or degenerate geometry.
+            If Double.IsNaN(length) OrElse
+               Double.IsInfinity(length) OrElse
+               length <= tolerance Then
+
+                Return False
+
+            End If
+
+            ' Normalize the original line direction.
+            Dim ux As Double = dx / length
+            Dim uy As Double = dy / length
+
+            ' Calculate the vector from the original
+            ' Start to the candidate intersection.
+            Dim vx As Double = pointX - startX
+            Dim vy As Double = pointY - startY
+
+            ' Calculate distance along the original line.
+            Dim distanceFromStart As Double =
+                vx * ux + vy * uy
+
+            ' Calculate perpendicular distance from
+            ' the supporting line.
+            Dim perpendicularDistance As Double =
+                Math.Abs(vx * uy - vy * ux)
+
+            If Double.IsNaN(distanceFromStart) OrElse
+               Double.IsInfinity(distanceFromStart) OrElse
+               Double.IsNaN(perpendicularDistance) OrElse
+               Double.IsInfinity(perpendicularDistance) Then
+
+                Return False
+
+            End If
+
+            ' Reject points that are not on the
+            ' original supporting line.
+            If perpendicularDistance > tolerance Then
+                Return False
+            End If
+
+            If includeEndpoints Then
+
+                ' Intersector validation.
+                Return distanceFromStart >= -tolerance AndAlso
+                       distanceFromStart <= length + tolerance
+
+            Else
+
+                ' Target validation.
+                Return distanceFromStart > tolerance AndAlso
+                       length - distanceFromStart > tolerance
+
+            End If
+
+        End Function
+
+        Public Shared Sub TestSplitLineBoundary()
+
+            Dim passed As Integer = 0
+            Dim failed As Integer = 0
+
+            Dim check As Action(Of String,
+                                   Double, Double,
+                                   Double, Double,
+                                   Double, Double,
+                                   Boolean, Boolean) =
+                Sub(description,
+                    sx, sy, ex, ey,
+                    px, py,
+                    includeEndpoints, expected)
+
+                    Dim actual As Boolean =
+                        IsPointOnSplitLine(
+                            sx, sy,
+                            ex, ey,
+                            px, py,
+                            includeEndpoints)
+
+                    Dim success As Boolean =
+                        actual = expected
+
+                    If success Then
+                        passed += 1
+                    Else
+                        failed += 1
+                    End If
+
+                    Debug.WriteLine(
+                        $"{If(success, "PASS", "FAIL")} | " &
+                        $"{description} | " &
+                        $"IncludeEndpoints={includeEndpoints} | " &
+                        $"Expected={expected} | Actual={actual}")
+
+                End Sub
+
+            Debug.WriteLine("")
+            Debug.WriteLine("===== SPLIT LINE BOUNDARY TESTS =====")
+
+            '-----------------------------------------
+            ' Horizontal lines.
+            '-----------------------------------------
+
+            check("Horizontal target interior",
+                  0, 0, 10, 0,
+                  5, 0, False, True)
+
+            check("Horizontal intersector interior",
+                  0, 0, 10, 0,
+                  5, 0, True, True)
+
+            check("Reversed horizontal target",
+                  10, 0, 0, 0,
+                  5, 0, False, True)
+
+            check("Reversed horizontal intersector",
+                  10, 0, 0, 0,
+                  5, 0, True, True)
+
+            '-----------------------------------------
+            ' Vertical lines.
+            '-----------------------------------------
+
+            check("Vertical target interior",
+                  2, 0, 2, 10,
+                  2, 5, False, True)
+
+            check("Vertical intersector interior",
+                  2, 0, 2, 10,
+                  2, 5, True, True)
+
+            check("Reversed vertical target",
+                  2, 10, 2, 0,
+                  2, 5, False, True)
+
+            check("Reversed vertical intersector",
+                  2, 10, 2, 0,
+                  2, 5, True, True)
+
+            '-----------------------------------------
+            ' Diagonal and translated lines.
+            '-----------------------------------------
+
+            check("Positive slope diagonal",
+                  0, 0, 10, 10,
+                  4, 4, False, True)
+
+            check("Negative slope diagonal",
+                  0, 10, 10, 0,
+                  4, 6, False, True)
+
+            check("Reversed diagonal",
+                  10, 10, 0, 0,
+                  4, 4, False, True)
+
+            check("Three-four-five diagonal",
+                  0, 0, 6, 8,
+                  3, 4, False, True)
+
+            check("Translated diagonal",
+                  10, 20, 16, 28,
+                  13, 24, False, True)
+
+            check("Negative coordinate diagonal",
+                  -10, -10, 0, 0,
+                  -4, -4, False, True)
+
+            check("Large translated diagonal",
+                  1000000, 2000000,
+                  1000006, 2000008,
+                  1000003, 2000004,
+                  False, True)
+
+            '-----------------------------------------
+            ' Target endpoint protection.
+            '-----------------------------------------
+
+            check("Target Start endpoint",
+                  0, 0, 10, 0,
+                  0, 0, False, False)
+
+            check("Target End endpoint",
+                  0, 0, 10, 0,
+                  10, 0, False, False)
+
+            check("Reversed target Start endpoint",
+                  10, 0, 0, 0,
+                  10, 0, False, False)
+
+            check("Reversed target End endpoint",
+                  10, 0, 0, 0,
+                  0, 0, False, False)
+
+            check("Diagonal target Start endpoint",
+                  0, 0, 6, 8,
+                  0, 0, False, False)
+
+            check("Diagonal target End endpoint",
+                  0, 0, 6, 8,
+                  6, 8, False, False)
+
+            '-----------------------------------------
+            ' Intersector endpoint acceptance.
+            '-----------------------------------------
+
+            check("Intersector Start endpoint",
+                  0, 0, 10, 0,
+                  0, 0, True, True)
+
+            check("Intersector End endpoint",
+                  0, 0, 10, 0,
+                  10, 0, True, True)
+
+            check("Reversed intersector Start endpoint",
+                  10, 0, 0, 0,
+                  10, 0, True, True)
+
+            check("Reversed intersector End endpoint",
+                  10, 0, 0, 0,
+                  0, 0, True, True)
+
+            check("Diagonal intersector Start endpoint",
+                  0, 0, 6, 8,
+                  0, 0, True, True)
+
+            check("Diagonal intersector End endpoint",
+                  0, 0, 6, 8,
+                  6, 8, True, True)
+
+            '-----------------------------------------
+            ' Supporting line extensions.
+            '-----------------------------------------
+
+            check("Target before Start",
+                  0, 0, 10, 0,
+                  -1, 0, False, False)
+
+            check("Target beyond End",
+                  0, 0, 10, 0,
+                  11, 0, False, False)
+
+            check("Intersector before Start",
+                  0, 0, 10, 0,
+                  -1, 0, True, False)
+
+            check("Intersector beyond End",
+                  0, 0, 10, 0,
+                  11, 0, True, False)
+
+            check("Reversed intersector extension",
+                  10, 0, 0, 0,
+                  11, 0, True, False)
+
+            check("Diagonal intersector extension",
+                  0, 0, 6, 8,
+                  9, 12, True, False)
+
+            '-----------------------------------------
+            ' Points off supporting line.
+            '-----------------------------------------
+
+            check("Point above horizontal target",
+                  0, 0, 10, 0,
+                  5, 1, False, False)
+
+            check("Point below horizontal intersector",
+                  0, 0, 10, 0,
+                  5, -1, True, False)
+
+            check("Point off vertical line",
+                  2, 0, 2, 10,
+                  3, 5, True, False)
+
+            check("Point off diagonal line",
+                  0, 0, 10, 10,
+                  4, 5, False, False)
+
+            '-----------------------------------------
+            ' Numerical tolerance.
+            '-----------------------------------------
+
+            check("Target too close to Start",
+                  0, 0, 10, 0,
+                  0.0000000000001, 0,
+                  False, False)
+
+            check("Target too close to End",
+                  0, 0, 10, 0,
+                  10.0 - 0.0000000000001, 0,
+                  False, False)
+
+            check("Valid short target split",
+                  0, 0, 10, 0,
+                  0.000001, 0,
+                  False, True)
+
+            check("Intersector Start numerical rounding",
+                  0, 0, 10, 0,
+                  -0.0000000000001, 0,
+                  True, True)
+
+            check("Intersector End numerical rounding",
+                  0, 0, 10, 0,
+                  10.0 + 0.0000000000001, 0,
+                  True, True)
+
+            check("Intersector outside endpoint tolerance",
+                  0, 0, 10, 0,
+                  -0.000000001, 0,
+                  True, False)
+
+            check("Within perpendicular tolerance",
+                  0, 0, 10, 0,
+                  5, 0.0000000000001,
+                  False, True)
+
+            check("Outside perpendicular tolerance",
+                  0, 0, 10, 0,
+                  5, 0.000000001,
+                  False, False)
+
+            '-----------------------------------------
+            ' Degenerate geometry.
+            '-----------------------------------------
+
+            check("Zero length target",
+                  2, 2, 2, 2,
+                  2, 2, False, False)
+
+            check("Zero length intersector",
+                  2, 2, 2, 2,
+                  2, 2, True, False)
+
+            check("Near zero length line",
+                  0, 0, 0.0000000000001, 0,
+                  0.00000000000005, 0,
+                  True, False)
+
+            '-----------------------------------------
+            ' Invalid numerical values.
+            '-----------------------------------------
+
+            check("NaN candidate X",
+                  0, 0, 10, 0,
+                  Double.NaN, 0,
+                  True, False)
+
+            check("NaN candidate Y",
+                  0, 0, 10, 0,
+                  5, Double.NaN,
+                  True, False)
+
+            check("Infinite candidate X",
+                  0, 0, 10, 0,
+                  Double.PositiveInfinity, 0,
+                  True, False)
+
+            check("Infinite candidate Y",
+                  0, 0, 10, 0,
+                  5, Double.NegativeInfinity,
+                  True, False)
+
+            check("NaN original geometry",
+                  Double.NaN, 0, 10, 0,
+                  5, 0, True, False)
+
+            check("Infinite original geometry",
+                  0, 0, Double.PositiveInfinity, 0,
+                  5, 0, True, False)
+
+            Debug.WriteLine("-------------------------------------")
+            Debug.WriteLine($"Passed: {passed}")
+            Debug.WriteLine($"Failed: {failed}")
+            Debug.WriteLine("=====================================")
+
+        End Sub
+
+        Public Shared Function IsPointOnSplitArc(
+    centerX As Double,
+    centerY As Double,
+    radius As Double,
+    startAngle As Double,
+    endAngle As Double,
+    isClockwise As Boolean,
+    pointX As Double,
+    pointY As Double,
+    Optional includeEndpoints As Boolean = True) As Boolean
+
+            Const tolerance As Double = 0.000000000001
+            Const TwoPi As Double = Math.PI * 2.0
+
+            ' Validate the original circular geometry.
+            If Double.IsNaN(centerX) OrElse
+               Double.IsInfinity(centerX) OrElse
+               Double.IsNaN(centerY) OrElse
+               Double.IsInfinity(centerY) OrElse
+               Double.IsNaN(radius) OrElse
+               Double.IsInfinity(radius) OrElse
+               radius <= 0.0 Then
+
+                Return False
+
+            End If
+
+            ' Validate the candidate intersection.
+            If Double.IsNaN(pointX) OrElse
+               Double.IsInfinity(pointX) OrElse
+               Double.IsNaN(pointY) OrElse
+               Double.IsInfinity(pointY) Then
+
+                Return False
+
+            End If
+
+            ' Determine the original directed sweep.
+            Dim sweep As Double =
+                GetDirectedArcSweep(
+                    startAngle,
+                    endAngle,
+                    isClockwise)
+
+            If Double.IsNaN(sweep) OrElse
+               Double.IsInfinity(sweep) OrElse
+               sweep <= tolerance Then
+
+                Return False
+
+            End If
+
+            ' Reject degenerate circular geometry.
+            Dim length As Double = radius * sweep
+
+            If Double.IsNaN(length) OrElse
+               Double.IsInfinity(length) OrElse
+               length <= tolerance Then
+
+                Return False
+
+            End If
+
+            ' Calculate the vector from the original
+            ' center to the candidate intersection.
+            Dim dx As Double = pointX - centerX
+            Dim dy As Double = pointY - centerY
+
+            Dim radialDistance As Double =
+                Math.Sqrt(dx * dx + dy * dy)
+
+            If Double.IsNaN(radialDistance) OrElse
+               Double.IsInfinity(radialDistance) OrElse
+               radialDistance <= 0.0 Then
+
+                Return False
+
+            End If
+
+            ' Reject points that do not lie on the
+            ' original supporting circle.
+            If Math.Abs(radialDistance - radius) >
+               tolerance Then
+
+                Return False
+
+            End If
+
+            ' A full circle has no angular boundary.
+            ' Retain intersections at its starting
+            ' position for subsequent split processing.
+            If sweep >= TwoPi - tolerance Then
+                Return True
+            End If
+
+            ' Determine the candidate intersection angle.
+            Dim pointAngle As Double =
+                Math.Atan2(dy, dx)
+
+            ' Normalize the original start angle.
+            Dim normalizedStart As Double =
+                startAngle Mod TwoPi
+
+            If normalizedStart < 0.0 Then
+                normalizedStart += TwoPi
+            End If
+
+            ' Calculate angular travel from the original
+            ' Start in the original direction.
+            Dim angularDistance As Double
+
+            If isClockwise Then
+
+                angularDistance =
+                    normalizedStart - pointAngle
+
+            Else
+
+                angularDistance =
+                    pointAngle - normalizedStart
+
+            End If
+
+            angularDistance = angularDistance Mod TwoPi
+
+            If angularDistance < 0.0 Then
+                angularDistance += TwoPi
+            End If
+
+            ' Determine whether the candidate is at
+            ' either original endpoint.
+            Dim atStart As Boolean =
+                angularDistance <= tolerance OrElse
+                TwoPi - angularDistance <= tolerance
+
+            Dim atEnd As Boolean =
+                Math.Abs(sweep - angularDistance) <= tolerance
+
+            If atStart OrElse atEnd Then
+                Return includeEndpoints
+            End If
+
+            ' Reject candidates outside the actual sweep.
+            If angularDistance >= sweep Then
+                Return False
+            End If
+
+            If Not includeEndpoints Then
+
+                ' Protect against zero-length or
+                ' numerically insignificant split geometry.
+                Dim distanceFromStart As Double =
+                    radius * angularDistance
+
+                Dim distanceFromEnd As Double =
+                    radius * (sweep - angularDistance)
+
+                If distanceFromStart <= tolerance OrElse
+                   distanceFromEnd <= tolerance Then
+
+                    Return False
+
+                End If
+
+            End If
+
+            Return True
+
+        End Function
+
+        Public Shared Sub TestSplitArcBoundary()
+
+            Dim passed As Integer = 0
+            Dim failed As Integer = 0
+
+            Const DegToRad As Double = Math.PI / 180.0
+
+            Dim diagonal As Double = Math.Sqrt(2.0)
+
+            Dim check As Action(Of String,
+                                   Double, Double, Double,
+                                   Double, Double, Boolean,
+                                   Double, Double,
+                                   Boolean, Boolean) =
+                Sub(description,
+                    cx, cy, radius,
+                    startDeg, endDeg, clockwise,
+                    px, py,
+                    includeEndpoints, expected)
+
+                    Dim actual As Boolean =
+                        IsPointOnSplitArc(
+                            cx, cy, radius,
+                            startDeg * DegToRad,
+                            endDeg * DegToRad,
+                            clockwise,
+                            px, py,
+                            includeEndpoints)
+
+                    Dim success As Boolean =
+                        actual = expected
+
+                    If success Then
+                        passed += 1
+                    Else
+                        failed += 1
+                    End If
+
+                    Debug.WriteLine(
+                        $"{If(success, "PASS", "FAIL")} | " &
+                        $"{description} | " &
+                        $"IncludeEndpoints={includeEndpoints} | " &
+                        $"Expected={expected} | Actual={actual}")
+
+                End Sub
+
+            Debug.WriteLine("")
+            Debug.WriteLine("===== SPLIT ARC BOUNDARY TESTS =====")
+
+            '-----------------------------------------
+            ' Standard arcs.
+            '-----------------------------------------
+
+            check("CCW quarter arc target",
+                  0, 0, 2, 0, 90, False,
+                  diagonal, diagonal, False, True)
+
+            check("CCW quarter arc intersector",
+                  0, 0, 2, 0, 90, False,
+                  diagonal, diagonal, True, True)
+
+            check("CW quarter arc target",
+                  0, 0, 2, 90, 0, True,
+                  diagonal, diagonal, False, True)
+
+            check("CW quarter arc intersector",
+                  0, 0, 2, 90, 0, True,
+                  diagonal, diagonal, True, True)
+
+            check("CCW semicircle target",
+                  0, 0, 2, 0, 180, False,
+                  0, 2, False, True)
+
+            check("CW semicircle target",
+                  0, 0, 2, 0, 180, True,
+                  0, -2, False, True)
+
+            '-----------------------------------------
+            ' Major arcs.
+            '-----------------------------------------
+
+            check("CCW major arc interior",
+                  0, 0, 2, 90, 0, False,
+                  -diagonal, -diagonal, False, True)
+
+            check("CW major arc interior",
+                  0, 0, 2, 0, 90, True,
+                  -diagonal, -diagonal, False, True)
+
+            check("CCW major arc excluded quadrant",
+                  0, 0, 2, 90, 0, False,
+                  diagonal, diagonal, True, False)
+
+            check("CW major arc excluded quadrant",
+                  0, 0, 2, 0, 90, True,
+                  diagonal, diagonal, True, False)
+
+            '-----------------------------------------
+            ' Zero-degree crossings and shifted angles.
+            '-----------------------------------------
+
+            check("CCW wraparound interior",
+                  0, 0, 2, 350, 10, False,
+                  2, 0, False, True)
+
+            check("CW wraparound interior",
+                  0, 0, 2, 10, 350, True,
+                  2, 0, False, True)
+
+            check("CCW negative start",
+                  0, 0, 2, -45, 45, False,
+                  2, 0, False, True)
+
+            check("CW negative end",
+                  0, 0, 2, 45, -45, True,
+                  2, 0, False, True)
+
+            check("CCW shifted arc",
+                  0, 0, 2, 360, 450, False,
+                  diagonal, diagonal, False, True)
+
+            check("CW shifted arc",
+                  0, 0, 2, 450, 360, True,
+                  diagonal, diagonal, False, True)
+
+            check("CCW wraparound outside sweep",
+                  0, 0, 2, 350, 10, False,
+                  -2, 0, True, False)
+
+            check("CW wraparound outside sweep",
+                  0, 0, 2, 10, 350, True,
+                  -2, 0, True, False)
+
+            '-----------------------------------------
+            ' Translated geometry.
+            '-----------------------------------------
+
+            check("Translated CCW arc",
+                  10, 20, 2, 0, 180, False,
+                  10, 22, False, True)
+
+            check("Translated CW arc",
+                  -10, -20, 2, 0, 180, True,
+                  -10, -22, False, True)
+
+            check("Large translated arc",
+                  1000000, 2000000,
+                  2, 0, 180, False,
+                  1000000, 2000002,
+                  False, True)
+
+            '-----------------------------------------
+            ' Target endpoint protection.
+            '-----------------------------------------
+
+            check("CCW target Start",
+                  0, 0, 2, 0, 90, False,
+                  2, 0, False, False)
+
+            check("CCW target End",
+                  0, 0, 2, 0, 90, False,
+                  0, 2, False, False)
+
+            check("CW target Start",
+                  0, 0, 2, 90, 0, True,
+                  0, 2, False, False)
+
+            check("CW target End",
+                  0, 0, 2, 90, 0, True,
+                  2, 0, False, False)
+
+            check("CCW wraparound target Start",
+                  0, 0, 2, 350, 10, False,
+                  2 * Math.Cos(350 * DegToRad),
+                  2 * Math.Sin(350 * DegToRad),
+                  False, False)
+
+            check("CW wraparound target End",
+                  0, 0, 2, 10, 350, True,
+                  2 * Math.Cos(350 * DegToRad),
+                  2 * Math.Sin(350 * DegToRad),
+                  False, False)
+
+            '-----------------------------------------
+            ' Intersector endpoint acceptance.
+            '-----------------------------------------
+
+            check("CCW intersector Start",
+                  0, 0, 2, 0, 90, False,
+                  2, 0, True, True)
+
+            check("CCW intersector End",
+                  0, 0, 2, 0, 90, False,
+                  0, 2, True, True)
+
+            check("CW intersector Start",
+                  0, 0, 2, 90, 0, True,
+                  0, 2, True, True)
+
+            check("CW intersector End",
+                  0, 0, 2, 90, 0, True,
+                  2, 0, True, True)
+
+            check("CCW wraparound intersector Start",
+                  0, 0, 2, 350, 10, False,
+                  2 * Math.Cos(350 * DegToRad),
+                  2 * Math.Sin(350 * DegToRad),
+                  True, True)
+
+            check("CW wraparound intersector End",
+                  0, 0, 2, 10, 350, True,
+                  2 * Math.Cos(350 * DegToRad),
+                  2 * Math.Sin(350 * DegToRad),
+                  True, True)
+
+            '-----------------------------------------
+            ' Full-circle candidate retention.
+            '-----------------------------------------
+
+            check("CCW circle target at 3 o'clock",
+                  0, 0, 2, 0, 360, False,
+                  2, 0, False, True)
+
+            check("CW circle target at 3 o'clock",
+                  0, 0, 2, 360, 0, True,
+                  2, 0, False, True)
+
+            check("CCW circle intersector at 3 o'clock",
+                  0, 0, 2, 0, 360, False,
+                  2, 0, True, True)
+
+            check("CW circle intersector at 3 o'clock",
+                  0, 0, 2, 360, 0, True,
+                  2, 0, True, True)
+
+            check("CCW circle upper quadrant",
+                  0, 0, 2, 0, 360, False,
+                  0, 2, False, True)
+
+            check("CCW circle lower quadrant",
+                  0, 0, 2, 0, 360, False,
+                  0, -2, False, True)
+
+            check("CW circle upper quadrant",
+                  0, 0, 2, 360, 0, True,
+                  0, 2, False, True)
+
+            check("CW circle lower quadrant",
+                  0, 0, 2, 360, 0, True,
+                  0, -2, False, True)
+
+            check("CCW circle opposite Start",
+                  0, 0, 2, 0, 360, False,
+                  -2, 0, False, True)
+
+            check("CW circle opposite Start",
+                  0, 0, 2, 360, 0, True,
+                  -2, 0, False, True)
+
+            check("CCW shifted circle at Start",
+                  0, 0, 2, 90, 450, False,
+                  0, 2, False, True)
+
+            check("CW shifted circle at Start",
+                  0, 0, 2, 450, 90, True,
+                  0, 2, False, True)
+
+            '-----------------------------------------
+            ' Outside actual arc boundaries.
+            '-----------------------------------------
+
+            check("CCW target before Start",
+                  0, 0, 2, 0, 90, False,
+                  diagonal, -diagonal, False, False)
+
+            check("CCW target beyond End",
+                  0, 0, 2, 0, 90, False,
+                  -diagonal, diagonal, False, False)
+
+            check("CW intersector before Start",
+                  0, 0, 2, 90, 0, True,
+                  -diagonal, diagonal, True, False)
+
+            check("CW intersector beyond End",
+                  0, 0, 2, 90, 0, True,
+                  diagonal, -diagonal, True, False)
+
+            '-----------------------------------------
+            ' Radial boundary validation.
+            '-----------------------------------------
+
+            check("Arc point inside radius",
+                  0, 0, 2, 0, 180, False,
+                  0, 1, False, False)
+
+            check("Arc point outside radius",
+                  0, 0, 2, 0, 180, False,
+                  0, 3, True, False)
+
+            check("Circle point inside radius",
+                  0, 0, 2, 0, 360, False,
+                  1, 0, False, False)
+
+            check("Circle point outside radius",
+                  0, 0, 2, 0, 360, False,
+                  3, 0, True, False)
+
+            check("Point at arc center",
+                  0, 0, 2, 0, 90, False,
+                  0, 0, True, False)
+
+            check("Point at circle center",
+                  0, 0, 2, 0, 360, False,
+                  0, 0, False, False)
+
+            '-----------------------------------------
+            ' Numerical tolerance.
+            '-----------------------------------------
+
+            check("Target too close to Start",
+                  0, 0, 2, 0, 90, False,
+                  2 * Math.Cos(0.0000000000001),
+                  2 * Math.Sin(0.0000000000001),
+                  False, False)
+
+            check("Target too close to End",
+                  0, 0, 2, 0, 90, False,
+                  2 * Math.Cos(Math.PI / 2 - 0.0000000000001),
+                  2 * Math.Sin(Math.PI / 2 - 0.0000000000001),
+                  False, False)
+
+            check("Valid short angular split",
+                  0, 0, 2, 0, 90, False,
+                  2 * Math.Cos(0.000001),
+                  2 * Math.Sin(0.000001),
+                  False, True)
+
+            check("Intersector Start numerical rounding",
+                  0, 0, 2, 0, 90, False,
+                  2 * Math.Cos(-0.0000000000001),
+                  2 * Math.Sin(-0.0000000000001),
+                  True, True)
+
+            check("Intersector End numerical rounding",
+                  0, 0, 2, 0, 90, False,
+                  2 * Math.Cos(Math.PI / 2 + 0.0000000000001),
+                  2 * Math.Sin(Math.PI / 2 + 0.0000000000001),
+                  True, True)
+
+            check("Within radial tolerance",
+                  0, 0, 2, 0, 180, False,
+                  0, 2 + 0.0000000000001,
+                  False, True)
+
+            check("Outside radial tolerance",
+                  0, 0, 2, 0, 180, False,
+                  0, 2 + 0.000000001,
+                  False, False)
+
+            check("Outside angular tolerance",
+                  0, 0, 2, 0, 90, False,
+                  2 * Math.Cos(-0.000000001),
+                  2 * Math.Sin(-0.000000001),
+                  True, False)
+
+            check("Target insufficient linear travel",
+                  0, 0, 0.001, 0, 90, False,
+                  0.001 * Math.Cos(0.0000000001),
+                  0.001 * Math.Sin(0.0000000001),
+                  False, False)
+
+            '-----------------------------------------
+            ' Degenerate geometry.
+            '-----------------------------------------
+
+            check("Zero radius",
+                  0, 0, 0, 0, 90, False,
+                  0, 0, True, False)
+
+            check("Negative radius",
+                  0, 0, -2, 0, 90, False,
+                  0, 2, True, False)
+
+            check("CCW zero sweep",
+                  0, 0, 2, 45, 45, False,
+                  diagonal, diagonal, True, False)
+
+            check("CW zero sweep",
+                  0, 0, 2, 45, 45, True,
+                  diagonal, diagonal, True, False)
+
+            check("Numerically insignificant arc length",
+                  0, 0, 0.0000000000001, 0, 90, False,
+                  0, 0.0000000000001, True, False)
+
+            '-----------------------------------------
+            ' Invalid numerical values.
+            '-----------------------------------------
+
+            check("NaN candidate X",
+                  0, 0, 2, 0, 90, False,
+                  Double.NaN, 0, True, False)
+
+            check("NaN candidate Y",
+                  0, 0, 2, 0, 90, False,
+                  0, Double.NaN, True, False)
+
+            check("Infinite candidate X",
+                  0, 0, 2, 0, 90, False,
+                  Double.PositiveInfinity, 0,
+                  True, False)
+
+            check("Infinite candidate Y",
+                  0, 0, 2, 0, 90, False,
+                  0, Double.NegativeInfinity,
+                  True, False)
+
+            check("NaN radius",
+                  0, 0, Double.NaN, 0, 90, False,
+                  0, 2, True, False)
+
+            check("Infinite radius",
+                  0, 0, Double.PositiveInfinity,
+                  0, 90, False,
+                  0, 2, True, False)
+
+            check("NaN center X",
+                  Double.NaN, 0, 2, 0, 90, False,
+                  0, 2, True, False)
+
+            check("Infinite center Y",
+                  0, Double.PositiveInfinity,
+                  2, 0, 90, False,
+                  0, 2, True, False)
+
+            check("NaN Start angle",
+                  0, 0, 2, Double.NaN, 90, False,
+                  0, 2, True, False)
+
+            check("Infinite End angle",
+                  0, 0, 2, 0,
+                  Double.PositiveInfinity, False,
+                  0, 2, True, False)
+
+            Debug.WriteLine("-------------------------------------")
+            Debug.WriteLine($"Passed: {passed}")
+            Debug.WriteLine($"Failed: {failed}")
+            Debug.WriteLine("=====================================")
+
+        End Sub
+        Public Shared Function TryGetLineLineSplitPoint(
+    targetStartX As Double,
+    targetStartY As Double,
+    targetEndX As Double,
+    targetEndY As Double,
+    intersectorStartX As Double,
+    intersectorStartY As Double,
+    intersectorEndX As Double,
+    intersectorEndY As Double,
+    ByRef splitX As Double,
+    ByRef splitY As Double) As Boolean
+
+            splitX = 0.0
+            splitY = 0.0
+
+            ' Use the original target Start as the
+            ' temporary local coordinate origin.
+            Dim originX As Double = targetStartX
+            Dim originY As Double = targetStartY
+
+            ' Translate the target into local coordinates.
+            Dim localTargetEndX As Double =
+        targetEndX - originX
+
+            Dim localTargetEndY As Double =
+        targetEndY - originY
+
+            ' Translate the intersector into the same
+            ' local coordinate system.
+            Dim localIntersectorStartX As Double =
+        intersectorStartX - originX
+
+            Dim localIntersectorStartY As Double =
+        intersectorStartY - originY
+
+            Dim localIntersectorEndX As Double =
+        intersectorEndX - originX
+
+            Dim localIntersectorEndY As Double =
+        intersectorEndY - originY
+
+            Dim candidateX As Double
+            Dim candidateY As Double
+
+            ' Calculate the supporting intersection
+            ' entirely in local coordinates.
+            If Not TryGetSupportingLineIntersection(
+        0.0,
+        0.0,
+        localTargetEndX,
+        localTargetEndY,
+        localIntersectorStartX,
+        localIntersectorStartY,
+        localIntersectorEndX,
+        localIntersectorEndY,
+        candidateX,
+        candidateY) Then
+
+                Return False
+
+            End If
+
+            ' Validate the actual target boundaries
+            ' before translating back to world coordinates.
+            If Not IsPointOnSplitLine(
+        0.0,
+        0.0,
+        localTargetEndX,
+        localTargetEndY,
+        candidateX,
+        candidateY,
+        includeEndpoints:=False) Then
+
+                Return False
+
+            End If
+
+            ' Validate the actual intersector boundaries
+            ' in the same local coordinate system.
+            If Not IsPointOnSplitLine(
+        localIntersectorStartX,
+        localIntersectorStartY,
+        localIntersectorEndX,
+        localIntersectorEndY,
+        candidateX,
+        candidateY,
+        includeEndpoints:=True) Then
+
+                Return False
+
+            End If
+
+            ' Translate the validated intersection
+            ' back into world coordinates.
+            Dim worldX As Double =
+        originX + candidateX
+
+            Dim worldY As Double =
+        originY + candidateY
+
+            ' Reject invalid world coordinates.
+            If Double.IsNaN(worldX) OrElse
+       Double.IsInfinity(worldX) OrElse
+       Double.IsNaN(worldY) OrElse
+       Double.IsInfinity(worldY) Then
+
+                Return False
+
+            End If
+
+            ' Ensure translation into world coordinates
+            ' has not collapsed the intersection onto
+            ' either original target endpoint.
+            If (worldX = targetStartX AndAlso
+        worldY = targetStartY) OrElse
+       (worldX = targetEndX AndAlso
+        worldY = targetEndY) Then
+
+                Return False
+
+            End If
+
+            splitX = worldX
+            splitY = worldY
+
+            Return True
+
+        End Function
+
+        Public Shared Sub TestLineLineSplitPoint()
+
+            Dim passed As Integer = 0
+            Dim failed As Integer = 0
+
+            Const tolerance As Double = 0.000000001
+
+            Dim check As Action(Of String,
+                                   Double, Double,
+                                   Double, Double,
+                                   Double, Double,
+                                   Double, Double,
+                                   Boolean,
+                                   Double, Double) =
+                Sub(description,
+                    tsx, tsy, tex, tey,
+                    isx, isy, iex, iey,
+                    expected, expectedX, expectedY)
+
+                    Dim splitX As Double = 999.0
+                    Dim splitY As Double = 999.0
+
+                    Dim actual As Boolean =
+                        TryGetLineLineSplitPoint(
+                            tsx, tsy, tex, tey,
+                            isx, isy, iex, iey,
+                            splitX, splitY)
+
+                    Dim success As Boolean =
+                        actual = expected AndAlso
+                        Math.Abs(splitX - expectedX) <= tolerance AndAlso
+                        Math.Abs(splitY - expectedY) <= tolerance
+
+                    If success Then
+                        passed += 1
+                    Else
+                        failed += 1
+                    End If
+
+                    Debug.WriteLine(
+                        $"{If(success, "PASS", "FAIL")} | " &
+                        $"{description} | " &
+                        $"Valid={actual} | " &
+                        $"X={splitX:F12} | Y={splitY:F12}")
+
+                End Sub
+
+            Debug.WriteLine("")
+            Debug.WriteLine("===== LINE / LINE SPLIT INTERSECTION TESTS =====")
+
+            '-----------------------------------------
+            ' Standard intersections.
+            '-----------------------------------------
+
+            check("Horizontal target / vertical intersector",
+                  0, 0, 10, 0,
+                  5, -5, 5, 5,
+                  True, 5, 0)
+
+            check("Vertical target / horizontal intersector",
+                  5, -5, 5, 5,
+                  0, 0, 10, 0,
+                  True, 5, 0)
+
+            check("Crossing diagonals",
+                  0, 0, 10, 10,
+                  0, 10, 10, 0,
+                  True, 5, 5)
+
+            check("Non-perpendicular intersection",
+                  0, 0, 10, 0,
+                  2, -2, 8, 4,
+                  True, 4, 0)
+
+            check("Intersection at world origin",
+                  -5, 0, 5, 0,
+                  0, -5, 0, 5,
+                  True, 0, 0)
+
+            check("Non-cardinal fractional intersection",
+                  0, 0, 10, 10,
+                  0, 1, 10, -9,
+                  True, 0.5, 0.5)
+
+            '-----------------------------------------
+            ' Original line direction.
+            '-----------------------------------------
+
+            check("Reversed target",
+                  10, 0, 0, 0,
+                  5, -5, 5, 5,
+                  True, 5, 0)
+
+            check("Reversed intersector",
+                  0, 0, 10, 0,
+                  5, 5, 5, -5,
+                  True, 5, 0)
+
+            check("Both lines reversed",
+                  10, 0, 0, 0,
+                  5, 5, 5, -5,
+                  True, 5, 0)
+
+            check("Both diagonal lines reversed",
+                  10, 10, 0, 0,
+                  10, 0, 0, 10,
+                  True, 5, 5)
+
+            '-----------------------------------------
+            ' Translated geometry.
+            '-----------------------------------------
+
+            check("Translated intersection",
+                  10, 20, 20, 20,
+                  15, 15, 15, 25,
+                  True, 15, 20)
+
+            check("Negative coordinate intersection",
+                  -20, -10, -10, -10,
+                  -15, -15, -15, -5,
+                  True, -15, -10)
+
+            check("Large translated cardinal intersection",
+                  1000000, 2000000,
+                  1000010, 2000000,
+                  1000005, 1999995,
+                  1000005, 2000005,
+                  True, 1000005, 2000000)
+
+            check("Large translated diagonal intersection",
+                  1000000, 2000000,
+                  1000010, 2000010,
+                  1000000, 2000010,
+                  1000010, 2000000,
+                  True, 1000005, 2000005)
+
+            check("Large translated fractional intersection",
+                  1000000, 2000000,
+                  1000010, 2000010,
+                  1000000, 2000001,
+                  1000010, 1999991,
+                  True, 1000000.5, 2000000.5)
+
+            check("Large translated nonbinary intersection",
+                  1000000, 2000000,
+                  1000003, 2000003,
+                  1000000, 2000001,
+                  1000003, 1999995,
+                  True,
+                  1000000.0 + 1.0 / 3.0,
+                  2000000.0 + 1.0 / 3.0)
+
+            '-----------------------------------------
+            ' Intersector endpoint acceptance.
+            '-----------------------------------------
+
+            check("Intersector Start on target interior",
+                  0, 0, 10, 0,
+                  5, 0, 5, 5,
+                  True, 5, 0)
+
+            check("Intersector End on target interior",
+                  0, 0, 10, 0,
+                  5, -5, 5, 0,
+                  True, 5, 0)
+
+            check("Diagonal intersector Start",
+                  0, 0, 10, 0,
+                  5, 0, 10, 5,
+                  True, 5, 0)
+
+            check("Diagonal intersector End",
+                  0, 0, 10, 0,
+                  0, -5, 5, 0,
+                  True, 5, 0)
+
+            '-----------------------------------------
+            ' Target endpoint protection.
+            '-----------------------------------------
+
+            check("Intersection at target Start",
+                  0, 0, 10, 0,
+                  0, -5, 0, 5,
+                  False, 0, 0)
+
+            check("Intersection at target End",
+                  0, 0, 10, 0,
+                  10, -5, 10, 5,
+                  False, 0, 0)
+
+            check("Shared Start endpoints",
+                  0, 0, 10, 0,
+                  0, 0, 0, 5,
+                  False, 0, 0)
+
+            check("Shared End endpoints",
+                  0, 0, 10, 0,
+                  10, -5, 10, 0,
+                  False, 0, 0)
+
+            check("Reversed target endpoint",
+                  10, 0, 0, 0,
+                  10, -5, 10, 5,
+                  False, 0, 0)
+
+            '-----------------------------------------
+            ' Supporting line extensions.
+            '-----------------------------------------
+
+            check("Intersection before target Start",
+                  0, 0, 10, 0,
+                  -5, -5, -5, 5,
+                  False, 0, 0)
+
+            check("Intersection beyond target End",
+                  0, 0, 10, 0,
+                  15, -5, 15, 5,
+                  False, 0, 0)
+
+            check("Intersection before intersector Start",
+                  0, 0, 10, 0,
+                  5, 2, 5, 5,
+                  False, 0, 0)
+
+            check("Intersection beyond intersector End",
+                  0, 0, 10, 0,
+                  5, -5, 5, -2,
+                  False, 0, 0)
+
+            check("Intersection outside both lines",
+                  0, 0, 10, 0,
+                  15, 2, 15, 5,
+                  False, 0, 0)
+
+            '-----------------------------------------
+            ' Parallel and overlapping geometry.
+            '-----------------------------------------
+
+            check("Parallel horizontal lines",
+                  0, 0, 10, 0,
+                  0, 5, 10, 5,
+                  False, 0, 0)
+
+            check("Parallel diagonal lines",
+                  0, 0, 10, 10,
+                  0, 5, 10, 15,
+                  False, 0, 0)
+
+            check("Identical lines",
+                  0, 0, 10, 0,
+                  0, 0, 10, 0,
+                  False, 0, 0)
+
+            check("Identical reversed lines",
+                  0, 0, 10, 0,
+                  10, 0, 0, 0,
+                  False, 0, 0)
+
+            check("Partially overlapping lines",
+                  0, 0, 10, 0,
+                  5, 0, 15, 0,
+                  False, 0, 0)
+
+            check("Contained collinear intersector",
+                  0, 0, 10, 0,
+                  2, 0, 8, 0,
+                  False, 0, 0)
+
+            check("Separated collinear lines",
+                  0, 0, 10, 0,
+                  15, 0, 20, 0,
+                  False, 0, 0)
+
+            check("Collinear endpoint contact",
+                  0, 0, 10, 0,
+                  10, 0, 20, 0,
+                  False, 0, 0)
+
+            '-----------------------------------------
+            ' Numerical tolerance.
+            '-----------------------------------------
+
+            check("Intersection too close to target Start",
+                  0, 0, 10, 0,
+                  0.0000000000001, -5, 0.0000000000001, 5,
+                  False, 0, 0)
+
+            check("Intersection too close to target End",
+                  0, 0, 10, 0,
+                  10.0 - 0.0000000000001, -5,
+                  10.0 - 0.0000000000001, 5,
+                  False, 0, 0)
+
+            check("Valid short target split",
+                  0, 0, 10, 0,
+                  0.000001, -5, 0.000001, 5,
+                  True, 0.000001, 0)
+
+            check("Near-parallel lines",
+                  0, 0, 10, 0,
+                  0, -0.0000000000001,
+                  10, 0.0000000000001,
+                  False, 0, 0)
+
+            '-----------------------------------------
+            ' Degenerate geometry.
+            '-----------------------------------------
+
+            check("Zero-length target",
+                  5, 0, 5, 0,
+                  5, -5, 5, 5,
+                  False, 0, 0)
+
+            check("Zero-length intersector",
+                  0, 0, 10, 0,
+                  5, 0, 5, 0,
+                  False, 0, 0)
+
+            check("Both lines zero length",
+                  5, 0, 5, 0,
+                  5, 0, 5, 0,
+                  False, 0, 0)
+
+            check("Numerically insignificant target",
+                  0, 0, 0.0000000000001, 0,
+                  0.00000000000005, -5, 0.00000000000005, 5,
+                  False, 0, 0)
+
+            '-----------------------------------------
+            ' Invalid numerical values.
+            '-----------------------------------------
+
+            check("NaN target Start X",
+                  Double.NaN, 0, 10, 0,
+                  5, -5, 5, 5,
+                  False, 0, 0)
+
+            check("NaN target End Y",
+                  0, 0, 10, Double.NaN,
+                  5, -5, 5, 5,
+                  False, 0, 0)
+
+            check("Infinite target coordinate",
+                  0, 0, Double.PositiveInfinity, 0,
+                  5, -5, 5, 5,
+                  False, 0, 0)
+
+            check("NaN intersector coordinate",
+                  0, 0, 10, 0,
+                  Double.NaN, -5, 5, 5,
+                  False, 0, 0)
+
+            check("Infinite intersector coordinate",
+                  0, 0, 10, 0,
+                  5, -5, 5, Double.PositiveInfinity,
+                  False, 0, 0)
+
+            check("Negative infinite intersector coordinate",
+                  0, 0, 10, 0,
+                  5, Double.NegativeInfinity, 5, 5,
+                  False, 0, 0)
+
+            Debug.WriteLine("-------------------------------------")
+            Debug.WriteLine($"Passed: {passed}")
+            Debug.WriteLine($"Failed: {failed}")
+            Debug.WriteLine("=====================================")
+
+        End Sub
+
+        Public Shared Function GetLineArcSplitPoints(
+            lineStartX As Double,
+            lineStartY As Double,
+            lineEndX As Double,
+            lineEndY As Double,
+            centerX As Double,
+            centerY As Double,
+            radius As Double,
+            startAngle As Double,
+            endAngle As Double,
+            isClockwise As Boolean,
+            lineIsTarget As Boolean) As List(Of (X As Double, Y As Double))
+
+            Dim result As New List(Of (X As Double, Y As Double))
+
+            ' Use the circle center as the temporary
+            ' local coordinate origin.
+            Dim originX As Double = centerX
+            Dim originY As Double = centerY
+
+            ' Translate the line into local coordinates.
+            Dim localLineStartX As Double =
+                lineStartX - originX
+
+            Dim localLineStartY As Double =
+                lineStartY - originY
+
+            Dim localLineEndX As Double =
+                lineEndX - originX
+
+            Dim localLineEndY As Double =
+                lineEndY - originY
+
+            ' Calculate the supporting intersections
+            ' entirely in local coordinates.
+            Dim candidates As List(Of (X As Double, Y As Double)) =
+                GetSupportingLineCircleIntersections(
+                    localLineStartX,
+                    localLineStartY,
+                    localLineEndX,
+                    localLineEndY,
+                    0.0,
+                    0.0,
+                    radius)
+
+            For Each candidate In candidates
+
+                ' Validate the actual line boundaries.
+                '
+                ' Target: exclude endpoints.
+                ' Intersector: include endpoints.
+                If Not IsPointOnSplitLine(
+                    localLineStartX,
+                    localLineStartY,
+                    localLineEndX,
+                    localLineEndY,
+                    candidate.X,
+                    candidate.Y,
+                    includeEndpoints:=Not lineIsTarget) Then
+
+                    Continue For
+
+                End If
+
+                ' Validate the actual arc boundaries.
+                '
+                ' Target: exclude partial arc endpoints.
+                ' Intersector: include endpoints.
+                '
+                ' Full-circle intersections are retained
+                ' for subsequent circle split processing.
+                If Not IsPointOnSplitArc(
+                    0.0,
+                    0.0,
+                    radius,
+                    startAngle,
+                    endAngle,
+                    isClockwise,
+                    candidate.X,
+                    candidate.Y,
+                    includeEndpoints:=lineIsTarget) Then
+
+                    Continue For
+
+                End If
+
+                ' Translate the validated intersection
+                ' back into world coordinates.
+                Dim worldX As Double =
+                    originX + candidate.X
+
+                Dim worldY As Double =
+                    originY + candidate.Y
+
+                If Double.IsNaN(worldX) OrElse
+                   Double.IsInfinity(worldX) OrElse
+                   Double.IsNaN(worldY) OrElse
+                   Double.IsInfinity(worldY) Then
+
+                    result.Clear()
+                    Return result
+
+                End If
+
+                ' Protect the target line against endpoint
+                ' collapse during world coordinate translation.
+                If lineIsTarget Then
+
+                    If (worldX = lineStartX AndAlso
+                        worldY = lineStartY) OrElse
+                       (worldX = lineEndX AndAlso
+                        worldY = lineEndY) Then
+
+                        result.Clear()
+                        Return result
+
+                    End If
+
+                Else
+
+                    ' Protect partial arc target endpoints.
+                    ' Full circles are handled separately.
+                    Dim sweep As Double =
+                        GetDirectedArcSweep(
+                            startAngle,
+                            endAngle,
+                            isClockwise)
+
+                    If sweep < 2.0 * Math.PI - 0.000000000001 Then
+
+                        Dim arcStart As PointD =
+                            PointOnCircleD(
+                                New PointD(centerX, centerY),
+                                radius,
+                                startAngle)
+
+                        Dim arcEnd As PointD =
+                            PointOnCircleD(
+                                New PointD(centerX, centerY),
+                                radius,
+                                endAngle)
+
+                        If (worldX = arcStart.X AndAlso
+                            worldY = arcStart.Y) OrElse
+                           (worldX = arcEnd.X AndAlso
+                            worldY = arcEnd.Y) Then
+
+                            result.Clear()
+                            Return result
+
+                        End If
+
+                    End If
+
+                End If
+
+                ' Reject distinct local intersections that
+                ' collapse into identical world coordinates.
+                If result.Any(
+                    Function(p) p.X = worldX AndAlso
+                                p.Y = worldY) Then
+
+                    result.Clear()
+                    Return result
+
+                End If
+
+                result.Add((worldX, worldY))
+
+            Next
+
+            Return result
+
+        End Function
+
+        Public Shared Sub TestLineArcSplitPoints()
+
+            Dim passed As Integer = 0
+            Dim failed As Integer = 0
+
+            Const tolerance As Double = 0.000000001
+            Const twoPi As Double = 2.0 * Math.PI
+
+            Dim check As Action(Of String,
+                                   Double, Double,
+                                   Double, Double,
+                                   Double, Double,
+                                   Double,
+                                   Double, Double,
+                                   Boolean, Boolean,
+                                   (X As Double, Y As Double)()) =
+                Sub(description,
+                    lsx, lsy, lex, ley,
+                    cx, cy, radius,
+                    sa, ea, clockwise, lineIsTarget,
+                    expected)
+
+                    Dim actual =
+                        GetLineArcSplitPoints(
+                            lsx, lsy,
+                            lex, ley,
+                            cx, cy,
+                            radius,
+                            sa, ea,
+                            clockwise,
+                            lineIsTarget)
+
+                    Dim success As Boolean =
+                        actual.Count = expected.Length
+
+                    If success Then
+
+                        ' Match each expected intersection
+                        ' without depending on result order.
+                        Dim unmatched = actual.ToList()
+
+                        For Each expectedPoint In expected
+
+                            Dim matchIndex As Integer =
+                                unmatched.FindIndex(
+                                    Function(p)
+                                        Return Math.Abs(
+                                            p.X - expectedPoint.X) <= tolerance AndAlso
+                                            Math.Abs(
+                                            p.Y - expectedPoint.Y) <= tolerance
+                                    End Function)
+
+                            If matchIndex < 0 Then
+
+                                success = False
+                                Exit For
+
+                            End If
+
+                            unmatched.RemoveAt(matchIndex)
+
+                        Next
+
+                    End If
+
+                    If success Then
+                        passed += 1
+                    Else
+                        failed += 1
+                    End If
+
+                    Debug.WriteLine(
+                        $"{If(success, "PASS", "FAIL")} | " &
+                        $"{description} | " &
+                        $"Expected={expected.Length} | " &
+                        $"Actual={actual.Count}")
+
+                    If Not success Then
+
+                        For Each p In actual
+
+                            Debug.WriteLine(
+                                $"    Actual X={p.X:F12} Y={p.Y:F12}")
+
+                        Next
+
+                    End If
+
+                End Sub
+
+            Dim none As (X As Double, Y As Double)() =
+                New(X As Double, Y As Double)() {}
+
+            Debug.WriteLine("")
+            Debug.WriteLine(
+                "===== LINE / ARC SPLIT INTERSECTION TESTS =====")
+
+            '-----------------------------------------
+            ' Line target / Circle intersector.
+            '-----------------------------------------
+
+            check("Horizontal secant",
+                  -10, 0, 10, 0,
+                  0, 0, 5,
+                  0, twoPi, False, True,
+                  {(-5.0, 0.0), (5.0, 0.0)})
+
+            check("Vertical secant",
+                  0, -10, 0, 10,
+                  0, 0, 5,
+                  0, twoPi, False, True,
+                  {(0.0, -5.0), (0.0, 5.0)})
+
+            check("Reversed horizontal secant",
+                  10, 0, -10, 0,
+                  0, 0, 5,
+                  0, twoPi, False, True,
+                  {(-5.0, 0.0), (5.0, 0.0)})
+
+            check("Clockwise circle intersector",
+                  -10, 0, 10, 0,
+                  0, 0, 5,
+                  twoPi, 0, True, True,
+                  {(-5.0, 0.0), (5.0, 0.0)})
+
+            check("Upper tangent",
+                  -10, 5, 10, 5,
+                  0, 0, 5,
+                  0, twoPi, False, True,
+                  {(0.0, 5.0)})
+
+            check("Lower tangent",
+                  -10, -5, 10, -5,
+                  0, 0, 5,
+                  0, twoPi, False, True,
+                  {(0.0, -5.0)})
+
+            check("Line outside circle",
+                  -10, 6, 10, 6,
+                  0, 0, 5,
+                  0, twoPi, False, True,
+                  none)
+
+            check("Line entirely inside circle",
+                  -2, 0, 2, 0,
+                  0, 0, 5,
+                  0, twoPi, False, True,
+                  none)
+
+            check("One intersection on actual line",
+                  -10, 0, 0, 0,
+                  0, 0, 5,
+                  0, twoPi, False, True,
+                  {(-5.0, 0.0)})
+
+            check("Both intersections outside actual line",
+                  6, 0, 10, 0,
+                  0, 0, 5,
+                  0, twoPi, False, True,
+                  none)
+
+            '-----------------------------------------
+            ' Line target / Arc intersector.
+            '-----------------------------------------
+
+            check("Right semicircle",
+                  -10, 0, 10, 0,
+                  0, 0, 5,
+                  -Math.PI / 2, Math.PI / 2,
+                  False, True,
+                  {(5.0, 0.0)})
+
+            check("Left semicircle",
+                  -10, 0, 10, 0,
+                  0, 0, 5,
+                  Math.PI / 2, 3 * Math.PI / 2,
+                  False, True,
+                  {(-5.0, 0.0)})
+
+            check("Clockwise right semicircle",
+                  -10, 0, 10, 0,
+                  0, 0, 5,
+                  Math.PI / 2, -Math.PI / 2,
+                  True, True,
+                  {(5.0, 0.0)})
+
+            check("Arc excludes both intersections",
+                  -10, 0, 10, 0,
+                  0, 0, 5,
+                  Math.PI / 4, 3 * Math.PI / 4,
+                  False, True,
+                  none)
+
+            check("Arc intersector Start accepted",
+                  -10, 0, 10, 0,
+                  0, 0, 5,
+                  0, Math.PI / 2,
+                  False, True,
+                  {(5.0, 0.0)})
+
+            check("Arc intersector End accepted",
+                  -10, 0, 10, 0,
+                  0, 0, 5,
+                  Math.PI / 2, Math.PI,
+                  False, True,
+                  {(-5.0, 0.0)})
+
+            check("Both arc intersector endpoints accepted",
+                  -10, 0, 10, 0,
+                  0, 0, 5,
+                  0, Math.PI,
+                  False, True,
+                  {(-5.0, 0.0), (5.0, 0.0)})
+
+            check("Tangent within actual arc",
+                  -10, 5, 10, 5,
+                  0, 0, 5,
+                  0, Math.PI,
+                  False, True,
+                  {(0.0, 5.0)})
+
+            check("Tangent outside actual arc",
+                  -10, -5, 10, -5,
+                  0, 0, 5,
+                  0, Math.PI,
+                  False, True,
+                  none)
+
+            check("Major arc contains both intersections",
+                  -10, 0, 10, 0,
+                  0, 0, 5,
+                  -Math.PI / 4, 5 * Math.PI / 4,
+                  False, True,
+                  {(-5.0, 0.0), (5.0, 0.0)})
+
+            '-----------------------------------------
+            ' Line target endpoint protection.
+            '-----------------------------------------
+
+            check("Intersection at line Start",
+                  5, 0, 10, 0,
+                  0, 0, 5,
+                  0, twoPi, False, True,
+                  none)
+
+            check("Intersection at line End",
+                  -10, 0, -5, 0,
+                  0, 0, 5,
+                  0, twoPi, False, True,
+                  none)
+
+            check("Both intersections at line endpoints",
+                  -5, 0, 5, 0,
+                  0, 0, 5,
+                  0, twoPi, False, True,
+                  none)
+
+            check("One endpoint and one interior intersection",
+                  -5, 0, 10, 0,
+                  0, 0, 5,
+                  0, twoPi, False, True,
+                  {(5.0, 0.0)})
+
+            check("Reversed endpoint and interior intersection",
+                  10, 0, -5, 0,
+                  0, 0, 5,
+                  0, twoPi, False, True,
+                  {(5.0, 0.0)})
+
+            check("Tangent at target line endpoint",
+                  0, 5, 10, 5,
+                  0, 0, 5,
+                  0, twoPi, False, True,
+                  none)
+
+            '-----------------------------------------
+            ' Arc target / Line intersector.
+            '-----------------------------------------
+
+            check("Right arc target interior",
+                  -10, 0, 10, 0,
+                  0, 0, 5,
+                  -Math.PI / 2, Math.PI / 2,
+                  False, False,
+                  {(5.0, 0.0)})
+
+            check("Left arc target interior",
+                  -10, 0, 10, 0,
+                  0, 0, 5,
+                  Math.PI / 2, 3 * Math.PI / 2,
+                  False, False,
+                  {(-5.0, 0.0)})
+
+            check("Clockwise arc target interior",
+                  -10, 0, 10, 0,
+                  0, 0, 5,
+                  Math.PI / 2, -Math.PI / 2,
+                  True, False,
+                  {(5.0, 0.0)})
+
+            check("Arc target Start rejected",
+                  -10, 0, 10, 0,
+                  0, 0, 5,
+                  0, Math.PI / 2,
+                  False, False,
+                  none)
+
+            check("Arc target End rejected",
+                  -10, 0, 10, 0,
+                  0, 0, 5,
+                  Math.PI / 2, Math.PI,
+                  False, False,
+                  none)
+
+            check("Both arc target endpoints rejected",
+                  -10, 0, 10, 0,
+                  0, 0, 5,
+                  0, Math.PI,
+                  False, False,
+                  none)
+
+            check("Arc target tangent interior",
+                  -10, 5, 10, 5,
+                  0, 0, 5,
+                  0, Math.PI,
+                  False, False,
+                  {(0.0, 5.0)})
+
+            check("Arc target tangent at endpoint",
+                  -10, 5, 10, 5,
+                  0, 0, 5,
+                  0, Math.PI / 2,
+                  False, False,
+                  none)
+
+            check("Major arc target two intersections",
+                  -10, 0, 10, 0,
+                  0, 0, 5,
+                  -Math.PI / 4, 5 * Math.PI / 4,
+                  False, False,
+                  {(-5.0, 0.0), (5.0, 0.0)})
+
+            check("Arc target one endpoint and one interior",
+                  -10, 0, 10, 0,
+                  0, 0, 5,
+                  0, 3 * Math.PI / 2,
+                  False, False,
+                  {(-5.0, 0.0)})
+
+            '-----------------------------------------
+            ' Line intersector endpoint acceptance.
+            '-----------------------------------------
+
+            check("Line intersector Start accepted",
+                  5, 0, 10, 0,
+                  0, 0, 5,
+                  -Math.PI / 2, Math.PI / 2,
+                  False, False,
+                  {(5.0, 0.0)})
+
+            check("Line intersector End accepted",
+                  10, 0, 5, 0,
+                  0, 0, 5,
+                  -Math.PI / 2, Math.PI / 2,
+                  False, False,
+                  {(5.0, 0.0)})
+
+            check("Line intersector extension rejected",
+                  6, 0, 10, 0,
+                  0, 0, 5,
+                  -Math.PI / 2, Math.PI / 2,
+                  False, False,
+                  none)
+
+            check("Tangent at line intersector Start",
+                  0, 5, 10, 5,
+                  0, 0, 5,
+                  0, Math.PI,
+                  False, False,
+                  {(0.0, 5.0)})
+
+            '-----------------------------------------
+            ' Circle target / Line intersector.
+            '-----------------------------------------
+
+            check("Circle target horizontal secant",
+                  -10, 0, 10, 0,
+                  0, 0, 5,
+                  0, twoPi, False, False,
+                  {(-5.0, 0.0), (5.0, 0.0)})
+
+            check("Circle target vertical secant",
+                  0, -10, 0, 10,
+                  0, 0, 5,
+                  0, twoPi, False, False,
+                  {(0.0, -5.0), (0.0, 5.0)})
+
+            check("Clockwise circle target",
+                  -10, 0, 10, 0,
+                  0, 0, 5,
+                  twoPi, 0, True, False,
+                  {(-5.0, 0.0), (5.0, 0.0)})
+
+            check("Circle target tangent away from seam",
+                  -10, 5, 10, 5,
+                  0, 0, 5,
+                  0, twoPi, False, False,
+                  {(0.0, 5.0)})
+
+            check("Circle target tangent at seam retained",
+                  5, -10, 5, 10,
+                  0, 0, 5,
+                  0, twoPi, False, False,
+                  {(5.0, 0.0)})
+
+            check("Circle target both line endpoints",
+                  -5, 0, 5, 0,
+                  0, 0, 5,
+                  0, twoPi, False, False,
+                  {(-5.0, 0.0), (5.0, 0.0)})
+
+            check("Circle target one line endpoint",
+                  5, 0, 10, 0,
+                  0, 0, 5,
+                  0, twoPi, False, False,
+                  {(5.0, 0.0)})
+
+            check("Circle target no intersection",
+                  -10, 6, 10, 6,
+                  0, 0, 5,
+                  0, twoPi, False, False,
+                  none)
+
+            '-----------------------------------------
+            ' Non-cardinal intersections.
+            '-----------------------------------------
+
+            Dim diagonal As Double = 5.0 / Math.Sqrt(2.0)
+
+            check("Diagonal line through circle",
+                  -10, -10, 10, 10,
+                  0, 0, 5,
+                  0, twoPi, False, True,
+                  {(-diagonal, -diagonal),
+                   (diagonal, diagonal)})
+
+            check("Offset secant with exact intersections",
+                  -10, 3, 10, 3,
+                  0, 0, 5,
+                  0, twoPi, False, True,
+                  {(-4.0, 3.0), (4.0, 3.0)})
+
+            Dim fractional As Double = Math.Sqrt(21.0)
+
+            check("Offset secant with fractional intersections",
+                  -10, 2, 10, 2,
+                  0, 0, 5,
+                  0, twoPi, False, True,
+                  {(-fractional, 2.0),
+                   (fractional, 2.0)})
+
+            check("Quarter arc fractional intersection",
+                  -10, 2, 10, 2,
+                  0, 0, 5,
+                  0, Math.PI / 2,
+                  False, False,
+                  {(fractional, 2.0)})
+
+            '-----------------------------------------
+            ' Translated geometry.
+            '-----------------------------------------
+
+            check("Translated circle secant",
+                  90, 200, 110, 200,
+                  100, 200, 5,
+                  0, twoPi, False, True,
+                  {(95.0, 200.0), (105.0, 200.0)})
+
+            check("Negative translated circle secant",
+                  -110, -200, -90, -200,
+                  -100, -200, 5,
+                  0, twoPi, False, True,
+                  {(-105.0, -200.0), (-95.0, -200.0)})
+
+            check("Large translated fractional secant",
+                  999990, 2000002,
+                  1000010, 2000002,
+                  1000000, 2000000, 5,
+                  0, twoPi, False, True,
+                  {(1000000.0 - fractional, 2000002.0),
+                   (1000000.0 + fractional, 2000002.0)})
+
+            check("Large translated diagonal secant",
+                  999990, 1999990,
+                  1000010, 2000010,
+                  1000000, 2000000, 5,
+                  0, twoPi, False, True,
+                  {(1000000.0 - diagonal,
+                    2000000.0 - diagonal),
+                   (1000000.0 + diagonal,
+                    2000000.0 + diagonal)})
+
+            check("Large translated partial arc target",
+                  999990, 2000002,
+                  1000010, 2000002,
+                  1000000, 2000000, 5,
+                  0, Math.PI / 2,
+                  False, False,
+                  {(1000000.0 + fractional, 2000002.0)})
+
+            check("Large translated tangent",
+                  999990, 2000005,
+                  1000010, 2000005,
+                  1000000, 2000000, 5,
+                  0, twoPi, False, False,
+                  {(1000000.0, 2000005.0)})
+
+            '-----------------------------------------
+            ' World coordinate precision protection.
+            '-----------------------------------------
+
+            check("Distinct circle intersections collapse in world",
+                  1.0E+16 - 10.0, 0,
+                  1.0E+16 + 10.0, 0,
+                  1.0E+16, 0, 0.25,
+                  0, twoPi, False, False,
+                  none)
+
+            check("Intersection collapses onto target line Start",
+                  1.0E+16, 0,
+                  1.0E+16 + 10.0, 0,
+                  1.0E+16, 0, 0.25,
+                  0, twoPi, False, True,
+                  none)
+
+            check("Intersection collapses onto target line End",
+                  1.0E+16 - 10.0, 0,
+                  1.0E+16, 0,
+                  1.0E+16, 0, 0.25,
+                  0, twoPi, False, True,
+                  none)
+
+            '-----------------------------------------
+            ' Numerical tolerance.
+            '-----------------------------------------
+
+            check("Line just outside circle",
+                  -10, 5.0 + 0.000000001,
+                  10, 5.0 + 0.000000001,
+                  0, 0, 5,
+                  0, twoPi, False, True,
+                  none)
+
+            check("Intersection too close to line Start",
+                  5.0 - 0.0000000000001, 0, 10, 0,
+                  0, 0, 5,
+                  0, twoPi, False, True,
+                  none)
+
+            check("Valid short line split",
+                  5.0 - 0.000001, 0, 10, 0,
+                  0, 0, 5,
+                  0, twoPi, False, True,
+                  {(5.0, 0.0)})
+
+            '-----------------------------------------
+            ' Degenerate geometry.
+            '-----------------------------------------
+
+            check("Zero-length line",
+                  5, 0, 5, 0,
+                  0, 0, 5,
+                  0, twoPi, False, True,
+                  none)
+
+            check("Numerically insignificant line",
+                  0, 0, 0.0000000000001, 0,
+                  0, 0, 5,
+                  0, twoPi, False, True,
+                  none)
+
+            check("Zero radius",
+                  -10, 0, 10, 0,
+                  0, 0, 0,
+                  0, twoPi, False, True,
+                  none)
+
+            check("Negative radius",
+                  -10, 0, 10, 0,
+                  0, 0, -5,
+                  0, twoPi, False, True,
+                  none)
+
+            check("Zero arc sweep",
+                  -10, 0, 10, 0,
+                  0, 0, 5,
+                  0, 0, False, True,
+                  none)
+
+            '-----------------------------------------
+            ' Invalid numerical values.
+            '-----------------------------------------
+
+            check("NaN line coordinate",
+                  Double.NaN, 0, 10, 0,
+                  0, 0, 5,
+                  0, twoPi, False, True,
+                  none)
+
+            check("Infinite line coordinate",
+                  -10, 0, Double.PositiveInfinity, 0,
+                  0, 0, 5,
+                  0, twoPi, False, True,
+                  none)
+
+            check("NaN center coordinate",
+                  -10, 0, 10, 0,
+                  Double.NaN, 0, 5,
+                  0, twoPi, False, True,
+                  none)
+
+            check("Infinite center coordinate",
+                  -10, 0, 10, 0,
+                  0, Double.PositiveInfinity, 5,
+                  0, twoPi, False, True,
+                  none)
+
+            check("NaN radius",
+                  -10, 0, 10, 0,
+                  0, 0, Double.NaN,
+                  0, twoPi, False, True,
+                  none)
+
+            check("Infinite radius",
+                  -10, 0, 10, 0,
+                  0, 0, Double.PositiveInfinity,
+                  0, twoPi, False, True,
+                  none)
+
+            check("NaN arc Start angle",
+                  -10, 0, 10, 0,
+                  0, 0, 5,
+                  Double.NaN, Math.PI,
+                  False, False,
+                  none)
+
+            check("Infinite arc End angle",
+                  -10, 0, 10, 0,
+                  0, 0, 5,
+                  0, Double.PositiveInfinity,
+                  False, False,
+                  none)
+
+            Debug.WriteLine("-------------------------------------")
+            Debug.WriteLine($"Passed: {passed}")
+            Debug.WriteLine($"Failed: {failed}")
+            Debug.WriteLine("=====================================")
+
+        End Sub
+
+        Public Shared Function GetArcArcSplitPoints(
+            centerAX As Double,
+            centerAY As Double,
+            radiusA As Double,
+            startAngleA As Double,
+            endAngleA As Double,
+            isClockwiseA As Boolean,
+            centerBX As Double,
+            centerBY As Double,
+            radiusB As Double,
+            startAngleB As Double,
+            endAngleB As Double,
+            isClockwiseB As Boolean) As List(Of (X As Double, Y As Double))
+
+            Dim result As New List(Of (X As Double, Y As Double))
+
+            Const tolerance As Double = 0.000000000001
+            Const twoPi As Double = 2.0 * Math.PI
+
+            ' Use the target center as the temporary
+            ' local coordinate origin.
+            Dim originX As Double = centerAX
+            Dim originY As Double = centerAY
+
+            ' Translate the intersector center into
+            ' the target's local coordinate system.
+            Dim localCenterBX As Double =
+                centerBX - originX
+
+            Dim localCenterBY As Double =
+                centerBY - originY
+
+            ' Calculate the supporting circle intersections
+            ' entirely in local coordinates.
+            Dim candidates As List(Of (X As Double, Y As Double)) =
+                GetSupportingCircleIntersections(
+                    0.0,
+                    0.0,
+                    radiusA,
+                    localCenterBX,
+                    localCenterBY,
+                    radiusB)
+
+            If candidates.Count = 0 Then
+                Return result
+            End If
+
+            ' Determine whether the target is a partial
+            ' arc or a full circle.
+            Dim targetSweep As Double =
+                GetDirectedArcSweep(
+                    startAngleA,
+                    endAngleA,
+                    isClockwiseA)
+
+            If Double.IsNaN(targetSweep) OrElse
+               Double.IsInfinity(targetSweep) OrElse
+               targetSweep <= tolerance Then
+
+                Return result
+
+            End If
+
+            Dim targetIsCircle As Boolean =
+                targetSweep >= twoPi - tolerance
+
+            For Each candidate In candidates
+
+                ' Validate the actual target boundaries.
+                '
+                ' Partial arc endpoints are excluded.
+                ' Full-circle intersections are retained
+                ' for subsequent circle split processing.
+                If Not IsPointOnSplitArc(
+                    0.0,
+                    0.0,
+                    radiusA,
+                    startAngleA,
+                    endAngleA,
+                    isClockwiseA,
+                    candidate.X,
+                    candidate.Y,
+                    includeEndpoints:=False) Then
+
+                    Continue For
+
+                End If
+
+                ' Validate the actual intersector boundaries.
+                '
+                ' Intersector endpoints are permitted.
+                If Not IsPointOnSplitArc(
+                    localCenterBX,
+                    localCenterBY,
+                    radiusB,
+                    startAngleB,
+                    endAngleB,
+                    isClockwiseB,
+                    candidate.X,
+                    candidate.Y,
+                    includeEndpoints:=True) Then
+
+                    Continue For
+
+                End If
+
+                ' Translate the validated intersection
+                ' back into world coordinates.
+                Dim worldX As Double =
+                    originX + candidate.X
+
+                Dim worldY As Double =
+                    originY + candidate.Y
+
+                ' Reject invalid world coordinates.
+                If Double.IsNaN(worldX) OrElse
+                   Double.IsInfinity(worldX) OrElse
+                   Double.IsNaN(worldY) OrElse
+                   Double.IsInfinity(worldY) Then
+
+                    result.Clear()
+                    Return result
+
+                End If
+
+                ' Protect partial arc target endpoints
+                ' against world coordinate precision collapse.
+                If Not targetIsCircle Then
+
+                    Dim arcStart As PointD =
+                        PointOnCircleD(
+                            New PointD(centerAX, centerAY),
+                            radiusA,
+                            startAngleA)
+
+                    Dim arcEnd As PointD =
+                        PointOnCircleD(
+                            New PointD(centerAX, centerAY),
+                            radiusA,
+                            endAngleA)
+
+                    If (worldX = arcStart.X AndAlso
+                        worldY = arcStart.Y) OrElse
+                       (worldX = arcEnd.X AndAlso
+                        worldY = arcEnd.Y) Then
+
+                        result.Clear()
+                        Return result
+
+                    End If
+
+                End If
+
+                ' Reject distinct local intersections that
+                ' collapse into identical world coordinates.
+                If result.Any(
+                    Function(p) p.X = worldX AndAlso
+                                p.Y = worldY) Then
+
+                    result.Clear()
+                    Return result
+
+                End If
+
+                result.Add((worldX, worldY))
+
+            Next
+
+            Return result
+
+        End Function
+
+        Public Shared Sub TestArcArcSplitPoints()
+
+            Dim passed As Integer = 0
+            Dim failed As Integer = 0
+
+            Const tolerance As Double = 0.000000001
+            Const twoPi As Double = 2.0 * Math.PI
+
+            Dim check As Action(Of String,
+                                   Double, Double, Double,
+                                   Double, Double, Boolean,
+                                   Double, Double, Double,
+                                   Double, Double, Boolean,
+                                   (X As Double, Y As Double)()) =
+                Sub(description,
+                    ax, ay, ar, asa, aea, acw,
+                    bx, by, br, bsa, bea, bcw,
+                    expected)
+
+                    Dim actual =
+                        GetArcArcSplitPoints(
+                            ax, ay, ar, asa, aea, acw,
+                            bx, by, br, bsa, bea, bcw)
+
+                    Dim success As Boolean =
+                        actual.Count = expected.Length
+
+                    If success Then
+
+                        Dim unmatched = actual.ToList()
+
+                        For Each expectedPoint In expected
+
+                            Dim matchIndex As Integer =
+                                unmatched.FindIndex(
+                                    Function(p)
+                                        Return Math.Abs(
+                                            p.X - expectedPoint.X) <= tolerance AndAlso
+                                            Math.Abs(
+                                            p.Y - expectedPoint.Y) <= tolerance
+                                    End Function)
+
+                            If matchIndex < 0 Then
+
+                                success = False
+                                Exit For
+
+                            End If
+
+                            unmatched.RemoveAt(matchIndex)
+
+                        Next
+
+                    End If
+
+                    If success Then
+                        passed += 1
+                    Else
+                        failed += 1
+                    End If
+
+                    Debug.WriteLine(
+                        $"{If(success, "PASS", "FAIL")} | " &
+                        $"{description} | " &
+                        $"Expected={expected.Length} | " &
+                        $"Actual={actual.Count}")
+
+                    If Not success Then
+
+                        For Each p In actual
+
+                            Debug.WriteLine(
+                                $"    Actual X={p.X:F12} Y={p.Y:F12}")
+
+                        Next
+
+                    End If
+
+                End Sub
+
+            Dim none As (X As Double, Y As Double)() =
+                New(X As Double, Y As Double)() {}
+
+            Dim upperAngle As Double = Math.Atan2(4.0, 3.0)
+            Dim lowerAngle As Double = -upperAngle
+
+            Dim intersectorUpperAngle As Double =
+                Math.Atan2(4.0, -3.0)
+
+            Dim intersectorLowerAngle As Double =
+                -intersectorUpperAngle
+
+            Debug.WriteLine("")
+            Debug.WriteLine(
+                "===== ARC / ARC SPLIT INTERSECTION TESTS =====")
+
+            '-----------------------------------------
+            ' Circle target / Circle intersector.
+            '-----------------------------------------
+
+            check("Horizontal circle secant",
+                  0, 0, 5, 0, twoPi, False,
+                  6, 0, 5, 0, twoPi, False,
+                  {(3.0, 4.0), (3.0, -4.0)})
+
+            check("Vertical circle secant",
+                  0, 0, 5, 0, twoPi, False,
+                  0, 6, 5, 0, twoPi, False,
+                  {(-4.0, 3.0), (4.0, 3.0)})
+
+            check("Reversed circle positions",
+                  6, 0, 5, 0, twoPi, False,
+                  0, 0, 5, 0, twoPi, False,
+                  {(3.0, 4.0), (3.0, -4.0)})
+
+            check("Clockwise target circle",
+                  0, 0, 5, twoPi, 0, True,
+                  6, 0, 5, 0, twoPi, False,
+                  {(3.0, 4.0), (3.0, -4.0)})
+
+            check("Clockwise intersector circle",
+                  0, 0, 5, 0, twoPi, False,
+                  6, 0, 5, twoPi, 0, True,
+                  {(3.0, 4.0), (3.0, -4.0)})
+
+            check("Unequal radii secant",
+                  0, 0, 5, 0, twoPi, False,
+                  3, 0, 4, 0, twoPi, False,
+                  {(3.0, 4.0), (3.0, -4.0)})
+
+            check("External tangency at target seam",
+                  0, 0, 5, 0, twoPi, False,
+                  10, 0, 5, 0, twoPi, False,
+                  {(5.0, 0.0)})
+
+            check("External tangency away from seam",
+                  0, 0, 5, 0, twoPi, False,
+                  0, 10, 5, 0, twoPi, False,
+                  {(0.0, 5.0)})
+
+            check("Internal tangency",
+                  0, 0, 5, 0, twoPi, False,
+                  3, 0, 2, 0, twoPi, False,
+                  {(5.0, 0.0)})
+
+            check("Internal tangency reversed",
+                  3, 0, 2, 0, twoPi, False,
+                  0, 0, 5, 0, twoPi, False,
+                  {(5.0, 0.0)})
+
+            check("Externally separated circles",
+                  0, 0, 5, 0, twoPi, False,
+                  11, 0, 5, 0, twoPi, False,
+                  none)
+
+            check("Completely contained circle",
+                  0, 0, 5, 0, twoPi, False,
+                  1, 0, 2, 0, twoPi, False,
+                  none)
+
+            '-----------------------------------------
+            ' Arc target / Circle intersector.
+            '-----------------------------------------
+
+            check("Upper semicircle target",
+                  0, 0, 5, 0, Math.PI, False,
+                  6, 0, 5, 0, twoPi, False,
+                  {(3.0, 4.0)})
+
+            check("Lower semicircle target",
+                  0, 0, 5, Math.PI, twoPi, False,
+                  6, 0, 5, 0, twoPi, False,
+                  {(3.0, -4.0)})
+
+            check("Right semicircle target",
+                  0, 0, 5, -Math.PI / 2, Math.PI / 2, False,
+                  6, 0, 5, 0, twoPi, False,
+                  {(3.0, 4.0), (3.0, -4.0)})
+
+            check("Clockwise upper semicircle target",
+                  0, 0, 5, Math.PI, 0, True,
+                  6, 0, 5, 0, twoPi, False,
+                  {(3.0, 4.0)})
+
+            check("Target arc excludes both candidates",
+                  0, 0, 5, Math.PI / 2, 3 * Math.PI / 2, False,
+                  6, 0, 5, 0, twoPi, False,
+                  none)
+
+            check("Target arc Start rejected",
+                  0, 0, 5, upperAngle, Math.PI, False,
+                  6, 0, 5, 0, twoPi, False,
+                  none)
+
+            check("Target arc End rejected",
+                  0, 0, 5, 0, upperAngle, False,
+                  6, 0, 5, 0, twoPi, False,
+                  none)
+
+            check("Both target arc endpoints rejected",
+                  0, 0, 5, lowerAngle, upperAngle, False,
+                  6, 0, 5, 0, twoPi, False,
+                  none)
+
+            check("One target endpoint and one interior",
+                  0, 0, 5, lowerAngle, Math.PI / 2, False,
+                  6, 0, 5, 0, twoPi, False,
+                  {(3.0, 4.0)})
+
+            check("Target arc interior tangency",
+                  0, 0, 5, 0, Math.PI, False,
+                  0, 10, 5, 0, twoPi, False,
+                  {(0.0, 5.0)})
+
+            check("Target arc endpoint tangency rejected",
+                  0, 0, 5, 0, Math.PI / 2, False,
+                  0, 10, 5, 0, twoPi, False,
+                  none)
+
+            check("Tangency outside target arc",
+                  0, 0, 5, Math.PI, twoPi, False,
+                  0, 10, 5, 0, twoPi, False,
+                  none)
+
+            '-----------------------------------------
+            ' Circle target / Arc intersector.
+            '-----------------------------------------
+
+            check("Upper intersector semicircle",
+                  0, 0, 5, 0, twoPi, False,
+                  6, 0, 5, 0, Math.PI, False,
+                  {(3.0, 4.0)})
+
+            check("Lower intersector semicircle",
+                  0, 0, 5, 0, twoPi, False,
+                  6, 0, 5, Math.PI, twoPi, False,
+                  {(3.0, -4.0)})
+
+            check("Left intersector semicircle",
+                  0, 0, 5, 0, twoPi, False,
+                  6, 0, 5, Math.PI / 2, 3 * Math.PI / 2, False,
+                  {(3.0, 4.0), (3.0, -4.0)})
+
+            check("Clockwise intersector semicircle",
+                  0, 0, 5, 0, twoPi, False,
+                  6, 0, 5, Math.PI, 0, True,
+                  {(3.0, 4.0)})
+
+            check("Intersector arc excludes both candidates",
+                  0, 0, 5, 0, twoPi, False,
+                  6, 0, 5, -Math.PI / 2, Math.PI / 2, False,
+                  none)
+
+            check("Intersector arc Start accepted",
+                  0, 0, 5, 0, twoPi, False,
+                  6, 0, 5, intersectorUpperAngle, Math.PI, False,
+                  {(3.0, 4.0)})
+
+            check("Intersector arc End accepted",
+                  0, 0, 5, 0, twoPi, False,
+                  6, 0, 5, 0, intersectorUpperAngle, False,
+                  {(3.0, 4.0)})
+
+            check("Both intersector arc endpoints accepted",
+                  0, 0, 5, 0, twoPi, False,
+                  6, 0, 5,
+                  intersectorUpperAngle,
+                  intersectorLowerAngle,
+                  False,
+                  {(3.0, 4.0), (3.0, -4.0)})
+
+            check("Intersector endpoint tangency accepted",
+                  0, 0, 5, 0, twoPi, False,
+                  10, 0, 5, 0, Math.PI, False,
+                  {(5.0, 0.0)})
+
+            check("Tangency outside intersector arc",
+                  0, 0, 5, 0, twoPi, False,
+                  10, 0, 5, -Math.PI / 2, Math.PI / 2, False,
+                  none)
+
+            '-----------------------------------------
+            ' Arc target / Arc intersector.
+            '-----------------------------------------
+
+            check("Both upper semicircles",
+                  0, 0, 5, 0, Math.PI, False,
+                  6, 0, 5, 0, Math.PI, False,
+                  {(3.0, 4.0)})
+
+            check("Both lower semicircles",
+                  0, 0, 5, Math.PI, twoPi, False,
+                  6, 0, 5, Math.PI, twoPi, False,
+                  {(3.0, -4.0)})
+
+            check("Opposite semicircles",
+                  0, 0, 5, 0, Math.PI, False,
+                  6, 0, 5, Math.PI, twoPi, False,
+                  none)
+
+            check("Both arcs contain two intersections",
+                  0, 0, 5, -Math.PI / 2, Math.PI / 2, False,
+                  6, 0, 5, Math.PI / 2, 3 * Math.PI / 2, False,
+                  {(3.0, 4.0), (3.0, -4.0)})
+
+            check("Both arcs clockwise",
+                  0, 0, 5, Math.PI / 2, -Math.PI / 2, True,
+                  6, 0, 5, 3 * Math.PI / 2, Math.PI / 2, True,
+                  {(3.0, 4.0), (3.0, -4.0)})
+
+            check("Mixed arc directions",
+                  0, 0, 5, -Math.PI / 2, Math.PI / 2, False,
+                  6, 0, 5, 3 * Math.PI / 2, Math.PI / 2, True,
+                  {(3.0, 4.0), (3.0, -4.0)})
+
+            check("Target interior and intersector endpoint",
+                  0, 0, 5, 0, Math.PI, False,
+                  6, 0, 5, intersectorUpperAngle, Math.PI, False,
+                  {(3.0, 4.0)})
+
+            check("Target endpoint and intersector interior",
+                  0, 0, 5, upperAngle, Math.PI, False,
+                  6, 0, 5, 0, Math.PI, False,
+                  none)
+
+            check("Shared endpoints rejected",
+                  0, 0, 5, lowerAngle, upperAngle, False,
+                  6, 0, 5,
+                  intersectorUpperAngle,
+                  intersectorLowerAngle,
+                  False,
+                  none)
+
+            check("Interior tangency on both arcs",
+                  0, 0, 5, -Math.PI / 2, Math.PI / 2, False,
+                  10, 0, 5, Math.PI / 2, 3 * Math.PI / 2, False,
+                  {(5.0, 0.0)})
+
+            '-----------------------------------------
+            ' Coincident and concentric geometry.
+            '-----------------------------------------
+
+            check("Identical circles",
+                  0, 0, 5, 0, twoPi, False,
+                  0, 0, 5, 0, twoPi, False,
+                  none)
+
+            check("Identical circles opposite directions",
+                  0, 0, 5, 0, twoPi, False,
+                  0, 0, 5, twoPi, 0, True,
+                  none)
+
+            check("Concentric unequal circles",
+                  0, 0, 5, 0, twoPi, False,
+                  0, 0, 3, 0, twoPi, False,
+                  none)
+
+            check("Coincident partial arcs",
+                  0, 0, 5, 0, Math.PI, False,
+                  0, 0, 5, 0, Math.PI, False,
+                  none)
+
+            check("Overlapping partial arcs",
+                  0, 0, 5, 0, Math.PI, False,
+                  0, 0, 5, Math.PI / 2, 3 * Math.PI / 2, False,
+                  none)
+
+            check("Disjoint arcs on same circle",
+                  0, 0, 5, 0, Math.PI / 4, False,
+                  0, 0, 5, Math.PI, 5 * Math.PI / 4, False,
+                  none)
+
+            check("Nearly concentric circles rejected",
+                  0, 0, 5, 0, twoPi, False,
+                  0.0000000000001, 0, 5, 0, twoPi, False,
+                  none)
+
+            '-----------------------------------------
+            ' Zero crossing and shifted angles.
+            '-----------------------------------------
+
+            check("CCW target crossing zero",
+                  0, 0, 5, 3 * Math.PI / 2, Math.PI / 2, False,
+                  6, 0, 5, 0, twoPi, False,
+                  {(3.0, 4.0), (3.0, -4.0)})
+
+            check("CW target crossing zero",
+                  0, 0, 5, Math.PI / 2, 3 * Math.PI / 2, True,
+                  6, 0, 5, 0, twoPi, False,
+                  {(3.0, 4.0), (3.0, -4.0)})
+
+            check("Shifted target arc angles",
+                  0, 0, 5, twoPi, twoPi + Math.PI, False,
+                  6, 0, 5, 0, twoPi, False,
+                  {(3.0, 4.0)})
+
+            check("Shifted intersector arc angles",
+                  0, 0, 5, 0, twoPi, False,
+                  6, 0, 5, twoPi, twoPi + Math.PI, False,
+                  {(3.0, 4.0)})
+
+            check("Shifted full-circle target",
+                  0, 0, 5, Math.PI / 4, twoPi + Math.PI / 4, False,
+                  6, 0, 5, 0, twoPi, False,
+                  {(3.0, 4.0), (3.0, -4.0)})
+
+            check("Shifted clockwise full-circle intersector",
+                  0, 0, 5, 0, twoPi, False,
+                  6, 0, 5, twoPi + Math.PI / 4, Math.PI / 4, True,
+                  {(3.0, 4.0), (3.0, -4.0)})
+
+            '-----------------------------------------
+            ' Non-cardinal and translated geometry.
+            '-----------------------------------------
+
+            Dim fractional As Double = Math.Sqrt(21.0)
+
+            check("Fractional circle intersections",
+                  0, 0, 5, 0, twoPi, False,
+                  4, 0, 5, 0, twoPi, False,
+                  {(2.0, fractional), (2.0, -fractional)})
+
+            check("Translated circle intersections",
+                  100, 200, 5, 0, twoPi, False,
+                  106, 200, 5, 0, twoPi, False,
+                  {(103.0, 204.0), (103.0, 196.0)})
+
+            check("Negative translated intersections",
+                  -100, -200, 5, 0, twoPi, False,
+                  -94, -200, 5, 0, twoPi, False,
+                  {(-97.0, -196.0), (-97.0, -204.0)})
+
+            check("Large translated fractional intersections",
+                  1000000, 2000000, 5, 0, twoPi, False,
+                  1000004, 2000000, 5, 0, twoPi, False,
+                  {(1000002.0, 2000000.0 + fractional),
+                   (1000002.0, 2000000.0 - fractional)})
+
+            check("Large translated partial arc target",
+                  1000000, 2000000, 5, 0, Math.PI, False,
+                  1000004, 2000000, 5, 0, twoPi, False,
+                  {(1000002.0, 2000000.0 + fractional)})
+
+            check("Large translated partial arc intersector",
+                  1000000, 2000000, 5, 0, twoPi, False,
+                  1000004, 2000000, 5, 0, Math.PI, False,
+                  {(1000002.0, 2000000.0 + fractional)})
+
+            check("Large translated tangency",
+                  1000000, 2000000, 5, 0, twoPi, False,
+                  1000010, 2000000, 5, 0, twoPi, False,
+                  {(1000005.0, 2000000.0)})
+
+            '-----------------------------------------
+            ' World coordinate precision protection.
+            '-----------------------------------------
+
+            check("Distinct intersections collapse in world",
+                  0, 1.0E+16, 0.25, 0, twoPi, False,
+                  0.25, 1.0E+16, 0.25, 0, twoPi, False,
+                  none)
+
+            check("Intersection collapses onto target Start",
+                  1.0E+16, 0, 0.25, 0, Math.PI, False,
+                  1.0E+16, 0.25, 0.25, 0, twoPi, False,
+                  none)
+
+            '-----------------------------------------
+            ' Numerical tolerance.
+            '-----------------------------------------
+
+            check("Circles just externally separated",
+                  0, 0, 5, 0, twoPi, False,
+                  10.0 + 0.000000001, 0, 5, 0, twoPi, False,
+                  none)
+
+            check("Circle just inside internal tangency",
+                  0, 0, 5, 0, twoPi, False,
+                  3.0 - 0.000000001, 0, 2, 0, twoPi, False,
+                  none)
+
+            check("Target intersection too close to Start",
+                  0, 0, 5, upperAngle - 0.0000000000001, Math.PI, False,
+                  6, 0, 5, 0, twoPi, False,
+                  none)
+
+            check("Valid short target arc split",
+                  0, 0, 5, upperAngle - 0.000001, Math.PI, False,
+                  6, 0, 5, 0, twoPi, False,
+                  {(3.0, 4.0)})
+
+            '-----------------------------------------
+            ' Degenerate geometry.
+            '-----------------------------------------
+
+            check("Zero target radius",
+                  0, 0, 0, 0, twoPi, False,
+                  6, 0, 5, 0, twoPi, False,
+                  none)
+
+            check("Negative target radius",
+                  0, 0, -5, 0, twoPi, False,
+                  6, 0, 5, 0, twoPi, False,
+                  none)
+
+            check("Zero intersector radius",
+                  0, 0, 5, 0, twoPi, False,
+                  6, 0, 0, 0, twoPi, False,
+                  none)
+
+            check("Negative intersector radius",
+                  0, 0, 5, 0, twoPi, False,
+                  6, 0, -5, 0, twoPi, False,
+                  none)
+
+            check("Zero target arc sweep",
+                  0, 0, 5, 0, 0, False,
+                  6, 0, 5, 0, twoPi, False,
+                  none)
+
+            check("Zero intersector arc sweep",
+                  0, 0, 5, 0, twoPi, False,
+                  6, 0, 5, 0, 0, False,
+                  none)
+
+            '-----------------------------------------
+            ' Invalid numerical values.
+            '-----------------------------------------
+
+            check("NaN target center",
+                  Double.NaN, 0, 5, 0, twoPi, False,
+                  6, 0, 5, 0, twoPi, False,
+                  none)
+
+            check("Infinite target center",
+                  0, Double.PositiveInfinity, 5, 0, twoPi, False,
+                  6, 0, 5, 0, twoPi, False,
+                  none)
+
+            check("NaN intersector center",
+                  0, 0, 5, 0, twoPi, False,
+                  Double.NaN, 0, 5, 0, twoPi, False,
+                  none)
+
+            check("Infinite intersector center",
+                  0, 0, 5, 0, twoPi, False,
+                  6, Double.PositiveInfinity, 5, 0, twoPi, False,
+                  none)
+
+            check("NaN target radius",
+                  0, 0, Double.NaN, 0, twoPi, False,
+                  6, 0, 5, 0, twoPi, False,
+                  none)
+
+            check("Infinite target radius",
+                  0, 0, Double.PositiveInfinity, 0, twoPi, False,
+                  6, 0, 5, 0, twoPi, False,
+                  none)
+
+            check("NaN intersector radius",
+                  0, 0, 5, 0, twoPi, False,
+                  6, 0, Double.NaN, 0, twoPi, False,
+                  none)
+
+            check("Infinite intersector radius",
+                  0, 0, 5, 0, twoPi, False,
+                  6, 0, Double.PositiveInfinity, 0, twoPi, False,
+                  none)
+
+            check("NaN target Start angle",
+                  0, 0, 5, Double.NaN, Math.PI, False,
+                  6, 0, 5, 0, twoPi, False,
+                  none)
+
+            check("Infinite target End angle",
+                  0, 0, 5, 0, Double.PositiveInfinity, False,
+                  6, 0, 5, 0, twoPi, False,
+                  none)
+
+            check("NaN intersector Start angle",
+                  0, 0, 5, 0, twoPi, False,
+                  6, 0, 5, Double.NaN, Math.PI, False,
+                  none)
+
+            check("Infinite intersector End angle",
+                  0, 0, 5, 0, twoPi, False,
+                  6, 0, 5, 0, Double.PositiveInfinity, False,
+                  none)
+
+            Debug.WriteLine("-------------------------------------")
+            Debug.WriteLine($"Passed: {passed}")
+            Debug.WriteLine($"Failed: {failed}")
+            Debug.WriteLine("=====================================")
+
+        End Sub
+
+        Public Shared Function GetArcSplitParameter(
+            centerX As Double,
+            centerY As Double,
+            startAngle As Double,
+            endAngle As Double,
+            isClockwise As Boolean,
+            pointX As Double,
+            pointY As Double) As Double
+
+            Const tolerance As Double = 0.000000000001
+            Const TwoPi As Double = Math.PI * 2.0
+
+            ' Determine the original directed sweep.
+            Dim sweep As Double =
+                GetDirectedArcSweep(
+                    startAngle,
+                    endAngle,
+                    isClockwise)
+
+            If Double.IsNaN(sweep) OrElse
+               Double.IsInfinity(sweep) OrElse
+               sweep <= tolerance Then
+
+                Return Double.NaN
+
+            End If
+
+            ' Calculate the vector from the center
+            ' to the previously validated split location.
+            Dim dx As Double = pointX - centerX
+            Dim dy As Double = pointY - centerY
+
+            If Double.IsNaN(dx) OrElse
+               Double.IsInfinity(dx) OrElse
+               Double.IsNaN(dy) OrElse
+               Double.IsInfinity(dy) Then
+
+                Return Double.NaN
+
+            End If
+
+            If dx = 0.0 AndAlso dy = 0.0 Then
+                Return Double.NaN
+            End If
+
+            ' Determine the split location angle.
+            Dim pointAngle As Double =
+                Math.Atan2(dy, dx)
+
+            ' Normalize the original start angle.
+            Dim normalizedStart As Double =
+                startAngle Mod TwoPi
+
+            If normalizedStart < 0.0 Then
+                normalizedStart += TwoPi
+            End If
+
+            ' Calculate angular travel in the
+            ' original direction of travel.
+            Dim angularDistance As Double
+
+            If isClockwise Then
+
+                angularDistance =
+                    normalizedStart - pointAngle
+
+            Else
+
+                angularDistance =
+                    pointAngle - normalizedStart
+
+            End If
+
+            angularDistance = angularDistance Mod TwoPi
+
+            If angularDistance < 0.0 Then
+                angularDistance += TwoPi
+            End If
+
+            ' Return the normalized travel parameter.
+            Return angularDistance / sweep
+
+        End Function
+
+        Public Shared Sub TestArcSplitParameter()
+
+            Debug.WriteLine("===== ARC SPLIT PARAMETER TEST =====")
+
+            Dim passed As Integer = 0
+            Dim failed As Integer = 0
+
+            Const tolerance As Double = 0.000000000001
+            Const radius As Double = 5.0
+            Const deg As Double = Math.PI / 180.0
+
+            Dim check As Action(Of String, Double, Double) =
+                Sub(description, expected, actual)
+
+                    Dim success As Boolean
+
+                    If Double.IsNaN(expected) Then
+                        success = Double.IsNaN(actual)
+                    Else
+                        success =
+                            Math.Abs(expected - actual) <= tolerance
+                    End If
+
+                    If success Then
+                        passed += 1
+                    Else
+                        failed += 1
+                    End If
+
+                    Debug.WriteLine(
+                        $"{If(success, "PASS", "FAIL")} | " &
+                        $"{description} | " &
+                        $"Expected={expected:F14} | " &
+                        $"Actual={actual:F14}")
+
+                End Sub
+
+            Dim checkPoint As Action(Of String,
+                                        Double,
+                                        Double,
+                                        Boolean,
+                                        Double,
+                                        Double) =
+                Sub(description,
+                    startDegrees,
+                    endDegrees,
+                    clockwise,
+                    pointDegrees,
+                    expected)
+
+                    Dim point As PointD =
+                        PointOnCircleD(
+                            New PointD(0.0, 0.0),
+                            radius,
+                            pointDegrees * deg)
+
+                    check(
+                        description,
+                        expected,
+                        GetArcSplitParameter(
+                            0.0,
+                            0.0,
+                            startDegrees * deg,
+                            endDegrees * deg,
+                            clockwise,
+                            point.X,
+                            point.Y))
+
+                End Sub
+
+            '----------------------------------------
+            ' CCW partial arcs
+            '----------------------------------------
+            checkPoint("CCW start", 0, 90, False, 0, 0)
+            checkPoint("CCW quarter", 0, 90, False, 22.5, 0.25)
+            checkPoint("CCW midpoint", 0, 90, False, 45, 0.5)
+            checkPoint("CCW three quarters", 0, 90, False, 67.5, 0.75)
+            checkPoint("CCW end", 0, 90, False, 90, 1)
+
+            '----------------------------------------
+            ' CW partial arcs
+            '----------------------------------------
+            checkPoint("CW start", 90, 0, True, 90, 0)
+            checkPoint("CW quarter", 90, 0, True, 67.5, 0.25)
+            checkPoint("CW midpoint", 90, 0, True, 45, 0.5)
+            checkPoint("CW three quarters", 90, 0, True, 22.5, 0.75)
+            checkPoint("CW end", 90, 0, True, 0, 1)
+
+            '----------------------------------------
+            ' Major arcs
+            '----------------------------------------
+            checkPoint("CCW major quarter", 90, 0, False, 157.5, 0.25)
+            checkPoint("CCW major midpoint", 90, 0, False, 225, 0.5)
+            checkPoint("CCW major three quarters", 90, 0, False, 292.5, 0.75)
+
+            checkPoint("CW major quarter", 0, 90, True, -67.5, 0.25)
+            checkPoint("CW major midpoint", 0, 90, True, -135, 0.5)
+            checkPoint("CW major three quarters", 0, 90, True, -202.5, 0.75)
+
+            '----------------------------------------
+            ' Zero crossings
+            '----------------------------------------
+            checkPoint("CCW wrap quarter", 350, 10, False, 355, 0.25)
+            checkPoint("CCW wrap midpoint", 350, 10, False, 0, 0.5)
+            checkPoint("CCW wrap three quarters", 350, 10, False, 5, 0.75)
+
+            checkPoint("CW wrap quarter", 10, 350, True, 5, 0.25)
+            checkPoint("CW wrap midpoint", 10, 350, True, 0, 0.5)
+            checkPoint("CW wrap three quarters", 10, 350, True, 355, 0.75)
+
+            '----------------------------------------
+            ' Negative and shifted angles
+            '----------------------------------------
+            checkPoint("CCW negative start", -30, 30, False, 0, 0.5)
+            checkPoint("CW negative end", 30, -30, True, 0, 0.5)
+            checkPoint("CCW shifted arc", 370, 400, False, 385, 0.5)
+            checkPoint("CW shifted arc", 400, 370, True, 385, 0.5)
+
+            '----------------------------------------
+            ' Full circles
+            '----------------------------------------
+            checkPoint("CCW circle start", 0, 360, False, 0, 0)
+            checkPoint("CCW circle quarter", 0, 360, False, 90, 0.25)
+            checkPoint("CCW circle midpoint", 0, 360, False, 180, 0.5)
+            checkPoint("CCW circle three quarters", 0, 360, False, 270, 0.75)
+
+            checkPoint("CW circle start", 360, 0, True, 0, 0)
+            checkPoint("CW circle quarter", 360, 0, True, 270, 0.25)
+            checkPoint("CW circle midpoint", 360, 0, True, 180, 0.5)
+            checkPoint("CW circle three quarters", 360, 0, True, 90, 0.75)
+
+            checkPoint("CCW shifted circle quarter", 45, 405, False, 135, 0.25)
+            checkPoint("CCW shifted circle midpoint", 45, 405, False, 225, 0.5)
+            checkPoint("CW shifted circle quarter", 405, 45, True, 315, 0.25)
+            checkPoint("CW shifted circle midpoint", 405, 45, True, 225, 0.5)
+
+            '----------------------------------------
+            ' Parameters outside partial arcs
+            ' No clamping to the original sweep.
+            '----------------------------------------
+            checkPoint("CCW outside arc", 0, 90, False, 180, 2)
+            checkPoint("CW outside arc", 90, 0, True, -90, 2)
+            checkPoint("CCW before start", 0, 90, False, 270, 3)
+            checkPoint("CW before start", 90, 0, True, 180, 3)
+
+            '----------------------------------------
+            ' Near-endpoint precision
+            ' No snapping to Start or End.
+            '----------------------------------------
+            checkPoint(
+                "CCW near start",
+                0, 90, False,
+                0.000001,
+                0.000001 / 90.0)
+
+            checkPoint(
+                "CCW near end",
+                0, 90, False,
+                89.999999,
+                89.999999 / 90.0)
+
+            checkPoint(
+                "CW near start",
+                90, 0, True,
+                89.999999,
+                0.000001 / 90.0)
+
+            checkPoint(
+                "CW near end",
+                90, 0, True,
+                0.000001,
+                89.999999 / 90.0)
+
+            '----------------------------------------
+            ' Translated coordinates
+            '----------------------------------------
+            check(
+                "Translated CCW quarter",
+                0.25,
+                GetArcSplitParameter(
+                    1000000.0, 2000000.0,
+                    0, 2.0 * Math.PI,
+                    False,
+                    1000000.0, 2000005.0))
+
+            check(
+                "Translated CW quarter",
+                0.25,
+                GetArcSplitParameter(
+                    1000000.0, 2000000.0,
+                    2.0 * Math.PI, 0,
+                    True,
+                    1000000.0, 1999995.0))
+
+            check(
+                "Translated CCW midpoint",
+                0.5,
+                GetArcSplitParameter(
+                    1000000.0, 2000000.0,
+                    0, Math.PI,
+                    False,
+                    1000000.0, 2000005.0))
+
+            check(
+                "Translated CW midpoint",
+                0.5,
+                GetArcSplitParameter(
+                    1000000.0, 2000000.0,
+                    Math.PI, 0,
+                    True,
+                    1000000.0, 2000005.0))
+
+            '----------------------------------------
+            ' Invalid inputs
+            '----------------------------------------
+            check(
+                "Candidate at center",
+                Double.NaN,
+                GetArcSplitParameter(
+                    0, 0, 0, Math.PI, False, 0, 0))
+
+            check(
+                "CCW zero sweep",
+                Double.NaN,
+                GetArcSplitParameter(
+                    0, 0, 0, 0, False, 5, 0))
+
+            check(
+                "CW zero sweep",
+                Double.NaN,
+                GetArcSplitParameter(
+                    0, 0, 0, 0, True, 5, 0))
+
+            check(
+                "Invalid center X",
+                Double.NaN,
+                GetArcSplitParameter(
+                    Double.NaN, 0, 0, Math.PI, False, 5, 0))
+
+            check(
+                "Invalid center Y",
+                Double.NaN,
+                GetArcSplitParameter(
+                    0, Double.PositiveInfinity,
+                    0, Math.PI, False, 5, 0))
+
+            check(
+                "Invalid point X",
+                Double.NaN,
+                GetArcSplitParameter(
+                    0, 0, 0, Math.PI, False, Double.NaN, 0))
+
+            check(
+                "Invalid point Y",
+                Double.NaN,
+                GetArcSplitParameter(
+                    0, 0, 0, Math.PI,
+                    False, 5, Double.PositiveInfinity))
+
+            check(
+                "Invalid start angle",
+                Double.NaN,
+                GetArcSplitParameter(
+                    0, 0, Double.NaN, Math.PI, False, 5, 0))
+
+            check(
+                "Invalid end angle",
+                Double.NaN,
+                GetArcSplitParameter(
+                    0, 0, 0, Double.PositiveInfinity, False, 5, 0))
+
+            Debug.WriteLine("------------------------------------")
+            Debug.WriteLine($"Passed: {passed}")
+            Debug.WriteLine($"Failed: {failed}")
+            Debug.WriteLine("====================================")
+
+        End Sub
+
+        Public Shared Function GetLineSplitParameter(
+    startX As Double,
+    startY As Double,
+    endX As Double,
+    endY As Double,
+    pointX As Double,
+    pointY As Double) As Double
+
+            Const tolerance As Double = 0.000000000001
+
+            ' Calculate the original line direction.
+            Dim dx As Double = endX - startX
+            Dim dy As Double = endY - startY
+
+            Dim length As Double =
+                Math.Sqrt(dx * dx + dy * dy)
+
+            ' Reject invalid or degenerate geometry.
+            If Double.IsNaN(length) OrElse
+               Double.IsInfinity(length) OrElse
+               length <= tolerance Then
+
+                Return Double.NaN
+
+            End If
+
+            ' Calculate the vector from the original
+            ' Start to the previously validated split location.
+            Dim vx As Double = pointX - startX
+            Dim vy As Double = pointY - startY
+
+            If Double.IsNaN(vx) OrElse
+               Double.IsInfinity(vx) OrElse
+               Double.IsNaN(vy) OrElse
+               Double.IsInfinity(vy) Then
+
+                Return Double.NaN
+
+            End If
+
+            ' Normalize the original line direction.
+            Dim ux As Double = dx / length
+            Dim uy As Double = dy / length
+
+            ' Calculate travel along the original line.
+            Dim distanceFromStart As Double =
+                vx * ux + vy * uy
+
+            If Double.IsNaN(distanceFromStart) OrElse
+               Double.IsInfinity(distanceFromStart) Then
+
+                Return Double.NaN
+
+            End If
+
+            ' Return the normalized travel parameter.
+            Dim parameter As Double =
+                distanceFromStart / length
+
+            If Double.IsNaN(parameter) OrElse
+               Double.IsInfinity(parameter) Then
+
+                Return Double.NaN
+
+            End If
+
+            Return parameter
+
+        End Function
+
+        Public Shared Sub TestLineSplitParameter()
+
+            Debug.WriteLine("===== LINE SPLIT PARAMETER TEST =====")
+
+            Dim passed As Integer = 0
+            Dim failed As Integer = 0
+
+            Const tolerance As Double = 0.000000000001
+
+            Dim check As Action(Of String, Double, Double) =
+                Sub(description, expected, actual)
+
+                    Dim success As Boolean
+
+                    If Double.IsNaN(expected) Then
+                        success = Double.IsNaN(actual)
+                    Else
+                        success =
+                            Math.Abs(expected - actual) <= tolerance
+                    End If
+
+                    If success Then
+                        passed += 1
+                    Else
+                        failed += 1
+                    End If
+
+                    Debug.WriteLine(
+                        $"{If(success, "PASS", "FAIL")} | " &
+                        $"{description} | " &
+                        $"Expected={expected:F14} | " &
+                        $"Actual={actual:F14}")
+
+                End Sub
+
+            Dim checkPoint As Action(Of String,
+                                        Double, Double,
+                                        Double, Double,
+                                        Double, Double,
+                                        Double) =
+                Sub(description,
+                    startX, startY,
+                    endX, endY,
+                    pointX, pointY,
+                    expected)
+
+                    check(
+                        description,
+                        expected,
+                        GetLineSplitParameter(
+                            startX, startY,
+                            endX, endY,
+                            pointX, pointY))
+
+                End Sub
+
+            '----------------------------------------
+            ' Horizontal forward
+            '----------------------------------------
+            checkPoint("Horizontal start", 0, 0, 10, 0, 0, 0, 0)
+            checkPoint("Horizontal quarter", 0, 0, 10, 0, 2.5, 0, 0.25)
+            checkPoint("Horizontal midpoint", 0, 0, 10, 0, 5, 0, 0.5)
+            checkPoint("Horizontal three quarters", 0, 0, 10, 0, 7.5, 0, 0.75)
+            checkPoint("Horizontal end", 0, 0, 10, 0, 10, 0, 1)
+
+            '----------------------------------------
+            ' Horizontal reversed
+            '----------------------------------------
+            checkPoint("Reversed horizontal start", 10, 0, 0, 0, 10, 0, 0)
+            checkPoint("Reversed horizontal quarter", 10, 0, 0, 0, 7.5, 0, 0.25)
+            checkPoint("Reversed horizontal midpoint", 10, 0, 0, 0, 5, 0, 0.5)
+            checkPoint("Reversed horizontal three quarters", 10, 0, 0, 0, 2.5, 0, 0.75)
+            checkPoint("Reversed horizontal end", 10, 0, 0, 0, 0, 0, 1)
+
+            '----------------------------------------
+            ' Vertical forward
+            '----------------------------------------
+            checkPoint("Vertical start", 0, 0, 0, 10, 0, 0, 0)
+            checkPoint("Vertical quarter", 0, 0, 0, 10, 0, 2.5, 0.25)
+            checkPoint("Vertical midpoint", 0, 0, 0, 10, 0, 5, 0.5)
+            checkPoint("Vertical three quarters", 0, 0, 0, 10, 0, 7.5, 0.75)
+            checkPoint("Vertical end", 0, 0, 0, 10, 0, 10, 1)
+
+            '----------------------------------------
+            ' Vertical reversed
+            '----------------------------------------
+            checkPoint("Reversed vertical start", 0, 10, 0, 0, 0, 10, 0)
+            checkPoint("Reversed vertical quarter", 0, 10, 0, 0, 0, 7.5, 0.25)
+            checkPoint("Reversed vertical midpoint", 0, 10, 0, 0, 0, 5, 0.5)
+            checkPoint("Reversed vertical three quarters", 0, 10, 0, 0, 0, 2.5, 0.75)
+            checkPoint("Reversed vertical end", 0, 10, 0, 0, 0, 0, 1)
+
+            '----------------------------------------
+            ' Diagonal directions
+            '----------------------------------------
+            checkPoint("Positive diagonal quarter", 0, 0, 8, 4, 2, 1, 0.25)
+            checkPoint("Positive diagonal midpoint", 0, 0, 8, 4, 4, 2, 0.5)
+            checkPoint("Positive diagonal three quarters", 0, 0, 8, 4, 6, 3, 0.75)
+
+            checkPoint("Reversed diagonal quarter", 8, 4, 0, 0, 6, 3, 0.25)
+            checkPoint("Reversed diagonal midpoint", 8, 4, 0, 0, 4, 2, 0.5)
+            checkPoint("Reversed diagonal three quarters", 8, 4, 0, 0, 2, 1, 0.75)
+
+            checkPoint("Negative slope quarter", 0, 8, 4, 0, 1, 6, 0.25)
+            checkPoint("Negative slope midpoint", 0, 8, 4, 0, 2, 4, 0.5)
+            checkPoint("Negative slope three quarters", 0, 8, 4, 0, 3, 2, 0.75)
+
+            checkPoint("Reversed negative slope quarter", 4, 0, 0, 8, 3, 2, 0.25)
+            checkPoint("Reversed negative slope midpoint", 4, 0, 0, 8, 2, 4, 0.5)
+            checkPoint("Reversed negative slope three quarters", 4, 0, 0, 8, 1, 6, 0.75)
+
+            '----------------------------------------
+            ' Negative coordinates
+            '----------------------------------------
+            checkPoint("Negative coordinates quarter", -10, -10, -2, -6, -8, -9, 0.25)
+            checkPoint("Negative coordinates midpoint", -10, -10, -2, -6, -6, -8, 0.5)
+            checkPoint("Negative coordinates three quarters", -10, -10, -2, -6, -4, -7, 0.75)
+
+            '----------------------------------------
+            ' Outside original line boundaries
+            ' No parameter clamping.
+            '----------------------------------------
+            checkPoint("Before start", 0, 0, 10, 0, -5, 0, -0.5)
+            checkPoint("Beyond end", 0, 0, 10, 0, 15, 0, 1.5)
+            checkPoint("Reversed before start", 10, 0, 0, 0, 15, 0, -0.5)
+            checkPoint("Reversed beyond end", 10, 0, 0, 0, -5, 0, 1.5)
+
+            '----------------------------------------
+            ' Near-endpoint precision
+            ' No endpoint snapping.
+            '----------------------------------------
+            checkPoint("Near start", 0, 0, 1, 0, 0.00000001, 0, 0.00000001)
+            checkPoint("Near end", 0, 0, 1, 0, 0.99999999, 0, 0.99999999)
+            checkPoint("Reversed near start", 1, 0, 0, 0, 0.99999999, 0, 0.00000001)
+            checkPoint("Reversed near end", 1, 0, 0, 0, 0.00000001, 0, 0.99999999)
+
+            '----------------------------------------
+            ' Translated coordinates
+            '----------------------------------------
+            checkPoint(
+                "Translated horizontal quarter",
+                1000000, 2000000,
+                1000010, 2000000,
+                1000002.5, 2000000,
+                0.25)
+
+            checkPoint(
+                "Translated vertical midpoint",
+                1000000, 2000000,
+                1000000, 2000010,
+                1000000, 2000005,
+                0.5)
+
+            checkPoint(
+                "Translated diagonal three quarters",
+                1000000, 2000000,
+                1000008, 2000004,
+                1000006, 2000003,
+                0.75)
+
+            checkPoint(
+                "Translated reversed diagonal quarter",
+                1000008, 2000004,
+                1000000, 2000000,
+                1000006, 2000003,
+                0.25)
+
+            '----------------------------------------
+            ' Projection without boundary validation
+            '----------------------------------------
+            checkPoint("Off-line horizontal projection", 0, 0, 10, 0, 2.5, 3, 0.25)
+            checkPoint("Off-line vertical projection", 0, 0, 0, 10, 3, 5, 0.5)
+            checkPoint("Off-line diagonal projection", 0, 0, 10, 10, 2, 8, 0.5)
+
+            '----------------------------------------
+            ' Degenerate geometry
+            '----------------------------------------
+            checkPoint("Zero-length line", 0, 0, 0, 0, 0, 0, Double.NaN)
+
+            checkPoint(
+                "Length below tolerance",
+                0, 0, 0.0000000000001, 0,
+                0, 0, Double.NaN)
+
+            checkPoint(
+                "Length at tolerance",
+                0, 0, tolerance, 0,
+                0, 0, Double.NaN)
+
+            checkPoint(
+                "Length above tolerance",
+                0, 0, tolerance * 2, 0,
+                tolerance, 0, 0.5)
+
+            '----------------------------------------
+            ' Invalid inputs
+            '----------------------------------------
+            checkPoint("Invalid start X", Double.NaN, 0, 10, 0, 5, 0, Double.NaN)
+            checkPoint("Invalid start Y", 0, Double.PositiveInfinity, 10, 0, 5, 0, Double.NaN)
+            checkPoint("Invalid end X", 0, 0, Double.NaN, 0, 5, 0, Double.NaN)
+            checkPoint("Invalid end Y", 0, 0, 10, Double.NegativeInfinity, 5, 0, Double.NaN)
+            checkPoint("Invalid point X", 0, 0, 10, 0, Double.NaN, 0, Double.NaN)
+            checkPoint("Invalid point Y", 0, 0, 10, 0, 5, Double.PositiveInfinity, Double.NaN)
+
+            checkPoint(
+                "Line vector overflow",
+                -Double.MaxValue, 0,
+                Double.MaxValue, 0,
+                0, 0, Double.NaN)
+
+            checkPoint(
+    "Line length calculation overflow",
+    0, 0,
+    1.0E+200, 0,
+    5, 0, Double.NaN)
+
+            Debug.WriteLine("------------------------------------")
+            Debug.WriteLine($"Passed: {passed}")
+            Debug.WriteLine($"Failed: {failed}")
+            Debug.WriteLine("====================================")
+
+        End Sub
+
+        Public Shared Function TryOrderSplitLocations(
+    splitLocations As List(Of (X As Double, Y As Double)),
+    getParameter As Func(Of Double, Double, Double),
+    ByRef orderedLocations As List(Of (X As Double, Y As Double))) As Boolean
+
+            orderedLocations =
+                New List(Of (X As Double, Y As Double))
+
+            If splitLocations Is Nothing OrElse
+               getParameter Is Nothing Then
+
+                Return False
+
+            End If
+
+            If splitLocations.Count = 0 Then
+                Return False
+            End If
+
+            Dim parameterizedLocations As New List(Of (
+                X As Double,
+                Y As Double,
+                Parameter As Double))
+
+            For Each location In splitLocations
+
+                If Double.IsNaN(location.X) OrElse
+                   Double.IsInfinity(location.X) OrElse
+                   Double.IsNaN(location.Y) OrElse
+                   Double.IsInfinity(location.Y) Then
+
+                    Return False
+
+                End If
+
+                Dim parameter As Double =
+                    getParameter(location.X, location.Y)
+
+                If Double.IsNaN(parameter) OrElse
+                   Double.IsInfinity(parameter) Then
+
+                    Return False
+
+                End If
+
+                parameterizedLocations.Add(
+                    (location.X, location.Y, parameter))
+
+            Next
+
+            ' Order locations in the original
+            ' direction of target geometry travel.
+            parameterizedLocations.Sort(
+                Function(a, b)
+                    Return a.Parameter.CompareTo(b.Parameter)
+                End Function)
+
+            ' Reject locations that cannot be
+            ' uniquely ordered.
+            For i As Integer = 1 To parameterizedLocations.Count - 1
+
+                If parameterizedLocations(i).Parameter <=
+                   parameterizedLocations(i - 1).Parameter Then
+
+                    Return False
+
+                End If
+
+            Next
+
+            ' Preserve the original split coordinates.
+            For Each location In parameterizedLocations
+
+                orderedLocations.Add(
+                    (location.X, location.Y))
+
+            Next
+
+            Return True
+
+        End Function
+
+        Public Shared Sub TestSplitLocationOrdering()
+
+            Debug.WriteLine("===== SPLIT LOCATION ORDERING TEST =====")
+
+            Dim passed As Integer = 0
+            Dim failed As Integer = 0
+
+            Dim check As Action(Of String, Boolean) =
+    Sub(description, testPassed)
+
+        If testPassed Then
+            passed += 1
+        Else
+            failed += 1
+        End If
+
+        Debug.WriteLine(
+            $"{If(testPassed, "PASS", "FAIL")} | " &
+            description)
+
+    End Sub
+
+            Dim forwardLine As Func(Of Double, Double, Double) =
+                Function(x, y)
+                    Return GetLineSplitParameter(
+                        0, 0, 10, 0, x, y)
+                End Function
+
+            Dim reversedLine As Func(Of Double, Double, Double) =
+                Function(x, y)
+                    Return GetLineSplitParameter(
+                        10, 0, 0, 0, x, y)
+                End Function
+
+            Dim ordered As List(Of (X As Double, Y As Double)) =
+                Nothing
+
+            Dim success As Boolean
+
+            '----------------------------------------
+            ' Forward line ordering
+            '----------------------------------------
+            Dim locations As New List(Of (X As Double, Y As Double)) From {
+                (7.5, 0.0),
+                (2.5, 0.0),
+                (5.0, 0.0)
+            }
+
+            success = TryOrderSplitLocations(
+                locations, forwardLine, ordered)
+
+            check("Forward line accepted", success)
+            check("Forward line count", ordered.Count = 3)
+
+            check(
+                "Forward line order",
+                ordered.SequenceEqual(
+                    New List(Of (X As Double, Y As Double)) From {
+                        (2.5, 0.0),
+                        (5.0, 0.0),
+                        (7.5, 0.0)
+                    }))
+
+            check(
+                "Original input order preserved",
+                locations.SequenceEqual(
+                    New List(Of (X As Double, Y As Double)) From {
+                        (7.5, 0.0),
+                        (2.5, 0.0),
+                        (5.0, 0.0)
+                    }))
+
+            check(
+                "Independent output collection",
+                ordered IsNot locations)
+
+            '----------------------------------------
+            ' Reversed line ordering
+            '----------------------------------------
+            success = TryOrderSplitLocations(
+                locations, reversedLine, ordered)
+
+            check("Reversed line accepted", success)
+            check("Reversed line count", ordered.Count = 3)
+
+            check(
+                "Reversed line order",
+                ordered.SequenceEqual(
+                    New List(Of (X As Double, Y As Double)) From {
+                        (7.5, 0.0),
+                        (5.0, 0.0),
+                        (2.5, 0.0)
+                    }))
+
+            '----------------------------------------
+            ' Single split location
+            '----------------------------------------
+            Dim singleLocation As New List(Of (
+                X As Double, Y As Double)) From {
+                    (5.0, 0.0)
+                }
+
+            success = TryOrderSplitLocations(
+                singleLocation, forwardLine, ordered)
+
+            check("Single location accepted", success)
+            check("Single location count", ordered.Count = 1)
+
+            check(
+                "Single location coordinates preserved",
+                ordered.SequenceEqual(singleLocation))
+
+            '----------------------------------------
+            ' Already ordered locations
+            '----------------------------------------
+            Dim sortedLocations As New List(Of (
+                X As Double, Y As Double)) From {
+                    (2.5, 0.0),
+                    (5.0, 0.0),
+                    (7.5, 0.0)
+                }
+
+            success = TryOrderSplitLocations(
+                sortedLocations, forwardLine, ordered)
+
+            check("Already ordered input accepted", success)
+
+            check(
+                "Already ordered coordinates preserved",
+                ordered.SequenceEqual(sortedLocations))
+
+            '----------------------------------------
+            ' Diagonal line
+            '----------------------------------------
+            Dim diagonalLocations As New List(Of (
+                X As Double, Y As Double)) From {
+                    (6.0, 3.0),
+                    (2.0, 1.0),
+                    (4.0, 2.0)
+                }
+
+            success = TryOrderSplitLocations(
+                diagonalLocations,
+                Function(x, y)
+                    Return GetLineSplitParameter(
+                        0, 0, 8, 4, x, y)
+                End Function,
+                ordered)
+
+            check("Diagonal line accepted", success)
+
+            check(
+                "Diagonal line order",
+                ordered.SequenceEqual(
+                    New List(Of (X As Double, Y As Double)) From {
+                        (2.0, 1.0),
+                        (4.0, 2.0),
+                        (6.0, 3.0)
+                    }))
+
+            '----------------------------------------
+            ' Circular test locations
+            '----------------------------------------
+            Const deg As Double = Math.PI / 180.0
+
+            Dim circlePoint As Func(Of Double,
+                (X As Double, Y As Double)) =
+                Function(angleDegrees)
+
+                    Dim p As PointD =
+                        PointOnCircleD(
+                            New PointD(0, 0),
+                            5.0,
+                            angleDegrees * deg)
+
+                    Return (p.X, p.Y)
+
+                End Function
+
+            Dim p30 = circlePoint(30)
+            Dim p60 = circlePoint(60)
+            Dim p90 = circlePoint(90)
+
+            Dim arcLocations As New List(Of (
+                X As Double, Y As Double)) From {
+                    p90, p30, p60
+                }
+
+            '----------------------------------------
+            ' CCW partial arc
+            '----------------------------------------
+            success = TryOrderSplitLocations(
+                arcLocations,
+                Function(x, y)
+                    Return GetArcSplitParameter(
+                        0, 0, 0, 120 * deg,
+                        False, x, y)
+                End Function,
+                ordered)
+
+            check("CCW arc accepted", success)
+
+            check(
+                "CCW arc order",
+                ordered.SequenceEqual(
+                    New List(Of (X As Double, Y As Double)) From {
+                        p30, p60, p90
+                    }))
+
+            '----------------------------------------
+            ' CW partial arc
+            '----------------------------------------
+            success = TryOrderSplitLocations(
+                arcLocations,
+                Function(x, y)
+                    Return GetArcSplitParameter(
+                        0, 0, 120 * deg, 0,
+                        True, x, y)
+                End Function,
+                ordered)
+
+            check("CW arc accepted", success)
+
+            check(
+                "CW arc order",
+                ordered.SequenceEqual(
+                    New List(Of (X As Double, Y As Double)) From {
+                        p90, p60, p30
+                    }))
+
+            check(
+                "Original arc input preserved",
+                arcLocations.SequenceEqual(
+                    New List(Of (X As Double, Y As Double)) From {
+                        p90, p30, p60
+                    }))
+
+            '----------------------------------------
+            ' Arc zero crossings
+            '----------------------------------------
+            Dim p355 = circlePoint(355)
+            Dim p0 = circlePoint(0)
+            Dim p5 = circlePoint(5)
+
+            Dim wrapLocations As New List(Of (
+                X As Double, Y As Double)) From {
+                    p0, p5, p355
+                }
+
+            success = TryOrderSplitLocations(
+                wrapLocations,
+                Function(x, y)
+                    Return GetArcSplitParameter(
+                        0, 0, 350 * deg, 10 * deg,
+                        False, x, y)
+                End Function,
+                ordered)
+
+            check("CCW wraparound accepted", success)
+
+            check(
+                "CCW wraparound order",
+                ordered.SequenceEqual(
+                    New List(Of (X As Double, Y As Double)) From {
+                        p355, p0, p5
+                    }))
+
+            success = TryOrderSplitLocations(
+                wrapLocations,
+                Function(x, y)
+                    Return GetArcSplitParameter(
+                        0, 0, 10 * deg, 350 * deg,
+                        True, x, y)
+                End Function,
+                ordered)
+
+            check("CW wraparound accepted", success)
+
+            check(
+                "CW wraparound order",
+                ordered.SequenceEqual(
+                    New List(Of (X As Double, Y As Double)) From {
+                        p5, p0, p355
+                    }))
+
+            '----------------------------------------
+            ' Full-circle ordering
+            '----------------------------------------
+            Dim p180 = circlePoint(180)
+            Dim p270 = circlePoint(270)
+
+            Dim circleLocations As New List(Of (
+                X As Double, Y As Double)) From {
+                    p180, p270, p90
+                }
+
+            success = TryOrderSplitLocations(
+                circleLocations,
+                Function(x, y)
+                    Return GetArcSplitParameter(
+                        0, 0, 0, 2 * Math.PI,
+                        False, x, y)
+                End Function,
+                ordered)
+
+            check("CCW circle accepted", success)
+
+            check(
+                "CCW circle order",
+                ordered.SequenceEqual(
+                    New List(Of (X As Double, Y As Double)) From {
+                        p90, p180, p270
+                    }))
+
+            success = TryOrderSplitLocations(
+                circleLocations,
+                Function(x, y)
+                    Return GetArcSplitParameter(
+                        0, 0, 2 * Math.PI, 0,
+                        True, x, y)
+                End Function,
+                ordered)
+
+            check("CW circle accepted", success)
+
+            check(
+                "CW circle order",
+                ordered.SequenceEqual(
+                    New List(Of (X As Double, Y As Double)) From {
+                        p270, p180, p90
+                    }))
+
+            '----------------------------------------
+            ' Translated coordinates
+            '----------------------------------------
+            Dim translatedLocations As New List(Of (
+                X As Double, Y As Double)) From {
+                    (1000007.5, 2000000.0),
+                    (1000002.5, 2000000.0)
+                }
+
+            success = TryOrderSplitLocations(
+                translatedLocations,
+                Function(x, y)
+                    Return GetLineSplitParameter(
+                        1000000, 2000000,
+                        1000010, 2000000,
+                        x, y)
+                End Function,
+                ordered)
+
+            check("Translated line accepted", success)
+
+            check(
+                "Translated coordinates preserved",
+                ordered.SequenceEqual(
+                    New List(Of (X As Double, Y As Double)) From {
+                        (1000002.5, 2000000.0),
+                        (1000007.5, 2000000.0)
+                    }))
+
+            '----------------------------------------
+            ' Closely spaced distinct parameters
+            '----------------------------------------
+            Dim closeLocations As New List(Of (
+                X As Double, Y As Double)) From {
+                    (0.5000000001, 0.0),
+                    (0.5, 0.0)
+                }
+
+            success = TryOrderSplitLocations(
+                closeLocations,
+                Function(x, y)
+                    Return GetLineSplitParameter(
+                        0, 0, 1, 0, x, y)
+                End Function,
+                ordered)
+
+            check("Distinct close parameters accepted", success)
+
+            check(
+                "Distinct close coordinates preserved",
+                ordered.SequenceEqual(
+                    New List(Of (X As Double, Y As Double)) From {
+                        (0.5, 0.0),
+                        (0.5000000001, 0.0)
+                    }))
+
+            '----------------------------------------
+            ' Duplicate locations
+            '----------------------------------------
+            Dim duplicates As New List(Of (
+                X As Double, Y As Double)) From {
+                    (5.0, 0.0),
+                    (5.0, 0.0)
+                }
+
+            success = TryOrderSplitLocations(
+                duplicates, forwardLine, ordered)
+
+            check("Duplicate locations rejected", Not success)
+            check("Duplicate rejection output empty", ordered.Count = 0)
+            check("Duplicate input preserved", duplicates.Count = 2)
+
+            '----------------------------------------
+            ' Different coordinates with same parameter
+            '----------------------------------------
+            Dim equalParameters As New List(Of (
+                X As Double, Y As Double)) From {
+                    (5.0, 1.0),
+                    (5.0, 2.0)
+                }
+
+            success = TryOrderSplitLocations(
+                equalParameters, forwardLine, ordered)
+
+            check("Equal parameters rejected", Not success)
+            check("Equal parameter output empty", ordered.Count = 0)
+
+            '----------------------------------------
+            ' Invalid input collection
+            '----------------------------------------
+            success = TryOrderSplitLocations(
+                Nothing, forwardLine, ordered)
+
+            check("Missing collection rejected", Not success)
+            check("Missing collection output empty", ordered.Count = 0)
+
+            success = TryOrderSplitLocations(
+                New List(Of (X As Double, Y As Double)),
+                forwardLine, ordered)
+
+            check("Empty collection rejected", Not success)
+            check("Empty collection output empty", ordered.Count = 0)
+
+            success = TryOrderSplitLocations(
+                locations, Nothing, ordered)
+
+            check("Missing parameter function rejected", Not success)
+            check("Missing function output empty", ordered.Count = 0)
+
+            '----------------------------------------
+            ' Invalid coordinates
+            '----------------------------------------
+            Dim invalidLocations As New List(Of (
+                X As Double, Y As Double)) From {
+                    (2.5, 0.0),
+                    (Double.NaN, 0.0)
+                }
+
+            success = TryOrderSplitLocations(
+                invalidLocations, forwardLine, ordered)
+
+            check("NaN coordinate rejected", Not success)
+            check("NaN rejection output empty", ordered.Count = 0)
+
+            invalidLocations(1) =
+                (5.0, Double.PositiveInfinity)
+
+            success = TryOrderSplitLocations(
+                invalidLocations, forwardLine, ordered)
+
+            check("Infinite coordinate rejected", Not success)
+            check("Infinite rejection output empty", ordered.Count = 0)
+
+            '----------------------------------------
+            ' Invalid calculated parameters
+            '----------------------------------------
+            success = TryOrderSplitLocations(
+                locations,
+                Function(x, y) Double.NaN,
+                ordered)
+
+            check("NaN parameter rejected", Not success)
+            check("NaN parameter output empty", ordered.Count = 0)
+
+            success = TryOrderSplitLocations(
+                locations,
+                Function(x, y) Double.PositiveInfinity,
+                ordered)
+
+            check("Infinite parameter rejected", Not success)
+            check("Infinite parameter output empty", ordered.Count = 0)
+
+            '----------------------------------------
+            ' Atomic rejection of later invalid parameter
+            '----------------------------------------
+            success = TryOrderSplitLocations(
+                locations,
+                Function(x, y)
+                    If x = 5.0 Then Return Double.NaN
+                    Return forwardLine(x, y)
+                End Function,
+                ordered)
+
+            check("Later invalid parameter rejected", Not success)
+            check("No partial ordered output", ordered.Count = 0)
+
+            Debug.WriteLine("------------------------------------")
+            Debug.WriteLine($"Passed: {passed}")
+            Debug.WriteLine($"Failed: {failed}")
+            Debug.WriteLine("====================================")
+
+        End Sub
+
+        Public Shared Function TryPrepareCircleSplitLocations(
+            centerX As Double,
+            centerY As Double,
+            radius As Double,
+            isClockwise As Boolean,
+            splitLocations As List(Of (X As Double, Y As Double)),
+            ByRef preparedLocations As List(Of (X As Double, Y As Double))) As Boolean
+
+            preparedLocations =
+                New List(Of (X As Double, Y As Double))
+
+            Const tolerance As Double = 0.000000000001
+            Const TwoPi As Double = Math.PI * 2.0
+
+            ' Validate the original Circle.
+            If Double.IsNaN(centerX) OrElse
+               Double.IsInfinity(centerX) OrElse
+               Double.IsNaN(centerY) OrElse
+               Double.IsInfinity(centerY) OrElse
+               Double.IsNaN(radius) OrElse
+               Double.IsInfinity(radius) OrElse
+               radius <= tolerance Then
+
+                Return False
+
+            End If
+
+            If splitLocations Is Nothing Then Return False
+
+            If splitLocations.Count < 1 OrElse
+               splitLocations.Count > 2 Then
+
+                Return False
+
+            End If
+
+            ' Establish the agreed 3 o'clock reference.
+            Dim referenceX As Double = centerX + radius
+            Dim referenceY As Double = centerY
+
+            If Double.IsNaN(referenceX) OrElse
+               Double.IsInfinity(referenceX) OrElse
+               referenceX = centerX Then
+
+                Return False
+
+            End If
+
+            Dim candidates As New List(Of (
+                X As Double,
+                Y As Double))(splitLocations)
+
+            ' A single calculated location requires
+            ' the original Circle reference point.
+            If candidates.Count = 1 Then
+
+                Dim candidate = candidates(0)
+
+                Dim parameter As Double =
+                    GetArcSplitParameter(
+                        centerX,
+                        centerY,
+                        0.0,
+                        TwoPi,
+                        isClockwise,
+                        candidate.X,
+                        candidate.Y)
+
+                If Double.IsNaN(parameter) OrElse
+                   Double.IsInfinity(parameter) Then
+
+                    Return False
+
+                End If
+
+                Dim angularDistance As Double =
+                    Math.Min(parameter, 1.0 - parameter) * TwoPi
+
+                ' A location coincident with the reference
+                ' cannot produce two independent arcs.
+                If angularDistance <= tolerance Then
+                    Return False
+                End If
+
+                candidates.Add((referenceX, referenceY))
+
+            End If
+
+            ' Two calculated locations require no
+            ' additional reference point.
+            Dim ordered As List(Of (
+                X As Double,
+                Y As Double)) = Nothing
+
+            If Not TryOrderSplitLocations(
+                candidates,
+                Function(x, y)
+                    Return GetArcSplitParameter(
+                        centerX,
+                        centerY,
+                        0.0,
+                        TwoPi,
+                        isClockwise,
+                        x,
+                        y)
+                End Function,
+                ordered) Then
+
+                Return False
+
+            End If
+
+            If ordered.Count <> 2 Then Return False
+
+            preparedLocations = ordered
+
+            Return True
+
+        End Function
+
+        Public Shared Sub TestCircleSplitLocationProcessing()
+
+            Debug.WriteLine(
+                "===== CIRCLE SPLIT LOCATION PROCESSING TEST =====")
+
+            Dim passed As Integer = 0
+            Dim failed As Integer = 0
+
+            Dim check As Action(Of String, Boolean) =
+                Sub(description, testPassed)
+
+                    If testPassed Then
+                        passed += 1
+                    Else
+                        failed += 1
+                    End If
+
+                    Debug.WriteLine(
+                        $"{If(testPassed, "PASS", "FAIL")} | " &
+                        description)
+
+                End Sub
+
+            Dim prepared As List(Of (X As Double, Y As Double)) =
+                Nothing
+
+            Dim success As Boolean
+
+            Dim p0 As (X As Double, Y As Double) = (5.0, 0.0)
+            Dim p90 As (X As Double, Y As Double) = (0.0, 5.0)
+            Dim p180 As (X As Double, Y As Double) = (-5.0, 0.0)
+            Dim p270 As (X As Double, Y As Double) = (0.0, -5.0)
+
+            '----------------------------------------
+            ' Midpoint - CCW
+            '----------------------------------------
+            Dim locations As New List(Of (
+                X As Double, Y As Double)) From {
+                    p180
+                }
+
+            success = TryPrepareCircleSplitLocations(
+                0, 0, 5, False, locations, prepared)
+
+            check("CCW midpoint accepted", success)
+            check("CCW midpoint boundary count", prepared.Count = 2)
+
+            check(
+                "CCW midpoint boundary order",
+                prepared.SequenceEqual(
+                    New List(Of (X As Double, Y As Double)) From {
+                        p0, p180
+                    }))
+
+            check(
+                "Midpoint input collection preserved",
+                locations.SequenceEqual(
+                    New List(Of (X As Double, Y As Double)) From {
+                        p180
+                    }))
+
+            check(
+                "Independent prepared collection",
+                prepared IsNot locations)
+
+            '----------------------------------------
+            ' Midpoint - CW
+            '----------------------------------------
+            success = TryPrepareCircleSplitLocations(
+                0, 0, 5, True, locations, prepared)
+
+            check("CW midpoint accepted", success)
+
+            check(
+                "CW midpoint boundary order",
+                prepared.SequenceEqual(
+                    New List(Of (X As Double, Y As Double)) From {
+                        p0, p180
+                    }))
+
+            '----------------------------------------
+            ' Single location - 12 o'clock
+            '----------------------------------------
+            locations =
+                New List(Of (X As Double, Y As Double)) From {
+                    p90
+                }
+
+            success = TryPrepareCircleSplitLocations(
+                0, 0, 5, False, locations, prepared)
+
+            check("CCW single upper location accepted", success)
+
+            check(
+                "CCW single upper location boundaries",
+                prepared.SequenceEqual(
+                    New List(Of (X As Double, Y As Double)) From {
+                        p0, p90
+                    }))
+
+            success = TryPrepareCircleSplitLocations(
+                0, 0, 5, True, locations, prepared)
+
+            check("CW single upper location accepted", success)
+
+            check(
+                "CW single upper location boundaries",
+                prepared.SequenceEqual(
+                    New List(Of (X As Double, Y As Double)) From {
+                        p0, p90
+                    }))
+
+            '----------------------------------------
+            ' Single location - 6 o'clock
+            '----------------------------------------
+            locations =
+                New List(Of (X As Double, Y As Double)) From {
+                    p270
+                }
+
+            success = TryPrepareCircleSplitLocations(
+                0, 0, 5, False, locations, prepared)
+
+            check("CCW single lower location accepted", success)
+
+            check(
+                "CCW single lower location boundaries",
+                prepared.SequenceEqual(
+                    New List(Of (X As Double, Y As Double)) From {
+                        p0, p270
+                    }))
+
+            success = TryPrepareCircleSplitLocations(
+                0, 0, 5, True, locations, prepared)
+
+            check("CW single lower location accepted", success)
+
+            check(
+                "CW single lower location boundaries",
+                prepared.SequenceEqual(
+                    New List(Of (X As Double, Y As Double)) From {
+                        p0, p270
+                    }))
+
+            '----------------------------------------
+            ' Single location at 3 o'clock
+            '----------------------------------------
+            locations =
+                New List(Of (X As Double, Y As Double)) From {
+                    p0
+                }
+
+            success = TryPrepareCircleSplitLocations(
+                0, 0, 5, False, locations, prepared)
+
+            check("CCW reference-only location rejected", Not success)
+            check("CCW reference-only output empty", prepared.Count = 0)
+
+            success = TryPrepareCircleSplitLocations(
+                0, 0, 5, True, locations, prepared)
+
+            check("CW reference-only location rejected", Not success)
+            check("CW reference-only output empty", prepared.Count = 0)
+
+            '----------------------------------------
+            ' Two distinct intersections
+            '----------------------------------------
+            locations =
+                New List(Of (X As Double, Y As Double)) From {
+                    p270, p90
+                }
+
+            success = TryPrepareCircleSplitLocations(
+                0, 0, 5, False, locations, prepared)
+
+            check("CCW two intersections accepted", success)
+            check("CCW two intersections boundary count", prepared.Count = 2)
+
+            check(
+                "CCW two intersections ordered",
+                prepared.SequenceEqual(
+                    New List(Of (X As Double, Y As Double)) From {
+                        p90, p270
+                    }))
+
+            check(
+                "CCW no additional reference location",
+                Not prepared.Contains(p0))
+
+            success = TryPrepareCircleSplitLocations(
+                0, 0, 5, True, locations, prepared)
+
+            check("CW two intersections accepted", success)
+            check("CW two intersections boundary count", prepared.Count = 2)
+
+            check(
+                "CW two intersections ordered",
+                prepared.SequenceEqual(
+                    New List(Of (X As Double, Y As Double)) From {
+                        p270, p90
+                    }))
+
+            check(
+                "CW no additional reference location",
+                Not prepared.Contains(p0))
+
+            check(
+                "Two-intersection input preserved",
+                locations.SequenceEqual(
+                    New List(Of (X As Double, Y As Double)) From {
+                        p270, p90
+                    }))
+
+            '----------------------------------------
+            ' Two intersections including 3 o'clock
+            '----------------------------------------
+            locations =
+                New List(Of (X As Double, Y As Double)) From {
+                    p180, p0
+                }
+
+            success = TryPrepareCircleSplitLocations(
+                0, 0, 5, False, locations, prepared)
+
+            check("CCW two intersections including reference", success)
+
+            check(
+                "CCW existing reference retained once",
+                prepared.SequenceEqual(
+                    New List(Of (X As Double, Y As Double)) From {
+                        p0, p180
+                    }))
+
+            success = TryPrepareCircleSplitLocations(
+                0, 0, 5, True, locations, prepared)
+
+            check("CW two intersections including reference", success)
+
+            check(
+                "CW existing reference retained once",
+                prepared.SequenceEqual(
+                    New List(Of (X As Double, Y As Double)) From {
+                        p0, p180
+                    }))
+
+            '----------------------------------------
+            ' Duplicate intersections
+            '----------------------------------------
+            locations =
+                New List(Of (X As Double, Y As Double)) From {
+                    p90, p90
+                }
+
+            success = TryPrepareCircleSplitLocations(
+                0, 0, 5, False, locations, prepared)
+
+            check("Duplicate intersections rejected", Not success)
+            check("Duplicate intersection output empty", prepared.Count = 0)
+            check("Duplicate input preserved", locations.Count = 2)
+
+            '----------------------------------------
+            ' Near-reference numerical tolerance
+            '----------------------------------------
+            Dim nearReference As PointD =
+                PointOnCircleD(
+                    New PointD(0, 0),
+                    5.0,
+                    0.0000000000001)
+
+            locations =
+                New List(Of (X As Double, Y As Double)) From {
+                    (nearReference.X, nearReference.Y)
+                }
+
+            success = TryPrepareCircleSplitLocations(
+                0, 0, 5, False, locations, prepared)
+
+            check("CCW near-reference location rejected", Not success)
+            check("CCW near-reference output empty", prepared.Count = 0)
+
+            success = TryPrepareCircleSplitLocations(
+                0, 0, 5, True, locations, prepared)
+
+            check("CW near-reference location rejected", Not success)
+            check("CW near-reference output empty", prepared.Count = 0)
+
+            '----------------------------------------
+            ' Distinct location near reference
+            '----------------------------------------
+            Dim distinctNearReference As PointD =
+                PointOnCircleD(
+                    New PointD(0, 0),
+                    5.0,
+                    0.00000001)
+
+            locations =
+                New List(Of (X As Double, Y As Double)) From {
+                    (distinctNearReference.X,
+                     distinctNearReference.Y)
+                }
+
+            success = TryPrepareCircleSplitLocations(
+                0, 0, 5, False, locations, prepared)
+
+            check("Distinct near-reference location accepted", success)
+
+            check(
+                "Distinct near-reference coordinates preserved",
+                prepared.SequenceEqual(
+                    New List(Of (X As Double, Y As Double)) From {
+                        p0,
+                        (distinctNearReference.X,
+                         distinctNearReference.Y)
+                    }))
+
+            '----------------------------------------
+            ' Translated Circle
+            '----------------------------------------
+            locations =
+                New List(Of (X As Double, Y As Double)) From {
+                    (1000000.0, 2000005.0)
+                }
+
+            success = TryPrepareCircleSplitLocations(
+                1000000, 2000000, 5,
+                False, locations, prepared)
+
+            check("Translated Circle accepted", success)
+
+            check(
+                "Translated Circle reference correct",
+                prepared.SequenceEqual(
+                    New List(Of (X As Double, Y As Double)) From {
+                        (1000005.0, 2000000.0),
+                        (1000000.0, 2000005.0)
+                    }))
+
+            '----------------------------------------
+            ' Invalid location collections
+            '----------------------------------------
+            success = TryPrepareCircleSplitLocations(
+                0, 0, 5, False, Nothing, prepared)
+
+            check("Missing location collection rejected", Not success)
+            check("Missing collection output empty", prepared.Count = 0)
+
+            locations.Clear()
+
+            success = TryPrepareCircleSplitLocations(
+                0, 0, 5, False, locations, prepared)
+
+            check("Empty location collection rejected", Not success)
+            check("Empty collection output empty", prepared.Count = 0)
+
+            locations.Add(p90)
+            locations.Add(p180)
+            locations.Add(p270)
+
+            success = TryPrepareCircleSplitLocations(
+                0, 0, 5, False, locations, prepared)
+
+            check("More than two locations rejected", Not success)
+            check("Excess locations output empty", prepared.Count = 0)
+
+            '----------------------------------------
+            ' Invalid Circle geometry
+            '----------------------------------------
+            locations =
+                New List(Of (X As Double, Y As Double)) From {
+                    p90
+                }
+
+            success = TryPrepareCircleSplitLocations(
+                0, 0, 0, False, locations, prepared)
+
+            check("Zero radius rejected", Not success)
+
+            success = TryPrepareCircleSplitLocations(
+                0, 0, -5, False, locations, prepared)
+
+            check("Negative radius rejected", Not success)
+
+            success = TryPrepareCircleSplitLocations(
+                0, 0, Double.NaN, False, locations, prepared)
+
+            check("NaN radius rejected", Not success)
+
+            success = TryPrepareCircleSplitLocations(
+                0, 0, Double.PositiveInfinity,
+                False, locations, prepared)
+
+            check("Infinite radius rejected", Not success)
+
+            success = TryPrepareCircleSplitLocations(
+                Double.NaN, 0, 5, False, locations, prepared)
+
+            check("NaN center X rejected", Not success)
+
+            success = TryPrepareCircleSplitLocations(
+                0, Double.PositiveInfinity, 5,
+                False, locations, prepared)
+
+            check("Infinite center Y rejected", Not success)
+
+            success = TryPrepareCircleSplitLocations(
+                0, 0, 0.0000000000001,
+                False, locations, prepared)
+
+            check("Degenerate radius rejected", Not success)
+
+            success = TryPrepareCircleSplitLocations(
+                Double.MaxValue, 0, Double.MaxValue,
+                False, locations, prepared)
+
+            check("Reference coordinate overflow rejected", Not success)
+
+            success = TryPrepareCircleSplitLocations(
+                1.0E+16, 0, 0.1,
+                False, locations, prepared)
+
+            check("Reference precision collapse rejected", Not success)
+            check("Invalid Circle output empty", prepared.Count = 0)
+
+            '----------------------------------------
+            ' Invalid calculated locations
+            '----------------------------------------
+            locations =
+                New List(Of (X As Double, Y As Double)) From {
+                    (Double.NaN, 5.0)
+                }
+
+            success = TryPrepareCircleSplitLocations(
+                0, 0, 5, False, locations, prepared)
+
+            check("NaN location rejected", Not success)
+            check("NaN location output empty", prepared.Count = 0)
+
+            locations(0) = (0.0, Double.PositiveInfinity)
+
+            success = TryPrepareCircleSplitLocations(
+                0, 0, 5, False, locations, prepared)
+
+            check("Infinite location rejected", Not success)
+            check("Infinite location output empty", prepared.Count = 0)
+
+            locations(0) = (0.0, 0.0)
+
+            success = TryPrepareCircleSplitLocations(
+                0, 0, 5, False, locations, prepared)
+
+            check("Circle center location rejected", Not success)
+            check("Circle center location output empty", prepared.Count = 0)
+
+            '----------------------------------------
+            ' Atomic rejection
+            '----------------------------------------
+            locations =
+                New List(Of (X As Double, Y As Double)) From {
+                    p90,
+                    (Double.NaN, 0.0)
+                }
+
+            success = TryPrepareCircleSplitLocations(
+                0, 0, 5, False, locations, prepared)
+
+            check("Later invalid location rejected", Not success)
+            check("No partial prepared output", prepared.Count = 0)
+            check("Rejected input collection preserved", locations.Count = 2)
+
+            Debug.WriteLine("------------------------------------")
+            Debug.WriteLine($"Passed: {passed}")
+            Debug.WriteLine($"Failed: {failed}")
+            Debug.WriteLine("====================================")
+
+        End Sub
+
 
     End Class
-
-
-
-
-
-
 
 #End Region
 

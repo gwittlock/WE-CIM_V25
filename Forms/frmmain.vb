@@ -33,6 +33,8 @@ Public Class frmMain
     Private _rotateForm As frmRotate
     Private _trimExtendForm As frmTrimExtend
 
+    Private _splitForm As frmSplit
+
     Private ReadOnly _modelEditHistory As New UndoRedoHistory
     Private _refreshingModelEdit As Boolean = False
     Private _expectedEditState As List(Of Object)
@@ -282,6 +284,7 @@ Public Class frmMain
             dockPanelEntityList.Visible = False
             dockPanelCreateHole.Visible = False
             dockPanelWorkZones.Visible = False
+            dpModify.Width = 325
             dpModify.Visible = False
             '==================================================
             ' GROUP 1 - FINAL GEOMETRY REGRESSION
@@ -3143,6 +3146,10 @@ Public Class frmMain
    _currentTool = "None" Then
 
             If TryReturnGraphicEntityToTrimExtendControl(e.Location) Then
+                Return
+            End If
+
+            If TryReturnGraphicEntityToSplitControl(e.Location) Then
                 Return
             End If
 
@@ -7423,6 +7430,21 @@ Public Class frmMain
         modEdit.TestTrimExtendCombinedGeometry()
         modEdit.TestTrimExtendCombinedArcs()
         modEdit.TestTrimExtendCombinedIntegrity()
+        ToolShapes.Geometry2D.TestLineSplitPoint()
+        ToolShapes.Geometry2D.TestArcSplitPoint()
+        ToolShapes.Geometry2D.TestLineNearPointSplit()
+        ToolShapes.Geometry2D.TestArcNearPointSplit()
+        ToolShapes.Geometry2D.TestSplitLineBoundary()
+        ToolShapes.Geometry2D.TestSplitArcBoundary()
+        ToolShapes.Geometry2D.TestLineLineSplitPoint()
+        ToolShapes.Geometry2D.TestLineArcSplitPoints()
+        ToolShapes.Geometry2D.TestArcArcSplitPoints()
+        ToolShapes.Geometry2D.TestArcSplitParameter()
+        ToolShapes.Geometry2D.TestLineSplitParameter()
+        ToolShapes.Geometry2D.TestSplitLocationOrdering()
+        ToolShapes.Geometry2D.TestCircleSplitLocationProcessing()
+
+
 
     End Sub
 
@@ -15676,6 +15698,45 @@ Public Class frmMain
 
     End Sub
 
+    Public Sub InitializeSplitPanel()
+
+        If _splitForm IsNot Nothing AndAlso
+       Not _splitForm.IsDisposed Then Return
+
+        _splitForm = New frmSplit()
+
+        AddHandler _splitForm.PreviewChanged,
+        AddressOf HandleSplitPreviewChanged
+
+        AddHandler _splitForm.CancelRequested,
+        AddressOf HandleSplitCancelRequested
+
+        AddHandler _splitForm.AcceptRequested,
+        AddressOf HandleSplitAcceptRequested
+
+        With _splitForm
+
+            .TopLevel = False
+            .FormBorderStyle = FormBorderStyle.None
+            .Dock = DockStyle.Fill
+            .Parent = ControlContainer3
+
+        End With
+
+    End Sub
+
+    Private Sub HideSplitPanel()
+
+        If _splitForm Is Nothing OrElse
+       _splitForm.IsDisposed Then Return
+
+        _splitForm.Hide()
+
+        _splitForm.ResetOperation()
+
+        pnlPicmodeler.Invalidate()
+
+    End Sub
     Private Sub HandleTrimExtendPreviewChanged(
     sender As Object,
     e As EventArgs)
@@ -15683,6 +15744,39 @@ Public Class frmMain
         If sender IsNot _trimExtendForm Then Return
 
         pnlPicmodeler.Invalidate()
+
+    End Sub
+
+    Private Sub HandleSplitPreviewChanged(
+    sender As Object,
+    e As EventArgs)
+
+        If sender IsNot _splitForm Then Return
+
+        pnlPicmodeler.Invalidate()
+
+    End Sub
+
+    Private Sub HandleSplitCancelRequested(
+    sender As Object,
+    e As EventArgs)
+
+        If sender IsNot _splitForm Then Return
+
+        HideSplitPanel()
+
+        dpModify.Hide()
+
+    End Sub
+    Private Sub HandleSplitAcceptRequested(
+    sender As Object,
+    e As EventArgs)
+
+        If sender IsNot _splitForm Then Return
+
+        If _modelEditHistory.IsBusy Then Return
+
+        ' Split implementation to follow.
 
     End Sub
 
@@ -16809,6 +16903,173 @@ Public Class frmMain
     Private Sub BarButtonItem24_ItemClick(sender As Object, e As ItemClickEventArgs) Handles BarButtonItem24.ItemClick
         ViewPart()
     End Sub
+
+    Private Sub bbModSplit_ItemClick(sender As Object, e As ItemClickEventArgs) Handles bbModSplit.ItemClick
+
+        If _modelEditHistory.IsBusy Then Return
+
+        If _moveForm IsNot Nothing AndAlso
+       Not _moveForm.IsDisposed Then
+
+            _moveForm.Hide()
+
+        End If
+
+        If _copyForm IsNot Nothing AndAlso
+       Not _copyForm.IsDisposed Then
+
+            _copyForm.Hide()
+
+        End If
+
+        HideRotatePanel()
+        HideMirrorPanel()
+        HideScalePanel()
+
+        InitializeSplitPanel()
+
+        ' Disable normal selection while preserving
+        ' the existing model selection.
+        tbSelect_Enable.Checked = False
+        _selectionEnabled = False
+        _selectionMode = Nothing
+        _currentTool = "None"
+        _windowSelecting = False
+        _selectWindowActive = False
+        _activeCreateOperation = ""
+
+        UpdateSelectionIcons()
+
+        _splitForm.ResetOperation()
+
+        dpModify.Text = "Split"
+        dpModify.Show()
+
+        _splitForm.Show()
+        _splitForm.BringToFront()
+
+        pnlPicmodeler.Invalidate()
+
+    End Sub
+
+    Private Function IsSplitOperationActive() As Boolean
+
+        If _splitForm Is Nothing OrElse
+           _splitForm.IsDisposed Then
+
+            Return False
+
+        End If
+
+        If Not _splitForm.Visible Then Return False
+
+        If Not dpModify.Visible Then Return False
+
+        If dpModify.Text <> "Split" Then Return False
+
+        If _selectionEnabled Then Return False
+
+        If _currentTool <> "None" Then Return False
+
+        If _activeCreateOperation <> "" Then Return False
+
+        Return True
+
+    End Function
+
+    Private Function TryReturnGraphicEntityToSplitControl(
+    mouseScreen As Point) As Boolean
+
+        If Not IsSplitOperationActive() Then Return False
+
+        ' Handle graphical Near Point coordinate acquisition.
+        Dim nearPointParameter As String =
+    _splitForm.ActiveNearPointParameter
+
+        If nearPointParameter <> String.Empty Then
+
+            Dim nearPoint As PointF =
+        If(_activeSnap.HasValue,
+           _activeSnap.Value.WorldPoint,
+           ScreenToWorld(
+               mouseScreen,
+               myTransform,
+               pnlPicmodeler.ClientSize.Height))
+
+            _splitForm.SetNearPointFromGraphic(
+        nearPoint.X,
+        nearPoint.Y)
+
+            Return True
+
+        End If
+
+        Dim entitySlot As Integer =
+            _splitForm.ActiveEntitySlot
+
+        If entitySlot <> 1 AndAlso
+           entitySlot <> 2 Then
+
+            Return True
+
+        End If
+
+        Dim worldPoint As PointF =
+            ScreenToWorld(
+                mouseScreen,
+                myTransform,
+                pnlPicmodeler.ClientSize.Height)
+
+        Dim scale As Single =
+            Math.Max(CSng(myTransform.Scale), 0.0001F)
+
+        Dim tolWorld As Single =
+            Math.Max(HitTolerancePx / scale, 0.1F)
+
+        Dim partEntity As GeoEntity = Nothing
+        Dim manufacturingContour As ContourFeature = Nothing
+        Dim segmentIndex As Integer = -1
+        Dim isAmbiguous As Boolean = False
+
+        Dim hit As Boolean =
+            _selectionManager.HitTestTrimExtendGeometry(
+                worldPoint,
+                tolWorld,
+                _splitForm.GeometryFilter,
+                partEntity,
+                manufacturingContour,
+                segmentIndex,
+                isAmbiguous,
+                allowCircles:=True)
+
+        If isAmbiguous Then
+
+            MessageBox.Show(
+                Me,
+                "Both PartGeo and ManufacturingGeo were detected." &
+                vbCrLf &
+                "Change the Geometry Filter and select the entity again.",
+                "Split",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information)
+
+            Return True
+
+        End If
+
+        If Not hit Then Return True
+
+        _splitForm.SetSelectedEntity(
+            entitySlot,
+            partEntity,
+            manufacturingContour,
+            segmentIndex)
+
+        Return True
+
+    End Function
+
+
 End Class
 
 
