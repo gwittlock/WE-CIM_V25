@@ -23,8 +23,10 @@ Partial Class frmSplit
         Me.pcSplit1 = New DevExpress.XtraEditors.PanelControl()
         Me.vgSplit = New DevExpress.XtraVerticalGrid.VGridControl()
         Me.repSplitMethod = New DevExpress.XtraEditors.Repository.RepositoryItemComboBox()
+        Me.repGeometryFilter = New DevExpress.XtraEditors.Repository.RepositoryItemComboBox()
         Me.catSplitMain = New DevExpress.XtraVerticalGrid.Rows.CategoryRow()
         Me.rowSplitMethod = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
+        Me.rowGeometryFilter = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
         Me.rowSpltEntity = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
         Me.rowSplitDistance = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
         Me.catSplitNearPoint = New DevExpress.XtraVerticalGrid.Rows.CategoryRow()
@@ -34,19 +36,22 @@ Partial Class frmSplit
         Me.pcSplit2 = New DevExpress.XtraEditors.PanelControl()
         Me.sbCancel = New DevExpress.XtraEditors.SimpleButton()
         Me.sbAccept = New DevExpress.XtraEditors.SimpleButton()
-        Me.rowGeometryFilter = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
-        Me.repGeometryFilter = New DevExpress.XtraEditors.Repository.RepositoryItemComboBox()
+        Me.lblSplitStatus = New DevExpress.XtraEditors.LabelControl()
+        Me.rowPreviewColor = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
+        Me.repPreviewColor = New DevExpress.XtraEditors.Repository.RepositoryItemColorPickEdit()
         CType(Me.pcSplit1, System.ComponentModel.ISupportInitialize).BeginInit()
         Me.pcSplit1.SuspendLayout()
         CType(Me.vgSplit, System.ComponentModel.ISupportInitialize).BeginInit()
         CType(Me.repSplitMethod, System.ComponentModel.ISupportInitialize).BeginInit()
+        CType(Me.repGeometryFilter, System.ComponentModel.ISupportInitialize).BeginInit()
         CType(Me.pcSplit2, System.ComponentModel.ISupportInitialize).BeginInit()
         Me.pcSplit2.SuspendLayout()
-        CType(Me.repGeometryFilter, System.ComponentModel.ISupportInitialize).BeginInit()
+        CType(Me.repPreviewColor, System.ComponentModel.ISupportInitialize).BeginInit()
         Me.SuspendLayout()
         '
         'pcSplit1
         '
+        Me.pcSplit1.Controls.Add(Me.lblSplitStatus)
         Me.pcSplit1.Controls.Add(Me.vgSplit)
         Me.pcSplit1.Dock = System.Windows.Forms.DockStyle.Fill
         Me.pcSplit1.Location = New System.Drawing.Point(0, 0)
@@ -59,8 +64,8 @@ Partial Class frmSplit
         Me.vgSplit.Dock = System.Windows.Forms.DockStyle.Fill
         Me.vgSplit.Location = New System.Drawing.Point(2, 2)
         Me.vgSplit.Name = "vgSplit"
-        Me.vgSplit.RepositoryItems.AddRange(New DevExpress.XtraEditors.Repository.RepositoryItem() {Me.repSplitMethod, Me.repGeometryFilter})
-        Me.vgSplit.Rows.AddRange(New DevExpress.XtraVerticalGrid.Rows.BaseRow() {Me.catSplitMain, Me.rowSplitMethod, Me.rowGeometryFilter, Me.rowSpltEntity, Me.rowSplitDistance, Me.catSplitNearPoint, Me.rowSplitX, Me.rowSplitY, Me.rowSplitIntersector})
+        Me.vgSplit.RepositoryItems.AddRange(New DevExpress.XtraEditors.Repository.RepositoryItem() {Me.repSplitMethod, Me.repGeometryFilter, Me.repPreviewColor})
+        Me.vgSplit.Rows.AddRange(New DevExpress.XtraVerticalGrid.Rows.BaseRow() {Me.catSplitMain, Me.rowPreviewColor, Me.rowSplitMethod, Me.rowGeometryFilter, Me.rowSpltEntity, Me.rowSplitDistance, Me.catSplitNearPoint, Me.rowSplitX, Me.rowSplitY, Me.rowSplitIntersector})
         Me.vgSplit.Size = New System.Drawing.Size(260, 312)
         Me.vgSplit.TabIndex = 0
         '
@@ -72,6 +77,14 @@ Partial Class frmSplit
         Me.repSplitMethod.Name = "repSplitMethod"
         Me.repSplitMethod.TextEditStyle = DevExpress.XtraEditors.Controls.TextEditStyles.DisableTextEditor
         '
+        'repGeometryFilter
+        '
+        Me.repGeometryFilter.AutoHeight = False
+        Me.repGeometryFilter.Buttons.AddRange(New DevExpress.XtraEditors.Controls.EditorButton() {New DevExpress.XtraEditors.Controls.EditorButton(DevExpress.XtraEditors.Controls.ButtonPredefines.Combo)})
+        Me.repGeometryFilter.Items.AddRange(New Object() {"All Geometry", "PartGeo", "ManufacturingGeo"})
+        Me.repGeometryFilter.Name = "repGeometryFilter"
+        Me.repGeometryFilter.TextEditStyle = DevExpress.XtraEditors.Controls.TextEditStyles.DisableTextEditor
+        '
         'catSplitMain
         '
         Me.catSplitMain.Name = "catSplitMain"
@@ -82,6 +95,12 @@ Partial Class frmSplit
         Me.rowSplitMethod.Name = "rowSplitMethod"
         Me.rowSplitMethod.Properties.Caption = "Split Method"
         Me.rowSplitMethod.Properties.RowEdit = Me.repSplitMethod
+        '
+        'rowGeometryFilter
+        '
+        Me.rowGeometryFilter.Name = "rowGeometryFilter"
+        Me.rowGeometryFilter.Properties.Caption = "Geometry Filter"
+        Me.rowGeometryFilter.Properties.RowEdit = Me.repGeometryFilter
         '
         'rowSpltEntity
         '
@@ -142,19 +161,30 @@ Partial Class frmSplit
         Me.sbAccept.TabIndex = 0
         Me.sbAccept.Text = "Accept"
         '
-        'rowGeometryFilter
+        'lblSplitStatus
         '
-        Me.rowGeometryFilter.Name = "rowGeometryFilter"
-        Me.rowGeometryFilter.Properties.Caption = "Geometry Filter"
-        Me.rowGeometryFilter.Properties.RowEdit = Me.repGeometryFilter
+        Me.lblSplitStatus.Appearance.Options.UseTextOptions = True
+        Me.lblSplitStatus.Appearance.TextOptions.HAlignment = DevExpress.Utils.HorzAlignment.Near
+        Me.lblSplitStatus.Appearance.TextOptions.VAlignment = DevExpress.Utils.VertAlignment.Center
+        Me.lblSplitStatus.Appearance.TextOptions.WordWrap = DevExpress.Utils.WordWrap.Wrap
+        Me.lblSplitStatus.AutoSizeMode = DevExpress.XtraEditors.LabelAutoSizeMode.None
+        Me.lblSplitStatus.Location = New System.Drawing.Point(12, 191)
+        Me.lblSplitStatus.Name = "lblSplitStatus"
+        Me.lblSplitStatus.Size = New System.Drawing.Size(240, 73)
+        Me.lblSplitStatus.TabIndex = 1
         '
-        'repGeometryFilter
+        'rowPreviewColor
         '
-        Me.repGeometryFilter.AutoHeight = False
-        Me.repGeometryFilter.Buttons.AddRange(New DevExpress.XtraEditors.Controls.EditorButton() {New DevExpress.XtraEditors.Controls.EditorButton(DevExpress.XtraEditors.Controls.ButtonPredefines.Combo)})
-        Me.repGeometryFilter.Items.AddRange(New Object() {"All Geometry", "PartGeo", "ManufacturingGeo"})
-        Me.repGeometryFilter.Name = "repGeometryFilter"
-        Me.repGeometryFilter.TextEditStyle = DevExpress.XtraEditors.Controls.TextEditStyles.DisableTextEditor
+        Me.rowPreviewColor.Name = "rowPreviewColor"
+        Me.rowPreviewColor.Properties.Caption = "Preview Color"
+        Me.rowPreviewColor.Properties.RowEdit = Me.repPreviewColor
+        '
+        'repPreviewColor
+        '
+        Me.repPreviewColor.AutoHeight = False
+        Me.repPreviewColor.AutomaticColor = System.Drawing.Color.Black
+        Me.repPreviewColor.Buttons.AddRange(New DevExpress.XtraEditors.Controls.EditorButton() {New DevExpress.XtraEditors.Controls.EditorButton(DevExpress.XtraEditors.Controls.ButtonPredefines.Combo)})
+        Me.repPreviewColor.Name = "repPreviewColor"
         '
         'frmSplit
         '
@@ -172,9 +202,10 @@ Partial Class frmSplit
         Me.pcSplit1.ResumeLayout(False)
         CType(Me.vgSplit, System.ComponentModel.ISupportInitialize).EndInit()
         CType(Me.repSplitMethod, System.ComponentModel.ISupportInitialize).EndInit()
+        CType(Me.repGeometryFilter, System.ComponentModel.ISupportInitialize).EndInit()
         CType(Me.pcSplit2, System.ComponentModel.ISupportInitialize).EndInit()
         Me.pcSplit2.ResumeLayout(False)
-        CType(Me.repGeometryFilter, System.ComponentModel.ISupportInitialize).EndInit()
+        CType(Me.repPreviewColor, System.ComponentModel.ISupportInitialize).EndInit()
         Me.ResumeLayout(False)
 
     End Sub
@@ -195,4 +226,7 @@ Partial Class frmSplit
     Friend WithEvents sbCancel As SimpleButton
     Friend WithEvents repGeometryFilter As Repository.RepositoryItemComboBox
     Friend WithEvents rowGeometryFilter As DevExpress.XtraVerticalGrid.Rows.EditorRow
+    Friend WithEvents lblSplitStatus As LabelControl
+    Friend WithEvents repPreviewColor As Repository.RepositoryItemColorPickEdit
+    Friend WithEvents rowPreviewColor As DevExpress.XtraVerticalGrid.Rows.EditorRow
 End Class

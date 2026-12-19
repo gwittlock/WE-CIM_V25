@@ -13076,6 +13076,3769 @@ Namespace ToolShapes
 
         End Sub
 
+        Public Shared Function TryBuildLineSplitSegments(
+            startX As Double,
+            startY As Double,
+            endX As Double,
+            endY As Double,
+            orderedLocations As List(Of (X As Double, Y As Double)),
+            ByRef splitSegments As List(Of LineSegment2D)) As Boolean
+
+            splitSegments = New List(Of LineSegment2D)
+
+            Const tolerance As Double = 0.000000000001
+
+            Const machineEpsilon As Double = 0.00000000000000022204460492503131
+
+            If orderedLocations Is Nothing Then Return False
+            If orderedLocations.Count = 0 Then Return False
+
+            '----------------------------------------
+            ' Validate original Line.
+            '----------------------------------------
+            Dim dx As Double = endX - startX
+            Dim dy As Double = endY - startY
+
+            Dim originalLength As Double =
+                Math.Sqrt(dx * dx + dy * dy)
+
+            If Double.IsNaN(originalLength) OrElse
+               Double.IsInfinity(originalLength) OrElse
+               originalLength <= tolerance Then
+
+                Return False
+
+            End If
+
+            Dim ux As Double = dx / originalLength
+            Dim uy As Double = dy / originalLength
+
+            '----------------------------------------
+            ' Validate ordered split locations.
+            '----------------------------------------
+            Dim previousParameter As Double = 0.0
+
+            Dim points As New List(Of PointD) From {
+                New PointD(startX, startY)
+            }
+
+            For Each location In orderedLocations
+
+                Dim parameter As Double =
+                    GetLineSplitParameter(
+                        startX,
+                        startY,
+                        endX,
+                        endY,
+                        location.X,
+                        location.Y)
+
+                If Double.IsNaN(parameter) OrElse
+                   Double.IsInfinity(parameter) Then
+
+                    Return False
+
+                End If
+
+                ' Locations must be strictly ordered
+                ' and interior to the original Line.
+                If parameter <= previousParameter OrElse
+                   parameter >= 1.0 Then
+
+                    Return False
+
+                End If
+
+                points.Add(
+                    New PointD(location.X, location.Y))
+
+                previousParameter = parameter
+
+            Next
+
+            points.Add(New PointD(endX, endY))
+
+            '----------------------------------------
+            ' Construct temporary resulting segments.
+            '----------------------------------------
+            Dim candidates As New List(Of LineSegment2D)
+
+            Dim combinedLength As Double = 0.0
+
+            For i As Integer = 0 To points.Count - 2
+
+                Dim segment As New LineSegment2D(
+                    points(i),
+                    points(i + 1))
+
+                Dim segmentLength As Double = segment.Length
+
+                If Double.IsNaN(segmentLength) OrElse
+                   Double.IsInfinity(segmentLength) OrElse
+                   segmentLength <= tolerance Then
+
+                    Return False
+
+                End If
+
+                '------------------------------------
+                ' Verify original direction and angle.
+                '------------------------------------
+                Dim segmentDX As Double =
+                    segment.EndPointD.X - segment.StartPointD.X
+
+                Dim segmentDY As Double =
+                    segment.EndPointD.Y - segment.StartPointD.Y
+
+                Dim segmentUX As Double =
+                    segmentDX / segmentLength
+
+                Dim segmentUY As Double =
+                    segmentDY / segmentLength
+
+                Dim dotProduct As Double =
+                    ux * segmentUX + uy * segmentUY
+
+                Dim crossProduct As Double =
+                    ux * segmentUY - uy * segmentUX
+
+                ' Reject reversed segments.
+                If dotProduct <= 0.0 Then Return False
+
+                ' Account for Double-precision coordinate rounding.
+                Dim coordinateScaleX As Double =
+    Math.Max(
+        Math.Abs(segment.StartPointD.X),
+        Math.Abs(segment.EndPointD.X))
+
+                Dim coordinateScaleY As Double =
+    Math.Max(
+        Math.Abs(segment.StartPointD.Y),
+        Math.Abs(segment.EndPointD.Y))
+
+                Dim coordinateErrorX As Double =
+    coordinateScaleX * machineEpsilon
+
+                Dim coordinateErrorY As Double =
+    coordinateScaleY * machineEpsilon
+
+                Dim perpendicularError As Double =
+                Math.Abs(uy) * coordinateErrorX +
+                Math.Abs(ux) * coordinateErrorY
+
+                Dim angularTolerance As Double =
+    tolerance + perpendicularError / segmentLength
+
+                ' Reject changes in Line angle beyond
+                ' the representational precision of the coordinates.
+                If Math.Abs(crossProduct) > angularTolerance Then
+                    Return False
+                End If
+                combinedLength += segmentLength
+
+                candidates.Add(segment)
+
+            Next
+
+            '----------------------------------------
+            ' Verify combined length.
+            '----------------------------------------
+            If Double.IsNaN(combinedLength) OrElse
+               Double.IsInfinity(combinedLength) Then
+
+                Return False
+
+            End If
+
+            Dim lengthTolerance As Double =
+                tolerance * Math.Max(1.0, originalLength)
+
+            If Math.Abs(combinedLength - originalLength) >
+               lengthTolerance Then
+
+                Return False
+
+            End If
+
+            '----------------------------------------
+            ' Publish the complete validated solution.
+            '----------------------------------------
+            splitSegments = candidates
+
+            Return True
+
+        End Function
+
+
+        Public Shared Function TryBuildArcSplitSegments(
+    centerX As Double,
+    centerY As Double,
+    radius As Double,
+    startAngle As Double,
+    endAngle As Double,
+    isClockwise As Boolean,
+    orderedLocations As List(Of (X As Double, Y As Double)),
+    ByRef splitSegments As List(Of ArcSegment2D)) As Boolean
+
+            splitSegments = New List(Of ArcSegment2D)
+
+            Const tolerance As Double = 0.000000000001
+            Const machineEpsilon As Double = 0.00000000000000022204460492503131
+            Const twoPi As Double = 2.0 * Math.PI
+
+            If orderedLocations Is Nothing Then Return False
+            If orderedLocations.Count = 0 Then Return False
+
+            '----------------------------------------
+            ' Validate original Arc.
+            '----------------------------------------
+            If Double.IsNaN(centerX) OrElse
+       Double.IsInfinity(centerX) OrElse
+       Double.IsNaN(centerY) OrElse
+       Double.IsInfinity(centerY) OrElse
+       Double.IsNaN(radius) OrElse
+       Double.IsInfinity(radius) OrElse
+       radius <= 0.0 Then
+
+                Return False
+
+            End If
+
+            Dim originalSweep As Double =
+        GetDirectedArcSweep(
+            startAngle,
+            endAngle,
+            isClockwise)
+
+            If Double.IsNaN(originalSweep) OrElse
+       Double.IsInfinity(originalSweep) OrElse
+       originalSweep <= tolerance OrElse
+       originalSweep >= twoPi - tolerance Then
+
+                Return False
+
+            End If
+
+            Dim originalLength As Double =
+        originalSweep * radius
+
+            If Double.IsNaN(originalLength) OrElse
+       Double.IsInfinity(originalLength) OrElse
+       originalLength <= tolerance Then
+
+                Return False
+
+            End If
+
+            Dim center As New PointD(centerX, centerY)
+
+            Dim direction As Double =
+        If(isClockwise, -1.0, 1.0)
+
+            '----------------------------------------
+            ' Validate ordered split locations.
+            '----------------------------------------
+            Dim previousParameter As Double = 0.0
+
+            Dim angles As New List(Of Double) From {
+        startAngle
+    }
+
+            Dim parameters As New List(Of Double) From {
+        0.0
+    }
+
+            For Each location In orderedLocations
+
+                Dim dx As Double = location.X - centerX
+                Dim dy As Double = location.Y - centerY
+
+                Dim radialDistance As Double =
+            Math.Sqrt(dx * dx + dy * dy)
+
+                If Double.IsNaN(radialDistance) OrElse
+           Double.IsInfinity(radialDistance) OrElse
+           radialDistance <= 0.0 Then
+
+                    Return False
+
+                End If
+
+                '------------------------------------
+                ' Account for world-coordinate
+                ' representational precision.
+                '------------------------------------
+                Dim coordinateScaleX As Double =
+            Math.Max(
+                Math.Abs(centerX),
+                Math.Abs(location.X))
+
+                Dim coordinateScaleY As Double =
+            Math.Max(
+                Math.Abs(centerY),
+                Math.Abs(location.Y))
+
+                Dim coordinateErrorX As Double =
+            coordinateScaleX * machineEpsilon
+
+                Dim coordinateErrorY As Double =
+            coordinateScaleY * machineEpsilon
+
+                Dim radialTolerance As Double =
+            tolerance * Math.Max(1.0, radius) +
+            coordinateErrorX +
+            coordinateErrorY
+
+                If Math.Abs(radialDistance - radius) >
+           radialTolerance Then
+
+                    Return False
+
+                End If
+
+                Dim parameter As Double =
+            GetArcSplitParameter(
+                centerX,
+                centerY,
+                startAngle,
+                endAngle,
+                isClockwise,
+                location.X,
+                location.Y)
+
+                If Double.IsNaN(parameter) OrElse
+           Double.IsInfinity(parameter) Then
+
+                    Return False
+
+                End If
+
+                ' Locations must be strictly ordered
+                ' and interior to the original Arc.
+                If parameter <= previousParameter OrElse
+           parameter >= 1.0 Then
+
+                    Return False
+
+                End If
+
+                Dim splitAngle As Double =
+            startAngle +
+            direction * parameter * originalSweep
+
+                If Double.IsNaN(splitAngle) OrElse
+           Double.IsInfinity(splitAngle) Then
+
+                    Return False
+
+                End If
+
+                angles.Add(splitAngle)
+                parameters.Add(parameter)
+
+                previousParameter = parameter
+
+            Next
+
+            angles.Add(endAngle)
+            parameters.Add(1.0)
+
+            '----------------------------------------
+            ' Construct temporary resulting Arcs.
+            '----------------------------------------
+            Dim candidates As New List(Of ArcSegment2D)
+
+            Dim combinedSweep As Double = 0.0
+            Dim combinedLength As Double = 0.0
+
+            For i As Integer = 0 To angles.Count - 2
+
+                Dim expectedSweep As Double =
+            (parameters(i + 1) - parameters(i)) *
+            originalSweep
+
+                If expectedSweep <= tolerance Then
+                    Return False
+                End If
+
+                Dim segment As New ArcSegment2D(
+            center,
+            radius,
+            angles(i),
+            angles(i + 1),
+            isClockwise)
+
+                Dim segmentSweep As Double =
+            GetDirectedArcSweep(
+                segment.StartAngle,
+                segment.EndAngle,
+                segment.IsClockwise)
+
+                If Double.IsNaN(segmentSweep) OrElse
+           Double.IsInfinity(segmentSweep) OrElse
+           segmentSweep <= tolerance OrElse
+           segmentSweep >= twoPi - tolerance Then
+
+                    Return False
+
+                End If
+
+                '------------------------------------
+                ' Verify actual directed sweep.
+                '------------------------------------
+                Dim sweepTolerance As Double =
+            tolerance * Math.Max(1.0, expectedSweep)
+
+                If Math.Abs(segmentSweep - expectedSweep) >
+           sweepTolerance Then
+
+                    Return False
+
+                End If
+
+                Dim segmentLength As Double =
+            segment.Length
+
+                If Double.IsNaN(segmentLength) OrElse
+           Double.IsInfinity(segmentLength) OrElse
+           segmentLength <= tolerance Then
+
+                    Return False
+
+                End If
+
+                '------------------------------------
+                ' Verify representable endpoints.
+                '------------------------------------
+                If Double.IsNaN(segment.StartPointD.X) OrElse
+           Double.IsInfinity(segment.StartPointD.X) OrElse
+           Double.IsNaN(segment.StartPointD.Y) OrElse
+           Double.IsInfinity(segment.StartPointD.Y) OrElse
+           Double.IsNaN(segment.EndPointD.X) OrElse
+           Double.IsInfinity(segment.EndPointD.X) OrElse
+           Double.IsNaN(segment.EndPointD.Y) OrElse
+           Double.IsInfinity(segment.EndPointD.Y) Then
+
+                    Return False
+
+                End If
+
+                If segment.StartPointD.X = segment.EndPointD.X AndAlso
+           segment.StartPointD.Y = segment.EndPointD.Y Then
+
+                    Return False
+
+                End If
+
+                '------------------------------------
+                ' Verify shared segment boundary.
+                '------------------------------------
+                If candidates.Count > 0 Then
+
+                    Dim previousSegment As ArcSegment2D =
+                candidates(candidates.Count - 1)
+
+                    If previousSegment.EndPointD.X <>
+               segment.StartPointD.X OrElse
+               previousSegment.EndPointD.Y <>
+               segment.StartPointD.Y Then
+
+                        Return False
+
+                    End If
+
+                End If
+
+                combinedSweep += segmentSweep
+                combinedLength += segmentLength
+
+                candidates.Add(segment)
+
+            Next
+
+            '----------------------------------------
+            ' Verify combined sweep and length.
+            '----------------------------------------
+            If Double.IsNaN(combinedSweep) OrElse
+       Double.IsInfinity(combinedSweep) OrElse
+       Double.IsNaN(combinedLength) OrElse
+       Double.IsInfinity(combinedLength) Then
+
+                Return False
+
+            End If
+
+            Dim combinedSweepTolerance As Double =
+        tolerance * Math.Max(1.0, originalSweep)
+
+            If Math.Abs(combinedSweep - originalSweep) >
+       combinedSweepTolerance Then
+
+                Return False
+
+            End If
+
+            Dim lengthTolerance As Double =
+        tolerance * Math.Max(1.0, originalLength)
+
+            If Math.Abs(combinedLength - originalLength) >
+       lengthTolerance Then
+
+                Return False
+
+            End If
+
+            '----------------------------------------
+            ' Publish the complete validated solution.
+            '----------------------------------------
+            splitSegments = candidates
+
+            Return True
+
+        End Function
+
+
+        Public Shared Function TryBuildCircleSplitSegments(
+    centerX As Double,
+    centerY As Double,
+    radius As Double,
+    isClockwise As Boolean,
+    orderedLocations As List(Of (X As Double, Y As Double)),
+    ByRef splitSegments As List(Of ArcSegment2D)) As Boolean
+
+            splitSegments = New List(Of ArcSegment2D)
+
+            Const tolerance As Double = 0.000000000001
+            Const machineEpsilon As Double = 0.00000000000000022204460492503131
+            Const twoPi As Double = 2.0 * Math.PI
+
+            '----------------------------------------
+            ' Validate original Circle.
+            '----------------------------------------
+            If orderedLocations Is Nothing Then Return False
+            If orderedLocations.Count <> 2 Then Return False
+
+            If Double.IsNaN(centerX) OrElse
+       Double.IsInfinity(centerX) OrElse
+       Double.IsNaN(centerY) OrElse
+       Double.IsInfinity(centerY) OrElse
+       Double.IsNaN(radius) OrElse
+       Double.IsInfinity(radius) OrElse
+       radius <= tolerance Then
+
+                Return False
+
+            End If
+
+            Dim originalLength As Double =
+        twoPi * radius
+
+            If Double.IsNaN(originalLength) OrElse
+       Double.IsInfinity(originalLength) Then
+
+                Return False
+
+            End If
+
+            Dim center As New PointD(centerX, centerY)
+
+            Dim direction As Double =
+        If(isClockwise, -1.0, 1.0)
+
+            Dim parameters As New List(Of Double)
+            Dim angles As New List(Of Double)
+
+            '----------------------------------------
+            ' Validate both split locations.
+            '----------------------------------------
+            For Each location In orderedLocations
+
+                Dim dx As Double = location.X - centerX
+                Dim dy As Double = location.Y - centerY
+
+                Dim radialDistance As Double =
+            Math.Sqrt(dx * dx + dy * dy)
+
+                If Double.IsNaN(radialDistance) OrElse
+           Double.IsInfinity(radialDistance) OrElse
+           radialDistance <= 0.0 Then
+
+                    Return False
+
+                End If
+
+                Dim coordinateScaleX As Double =
+            Math.Max(
+                Math.Abs(centerX),
+                Math.Abs(location.X))
+
+                Dim coordinateScaleY As Double =
+            Math.Max(
+                Math.Abs(centerY),
+                Math.Abs(location.Y))
+
+                Dim coordinateErrorX As Double =
+            coordinateScaleX * machineEpsilon
+
+                Dim coordinateErrorY As Double =
+            coordinateScaleY * machineEpsilon
+
+                Dim radialTolerance As Double =
+            tolerance * Math.Max(1.0, radius) +
+            coordinateErrorX +
+            coordinateErrorY
+
+                If Math.Abs(radialDistance - radius) >
+           radialTolerance Then
+
+                    Return False
+
+                End If
+
+                Dim parameter As Double =
+            GetArcSplitParameter(
+                centerX,
+                centerY,
+                0.0,
+                twoPi,
+                isClockwise,
+                location.X,
+                location.Y)
+
+                If Double.IsNaN(parameter) OrElse
+           Double.IsInfinity(parameter) OrElse
+           parameter < 0.0 OrElse
+           parameter >= 1.0 Then
+
+                    Return False
+
+                End If
+
+                Dim angle As Double =
+            direction * parameter * twoPi
+
+                parameters.Add(parameter)
+                angles.Add(angle)
+
+            Next
+
+            '----------------------------------------
+            ' Validate directed split order.
+            '----------------------------------------
+            If parameters(1) <= parameters(0) Then
+                Return False
+            End If
+
+            Dim expectedSweep1 As Double =
+        (parameters(1) - parameters(0)) * twoPi
+
+            Dim expectedSweep2 As Double =
+        twoPi - expectedSweep1
+
+            If expectedSweep1 <= tolerance OrElse
+       expectedSweep2 <= tolerance Then
+
+                Return False
+
+            End If
+
+            '----------------------------------------
+            ' Construct both temporary Arcs.
+            '
+            ' Reuse identical angular boundaries
+            ' to preserve exact shared endpoints.
+            '----------------------------------------
+            Dim arc1 As New ArcSegment2D(
+        center,
+        radius,
+        angles(0),
+        angles(1),
+        isClockwise)
+
+            Dim arc2 As New ArcSegment2D(
+        center,
+        radius,
+        angles(1),
+        angles(0),
+        isClockwise)
+
+            Dim candidates As New List(Of ArcSegment2D) From {
+        arc1,
+        arc2
+    }
+
+            Dim expectedSweeps As Double() = {
+        expectedSweep1,
+        expectedSweep2
+    }
+
+            Dim combinedSweep As Double = 0.0
+            Dim combinedLength As Double = 0.0
+
+            '----------------------------------------
+            ' Validate both resulting Arcs.
+            '----------------------------------------
+            For i As Integer = 0 To candidates.Count - 1
+
+                Dim segment As ArcSegment2D =
+            candidates(i)
+
+                Dim segmentSweep As Double =
+            GetDirectedArcSweep(
+                segment.StartAngle,
+                segment.EndAngle,
+                segment.IsClockwise)
+
+                If Double.IsNaN(segmentSweep) OrElse
+           Double.IsInfinity(segmentSweep) OrElse
+           segmentSweep <= tolerance OrElse
+           segmentSweep >= twoPi - tolerance Then
+
+                    Return False
+
+                End If
+
+                Dim sweepTolerance As Double =
+            tolerance *
+            Math.Max(1.0, expectedSweeps(i))
+
+                If Math.Abs(
+            segmentSweep - expectedSweeps(i)) >
+            sweepTolerance Then
+
+                    Return False
+
+                End If
+
+                Dim segmentLength As Double =
+            segment.Length
+
+                If Double.IsNaN(segmentLength) OrElse
+           Double.IsInfinity(segmentLength) OrElse
+           segmentLength <= tolerance Then
+
+                    Return False
+
+                End If
+
+                '------------------------------------
+                ' Validate representable endpoints.
+                '------------------------------------
+                If Double.IsNaN(segment.StartPointD.X) OrElse
+           Double.IsInfinity(segment.StartPointD.X) OrElse
+           Double.IsNaN(segment.StartPointD.Y) OrElse
+           Double.IsInfinity(segment.StartPointD.Y) OrElse
+           Double.IsNaN(segment.EndPointD.X) OrElse
+           Double.IsInfinity(segment.EndPointD.X) OrElse
+           Double.IsNaN(segment.EndPointD.Y) OrElse
+           Double.IsInfinity(segment.EndPointD.Y) Then
+
+                    Return False
+
+                End If
+
+                If segment.StartPointD.X =
+           segment.EndPointD.X AndAlso
+           segment.StartPointD.Y =
+           segment.EndPointD.Y Then
+
+                    Return False
+
+                End If
+
+                combinedSweep += segmentSweep
+                combinedLength += segmentLength
+
+            Next
+
+            '----------------------------------------
+            ' Verify first shared boundary.
+            '----------------------------------------
+            If arc1.EndPointD.X <> arc2.StartPointD.X OrElse
+       arc1.EndPointD.Y <> arc2.StartPointD.Y Then
+
+                Return False
+
+            End If
+
+            '----------------------------------------
+            ' Verify closing shared boundary.
+            '----------------------------------------
+            If arc2.EndPointD.X <> arc1.StartPointD.X OrElse
+       arc2.EndPointD.Y <> arc1.StartPointD.Y Then
+
+                Return False
+
+            End If
+
+            '----------------------------------------
+            ' Verify complete Circle preservation.
+            '----------------------------------------
+            If Double.IsNaN(combinedSweep) OrElse
+       Double.IsInfinity(combinedSweep) OrElse
+       Double.IsNaN(combinedLength) OrElse
+       Double.IsInfinity(combinedLength) Then
+
+                Return False
+
+            End If
+
+            If Math.Abs(combinedSweep - twoPi) >
+       tolerance * twoPi Then
+
+                Return False
+
+            End If
+
+            Dim lengthTolerance As Double =
+        tolerance * Math.Max(1.0, originalLength)
+
+            If Math.Abs(combinedLength - originalLength) >
+       lengthTolerance Then
+
+                Return False
+
+            End If
+
+            '----------------------------------------
+            ' Publish complete validated solution.
+            '----------------------------------------
+            splitSegments = candidates
+
+            Return True
+
+        End Function
+
+
+        Public Shared Sub TestLineSplitSegmentConstruction()
+
+            Debug.WriteLine(
+                "===== LINE SPLIT SEGMENT CONSTRUCTION TEST =====")
+
+            Dim passed As Integer = 0
+            Dim failed As Integer = 0
+
+            Const tolerance As Double = 0.000000000001
+
+            Dim check As Action(Of String, Boolean) =
+                Sub(description, testPassed)
+
+                    If testPassed Then
+                        passed += 1
+                    Else
+                        failed += 1
+                    End If
+
+                    Debug.WriteLine(
+                        $"{If(testPassed, "PASS", "FAIL")} | " &
+                        description)
+
+                End Sub
+
+            Dim segments As List(Of LineSegment2D) = Nothing
+            Dim success As Boolean
+
+            '----------------------------------------
+            ' Horizontal Line - single split
+            '----------------------------------------
+            Dim locations As New List(Of (
+                X As Double, Y As Double)) From {
+                    (4.0, 0.0)
+                }
+
+            success = TryBuildLineSplitSegments(
+                0, 0, 10, 0, locations, segments)
+
+            check("Horizontal split accepted", success)
+            check("Horizontal segment count", segments.Count = 2)
+
+            If segments.Count = 2 Then
+
+                check("Original start X preserved",
+                      segments(0).StartPointD.X = 0)
+
+                check("Original start Y preserved",
+                      segments(0).StartPointD.Y = 0)
+
+                check("First segment end X",
+                      segments(0).EndPointD.X = 4)
+
+                check("First segment end Y",
+                      segments(0).EndPointD.Y = 0)
+
+                check("Second segment start X",
+                      segments(1).StartPointD.X = 4)
+
+                check("Second segment start Y",
+                      segments(1).StartPointD.Y = 0)
+
+                check("Original end X preserved",
+                      segments(1).EndPointD.X = 10)
+
+                check("Original end Y preserved",
+                      segments(1).EndPointD.Y = 0)
+
+                check("First segment length",
+                      Math.Abs(segments(0).Length - 4) <= tolerance)
+
+                check("Second segment length",
+                      Math.Abs(segments(1).Length - 6) <= tolerance)
+
+                check("Combined horizontal length",
+                      Math.Abs(segments.Sum(Function(s) s.Length) -
+                               10) <= tolerance)
+
+                check("Horizontal junction X exact",
+                      segments(0).EndPointD.X =
+                      segments(1).StartPointD.X)
+
+                check("Horizontal junction Y exact",
+                      segments(0).EndPointD.Y =
+                      segments(1).StartPointD.Y)
+
+            End If
+
+            check("Original split collection count preserved",
+                  locations.Count = 1)
+
+            check("Original split coordinates preserved",
+                  locations(0).X = 4 AndAlso
+                  locations(0).Y = 0)
+
+            '----------------------------------------
+            ' Horizontal Line - two splits
+            '----------------------------------------
+            locations =
+                New List(Of (X As Double, Y As Double)) From {
+                    (2.0, 0.0),
+                    (7.0, 0.0)
+                }
+
+            success = TryBuildLineSplitSegments(
+                0, 0, 10, 0, locations, segments)
+
+            check("Two split locations accepted", success)
+            check("Three resulting segments", segments.Count = 3)
+
+            If segments.Count = 3 Then
+
+                check("First resulting length",
+                      Math.Abs(segments(0).Length - 2) <= tolerance)
+
+                check("Middle resulting length",
+                      Math.Abs(segments(1).Length - 5) <= tolerance)
+
+                check("Last resulting length",
+                      Math.Abs(segments(2).Length - 3) <= tolerance)
+
+                check("Three-segment combined length",
+                      Math.Abs(segments.Sum(Function(s) s.Length) -
+                               10) <= tolerance)
+
+                check("First junction exact",
+                      segments(0).EndPointD.X =
+                      segments(1).StartPointD.X AndAlso
+                      segments(0).EndPointD.Y =
+                      segments(1).StartPointD.Y)
+
+                check("Second junction exact",
+                      segments(1).EndPointD.X =
+                      segments(2).StartPointD.X AndAlso
+                      segments(1).EndPointD.Y =
+                      segments(2).StartPointD.Y)
+
+            End If
+
+            '----------------------------------------
+            ' Reversed horizontal Line
+            '----------------------------------------
+            locations =
+                New List(Of (X As Double, Y As Double)) From {
+                    (7.0, 0.0),
+                    (2.0, 0.0)
+                }
+
+            success = TryBuildLineSplitSegments(
+                10, 0, 0, 0, locations, segments)
+
+            check("Reversed horizontal split accepted", success)
+            check("Reversed segment count", segments.Count = 3)
+
+            If segments.Count = 3 Then
+
+                check("Reversed original start preserved",
+                      segments(0).StartPointD.X = 10)
+
+                check("Reversed original end preserved",
+                      segments(2).EndPointD.X = 0)
+
+                check("All reversed directions preserved",
+                      segments.All(
+                          Function(s) s.EndPointD.X <
+                                      s.StartPointD.X))
+
+                check("Reversed combined length",
+                      Math.Abs(segments.Sum(Function(s) s.Length) -
+                               10) <= tolerance)
+
+            End If
+
+            '----------------------------------------
+            ' Vertical Line
+            '----------------------------------------
+            locations =
+                New List(Of (X As Double, Y As Double)) From {
+                    (5.0, 3.0)
+                }
+
+            success = TryBuildLineSplitSegments(
+                5, 0, 5, 10, locations, segments)
+
+            check("Vertical split accepted", success)
+            check("Vertical segment count", segments.Count = 2)
+
+            If segments.Count = 2 Then
+
+                check("Vertical X coordinates preserved",
+                      segments.All(
+                          Function(s) s.StartPointD.X = 5 AndAlso
+                                      s.EndPointD.X = 5))
+
+                check("Vertical direction preserved",
+                      segments.All(
+                          Function(s) s.EndPointD.Y >
+                                      s.StartPointD.Y))
+
+                check("Vertical combined length",
+                      Math.Abs(segments.Sum(Function(s) s.Length) -
+                               10) <= tolerance)
+
+            End If
+
+            '----------------------------------------
+            ' Diagonal Line
+            '----------------------------------------
+            locations =
+                New List(Of (X As Double, Y As Double)) From {
+                    (3.0, 4.0)
+                }
+
+            success = TryBuildLineSplitSegments(
+                0, 0, 6, 8, locations, segments)
+
+            check("Diagonal split accepted", success)
+            check("Diagonal segment count", segments.Count = 2)
+
+            If segments.Count = 2 Then
+
+                check("Diagonal first length",
+                      Math.Abs(segments(0).Length - 5) <= tolerance)
+
+                check("Diagonal second length",
+                      Math.Abs(segments(1).Length - 5) <= tolerance)
+
+                check("Diagonal combined length",
+                      Math.Abs(segments.Sum(Function(s) s.Length) -
+                               10) <= tolerance)
+
+                check("Diagonal direction and slope preserved",
+                      segments.All(
+                          Function(s)
+                              Dim dx As Double =
+                                  s.EndPointD.X - s.StartPointD.X
+
+                              Dim dy As Double =
+                                  s.EndPointD.Y - s.StartPointD.Y
+
+                              Return dx > 0 AndAlso
+                                     dy > 0 AndAlso
+                                     Math.Abs(dy / dx -
+                                              4.0 / 3.0) <= tolerance
+                          End Function))
+
+            End If
+
+            '----------------------------------------
+            ' Translated Line - exact coordinates
+            '----------------------------------------
+            locations =
+                New List(Of (X As Double, Y As Double)) From {
+                    (1000003.0, 2000004.0)
+                }
+
+            success = TryBuildLineSplitSegments(
+                1000000, 2000000,
+                1000006, 2000008,
+                locations, segments)
+
+            check("Translated diagonal accepted", success)
+            check("Translated diagonal segment count",
+                  segments.Count = 2)
+
+            If segments.Count = 2 Then
+
+                check("Translated split X preserved",
+                      segments(0).EndPointD.X = 1000003)
+
+                check("Translated split Y preserved",
+                      segments(0).EndPointD.Y = 2000004)
+
+                check("Translated combined length",
+                      Math.Abs(segments.Sum(Function(s) s.Length) -
+                               10) <= tolerance)
+
+            End If
+
+            '----------------------------------------
+            ' Translated nonbinary intersection
+            '----------------------------------------
+            Dim splitX As Double
+            Dim splitY As Double
+
+            Dim intersectionValid As Boolean =
+                TryGetLineLineSplitPoint(
+                    1000000, 2000000,
+                    1000003, 2000003,
+                    1000000, 2000001,
+                    1000003, 1999995,
+                    splitX, splitY)
+
+            check("Translated nonbinary intersection calculated",
+                  intersectionValid)
+
+            locations =
+                New List(Of (X As Double, Y As Double)) From {
+                    (splitX, splitY)
+                }
+
+            success = TryBuildLineSplitSegments(
+                1000000, 2000000,
+                1000003, 2000003,
+                locations, segments)
+
+            check("Translated nonbinary split accepted", success)
+
+            check("Translated nonbinary segment count",
+                  segments.Count = 2)
+
+            If segments.Count = 2 Then
+
+                check("Translated nonbinary split X preserved",
+                      segments(0).EndPointD.X = splitX)
+
+                check("Translated nonbinary split Y preserved",
+                      segments(0).EndPointD.Y = splitY)
+
+                check("Translated nonbinary combined length",
+                      Math.Abs(segments.Sum(Function(s) s.Length) -
+                               Math.Sqrt(18.0)) <=
+                               tolerance * Math.Sqrt(18.0))
+
+            End If
+
+            '----------------------------------------
+            ' Distinct closely spaced split locations
+            '----------------------------------------
+            locations =
+                New List(Of (X As Double, Y As Double)) From {
+                    (5.0, 0.0),
+                    (5.00000001, 0.0)
+                }
+
+            success = TryBuildLineSplitSegments(
+                0, 0, 10, 0, locations, segments)
+
+            check("Close distinct locations accepted", success)
+            check("Close distinct segment count", segments.Count = 3)
+
+            If segments.Count = 3 Then
+
+                check("Small middle segment preserved",
+                      segments(1).Length > tolerance AndAlso
+                      segments(1).Length < 0.000001)
+
+                check("Close distinct combined length",
+                      Math.Abs(segments.Sum(Function(s) s.Length) -
+                               10) <= tolerance)
+
+            End If
+
+            '----------------------------------------
+            ' Invalid split locations
+            '----------------------------------------
+            Dim reject As Action(Of String,
+                List(Of (X As Double, Y As Double))) =
+                Sub(description, testLocations)
+
+                    Dim rejected As Boolean =
+                        Not TryBuildLineSplitSegments(
+                            0, 0, 10, 0,
+                            testLocations, segments)
+
+                    check(description, rejected)
+
+                    check(description & " - output empty",
+                          segments.Count = 0)
+
+                End Sub
+
+            reject(
+                "Missing location collection rejected",
+                Nothing)
+
+            reject(
+                "Empty location collection rejected",
+                New List(Of (X As Double, Y As Double)))
+
+            reject(
+                "Unordered locations rejected",
+                New List(Of (X As Double, Y As Double)) From {
+                    (7.0, 0.0),
+                    (2.0, 0.0)
+                })
+
+            reject(
+                "Duplicate locations rejected",
+                New List(Of (X As Double, Y As Double)) From {
+                    (5.0, 0.0),
+                    (5.0, 0.0)
+                })
+
+            reject(
+                "Original start location rejected",
+                New List(Of (X As Double, Y As Double)) From {
+                    (0.0, 0.0)
+                })
+
+            reject(
+                "Original end location rejected",
+                New List(Of (X As Double, Y As Double)) From {
+                    (10.0, 0.0)
+                })
+
+            reject(
+                "Location before start rejected",
+                New List(Of (X As Double, Y As Double)) From {
+                    (-1.0, 0.0)
+                })
+
+            reject(
+                "Location beyond end rejected",
+                New List(Of (X As Double, Y As Double)) From {
+                    (11.0, 0.0)
+                })
+
+            reject(
+                "Off-Line location rejected",
+                New List(Of (X As Double, Y As Double)) From {
+                    (5.0, 0.01)
+                })
+
+            reject(
+                "Degenerate first segment rejected",
+                New List(Of (X As Double, Y As Double)) From {
+                    (0.0000000000001, 0.0)
+                })
+
+            reject(
+                "Degenerate last segment rejected",
+                New List(Of (X As Double, Y As Double)) From {
+                    (10.0 - 0.0000000000001, 0.0)
+                })
+
+            reject(
+                "Degenerate middle segment rejected",
+                New List(Of (X As Double, Y As Double)) From {
+                    (5.0, 0.0),
+                    (5.0000000000001, 0.0)
+                })
+
+            reject(
+                "NaN split X rejected",
+                New List(Of (X As Double, Y As Double)) From {
+                    (Double.NaN, 0.0)
+                })
+
+            reject(
+                "Infinite split Y rejected",
+                New List(Of (X As Double, Y As Double)) From {
+                    (5.0, Double.PositiveInfinity)
+                })
+
+            reject(
+                "Invalid later segment rejects entire solution",
+                New List(Of (X As Double, Y As Double)) From {
+                    (2.0, 0.0),
+                    (7.0, 0.01)
+                })
+
+            '----------------------------------------
+            ' Invalid original Line geometry
+            '----------------------------------------
+            locations =
+                New List(Of (X As Double, Y As Double)) From {
+                    (5.0, 0.0)
+                }
+
+            success = TryBuildLineSplitSegments(
+                0, 0, 0, 0, locations, segments)
+
+            check("Zero-length original Line rejected", Not success)
+            check("Zero-length original output empty",
+                  segments.Count = 0)
+
+            success = TryBuildLineSplitSegments(
+                0, 0, 0.0000000000001, 0,
+                locations, segments)
+
+            check("Degenerate original Line rejected", Not success)
+            check("Degenerate original output empty",
+                  segments.Count = 0)
+
+            success = TryBuildLineSplitSegments(
+                Double.NaN, 0, 10, 0,
+                locations, segments)
+
+            check("NaN original coordinate rejected", Not success)
+            check("NaN original output empty",
+                  segments.Count = 0)
+
+            success = TryBuildLineSplitSegments(
+                0, 0, Double.PositiveInfinity, 0,
+                locations, segments)
+
+            check("Infinite original coordinate rejected", Not success)
+            check("Infinite original output empty",
+                  segments.Count = 0)
+
+            success = TryBuildLineSplitSegments(
+                -Double.MaxValue, 0,
+                Double.MaxValue, 0,
+                locations, segments)
+
+            check("Original coordinate overflow rejected", Not success)
+            check("Original coordinate overflow output empty",
+                  segments.Count = 0)
+
+            '----------------------------------------
+            ' Recovery after rejected solution
+            '----------------------------------------
+            success = TryBuildLineSplitSegments(
+                0, 0, 10, 0, locations, segments)
+
+            check("Valid solution after rejection accepted", success)
+            check("Recovery segment count", segments.Count = 2)
+
+            Debug.WriteLine("------------------------------------")
+            Debug.WriteLine($"Passed: {passed}")
+            Debug.WriteLine($"Failed: {failed}")
+            Debug.WriteLine("====================================")
+
+        End Sub
+
+        Public Shared Sub TestLineSplitConstructionPrecision()
+
+            Debug.WriteLine(
+                "===== LINE SPLIT CONSTRUCTION PRECISION TEST =====")
+
+            Dim passed As Integer = 0
+            Dim failed As Integer = 0
+
+            Const tolerance As Double = 0.000000000001
+
+            Dim check As Action(Of String, Boolean) =
+                Sub(description, testPassed)
+
+                    If testPassed Then
+                        passed += 1
+                    Else
+                        failed += 1
+                    End If
+
+                    Debug.WriteLine(
+                        $"{If(testPassed, "PASS", "FAIL")} | " &
+                        description)
+
+                End Sub
+
+            Dim segments As List(Of LineSegment2D) = Nothing
+            Dim success As Boolean
+
+            '----------------------------------------
+            ' Translated horizontal Line with closely
+            ' spaced valid split locations.
+            '----------------------------------------
+            Dim locations As New List(Of (
+                X As Double, Y As Double)) From {
+                    (1000005.0, 2000000.0),
+                    (1000005.00000001, 2000000.0)
+                }
+
+            success = TryBuildLineSplitSegments(
+                1000000, 2000000,
+                1000010, 2000000,
+                locations, segments)
+
+            check("Translated close horizontal splits accepted",
+                  success)
+
+            check("Translated close horizontal segment count",
+                  segments.Count = 3)
+
+            If segments.Count = 3 Then
+
+                check("Translated small segment remains positive",
+                      segments(1).Length > tolerance)
+
+                check("Translated small segment remains small",
+                      segments(1).Length < 0.000001)
+
+                check("Translated horizontal direction preserved",
+                      segments.All(
+                          Function(s)
+                              Return s.EndPointD.X >
+                                     s.StartPointD.X AndAlso
+                                     s.StartPointD.Y = 2000000 AndAlso
+                                     s.EndPointD.Y = 2000000
+                          End Function))
+
+                check("Translated horizontal combined length",
+                      Math.Abs(
+                          segments.Sum(Function(s) s.Length) -
+                          10.0) <= tolerance)
+
+            End If
+
+            '----------------------------------------
+            ' Translated diagonal Line with closely
+            ' spaced valid split locations.
+            '----------------------------------------
+            locations =
+                New List(Of (X As Double, Y As Double)) From {
+                    (1000005.0, 2000005.0),
+                    (1000005.00000001, 2000005.00000001)
+                }
+
+            success = TryBuildLineSplitSegments(
+                1000000, 2000000,
+                1000010, 2000010,
+                locations, segments)
+
+            check("Translated close diagonal splits accepted",
+                  success)
+
+            check("Translated close diagonal segment count",
+                  segments.Count = 3)
+
+            If segments.Count = 3 Then
+
+                check("Translated diagonal small segment positive",
+                      segments(1).Length > tolerance)
+
+                check("Translated diagonal small segment preserved",
+                      segments(1).Length < 0.000001)
+
+                check("Translated diagonal combined length",
+                      Math.Abs(
+                          segments.Sum(Function(s) s.Length) -
+                          Math.Sqrt(200.0)) <=
+                          tolerance * Math.Sqrt(200.0))
+
+                check("Translated diagonal junctions preserved",
+                      segments(0).EndPointD.X =
+                      segments(1).StartPointD.X AndAlso
+                      segments(0).EndPointD.Y =
+                      segments(1).StartPointD.Y AndAlso
+                      segments(1).EndPointD.X =
+                      segments(2).StartPointD.X AndAlso
+                      segments(1).EndPointD.Y =
+                      segments(2).StartPointD.Y)
+
+            End If
+
+            '----------------------------------------
+            ' Negative translated nonbinary
+            ' intersection.
+            '----------------------------------------
+            Dim splitX As Double
+            Dim splitY As Double
+
+            Dim intersectionValid As Boolean =
+                TryGetLineLineSplitPoint(
+                    -1000000, -2000000,
+                    -1000003, -2000003,
+                    -1000000, -2000001,
+                    -1000003, -1999995,
+                    splitX, splitY)
+
+            check("Negative translated intersection calculated",
+                  intersectionValid)
+
+            locations =
+                New List(Of (X As Double, Y As Double)) From {
+                    (splitX, splitY)
+                }
+
+            success = TryBuildLineSplitSegments(
+                -1000000, -2000000,
+                -1000003, -2000003,
+                locations, segments)
+
+            check("Negative translated split accepted", success)
+
+            check("Negative translated segment count",
+                  segments.Count = 2)
+
+            If segments.Count = 2 Then
+
+                check("Negative translated direction preserved",
+                      segments.All(
+                          Function(s)
+                              Return s.EndPointD.X <
+                                     s.StartPointD.X AndAlso
+                                     s.EndPointD.Y <
+                                     s.StartPointD.Y
+                          End Function))
+
+                check("Negative translated split coordinates preserved",
+                      segments(0).EndPointD.X = splitX AndAlso
+                      segments(0).EndPointD.Y = splitY)
+
+                check("Negative translated combined length",
+                      Math.Abs(
+                          segments.Sum(Function(s) s.Length) -
+                          Math.Sqrt(18.0)) <=
+                          tolerance * Math.Sqrt(18.0))
+
+            End If
+
+            '----------------------------------------
+            ' Reverse the original translated Line.
+            '----------------------------------------
+            intersectionValid =
+                TryGetLineLineSplitPoint(
+                    1000003, 2000003,
+                    1000000, 2000000,
+                    1000000, 2000001,
+                    1000003, 1999995,
+                    splitX, splitY)
+
+            check("Reversed translated intersection calculated",
+                  intersectionValid)
+
+            locations =
+                New List(Of (X As Double, Y As Double)) From {
+                    (splitX, splitY)
+                }
+
+            success = TryBuildLineSplitSegments(
+                1000003, 2000003,
+                1000000, 2000000,
+                locations, segments)
+
+            check("Reversed translated split accepted", success)
+
+            check("Reversed translated segment count",
+                  segments.Count = 2)
+
+            If segments.Count = 2 Then
+
+                check("Reversed translated direction preserved",
+                      segments.All(
+                          Function(s)
+                              Return s.EndPointD.X <
+                                     s.StartPointD.X AndAlso
+                                     s.EndPointD.Y <
+                                     s.StartPointD.Y
+                          End Function))
+
+                check("Reversed translated original start preserved",
+                      segments(0).StartPointD.X = 1000003 AndAlso
+                      segments(0).StartPointD.Y = 2000003)
+
+                check("Reversed translated original end preserved",
+                      segments(1).EndPointD.X = 1000000 AndAlso
+                      segments(1).EndPointD.Y = 2000000)
+
+            End If
+
+            '----------------------------------------
+            ' Invalid translated split locations.
+            '----------------------------------------
+            Dim reject As Action(Of String,
+                List(Of (X As Double, Y As Double))) =
+                Sub(description, testLocations)
+
+                    Dim rejected As Boolean =
+                        Not TryBuildLineSplitSegments(
+                            1000000, 2000000,
+                            1000010, 2000000,
+                            testLocations, segments)
+
+                    check(description, rejected)
+
+                    check(description & " - output empty",
+                          segments.Count = 0)
+
+                End Sub
+
+            reject(
+                "Translated off-Line location rejected",
+                New List(Of (X As Double, Y As Double)) From {
+                    (1000005.0, 2000000.00001)
+                })
+
+            reject(
+                "Translated small off-Line deviation rejected",
+                New List(Of (X As Double, Y As Double)) From {
+                    (1000005.0, 2000000.00000001)
+                })
+
+            reject(
+                "Translated near-start off-Line location rejected",
+                New List(Of (X As Double, Y As Double)) From {
+                    (1000000.00000001, 2000000.00000001)
+                })
+
+            reject(
+                "Translated near-end off-Line location rejected",
+                New List(Of (X As Double, Y As Double)) From {
+                    (1000010.0 - 0.00000001,
+                     2000000.00000001)
+                })
+
+            reject(
+                "Translated invalid later location rejected",
+                New List(Of (X As Double, Y As Double)) From {
+                    (1000002.0, 2000000.0),
+                    (1000007.0, 2000000.00000001)
+                })
+
+            reject(
+                "Translated invalid short middle segment rejected",
+                New List(Of (X As Double, Y As Double)) From {
+                    (1000005.0, 2000000.0),
+                    (1000005.00000001, 2000000.00000001)
+                })
+
+            reject(
+                "Translated coordinate collapse rejected",
+                New List(Of (X As Double, Y As Double)) From {
+                    (1000000.0 + 0.000000000001,
+                     2000000.0)
+                })
+
+            '----------------------------------------
+            ' Recovery following invalid solutions.
+            '----------------------------------------
+            locations =
+                New List(Of (X As Double, Y As Double)) From {
+                    (1000005.0, 2000000.0)
+                }
+
+            success = TryBuildLineSplitSegments(
+                1000000, 2000000,
+                1000010, 2000000,
+                locations, segments)
+
+            check("Translated valid solution after rejection",
+                  success)
+
+            check("Translated recovery segment count",
+                  segments.Count = 2)
+
+            Debug.WriteLine("------------------------------------")
+            Debug.WriteLine($"Passed: {passed}")
+            Debug.WriteLine($"Failed: {failed}")
+            Debug.WriteLine("====================================")
+
+        End Sub
+
+        Public Shared Sub TestArcSplitSegmentConstruction()
+
+            Debug.WriteLine(
+                "===== ARC SPLIT SEGMENT CONSTRUCTION TEST =====")
+
+            Const tolerance As Double = 0.000000000001
+            Const twoPi As Double = 2.0 * Math.PI
+
+            Dim passed As Integer = 0
+            Dim failed As Integer = 0
+
+            Dim check As Action(Of String, Boolean) =
+                Sub(description, testPassed)
+
+                    If testPassed Then
+                        passed += 1
+                    Else
+                        failed += 1
+                    End If
+
+                    Debug.WriteLine(
+                        $"{If(testPassed, "PASS", "FAIL")} | " &
+                        description)
+
+                End Sub
+
+            Dim radians As Func(Of Double, Double) =
+                Function(degrees)
+                    Return degrees * Math.PI / 180.0
+                End Function
+
+            '----------------------------------------
+            ' Reusable valid Arc construction test.
+            '----------------------------------------
+            Dim testArc As Action(Of String,
+                Double, Double, Double,
+                Double, Double, Boolean, Double()) =
+                Sub(description,
+                    centerX, centerY, radius,
+                    startAngle, endAngle, clockwise,
+                    splitParameters)
+
+                    Dim center As New PointD(centerX, centerY)
+
+                    Dim originalSweep As Double =
+                        GetDirectedArcSweep(
+                            startAngle,
+                            endAngle,
+                            clockwise)
+
+                    Dim originalLength As Double =
+                        originalSweep * radius
+
+                    Dim direction As Double =
+                        If(clockwise, -1.0, 1.0)
+
+                    Dim locations As New List(Of (
+                        X As Double, Y As Double))
+
+                    For Each parameter In splitParameters
+
+                        Dim angle As Double =
+                            startAngle +
+                            direction * originalSweep * parameter
+
+                        Dim pt As PointD =
+                            PointOnCircleD(center, radius, angle)
+
+                        locations.Add((pt.X, pt.Y))
+
+                    Next
+
+                    Dim segments As List(Of ArcSegment2D) = Nothing
+
+                    Dim success As Boolean =
+                        TryBuildArcSplitSegments(
+                            centerX,
+                            centerY,
+                            radius,
+                            startAngle,
+                            endAngle,
+                            clockwise,
+                            locations,
+                            segments)
+
+                    Dim expectedCount As Integer =
+                        splitParameters.Length + 1
+
+                    check(description & " - accepted",
+                          success)
+
+                    check(description & " - segment count",
+                          segments.Count = expectedCount)
+
+                    If segments.Count <> expectedCount Then Return
+
+                    check(description & " - centers preserved",
+                          segments.All(
+                              Function(s)
+                                  Return s.CenterD.X = centerX AndAlso
+                                         s.CenterD.Y = centerY
+                              End Function))
+
+                    check(description & " - radii preserved",
+                          segments.All(
+                              Function(s) s.Radius = radius))
+
+                    check(description & " - direction preserved",
+                          segments.All(
+                              Function(s)
+                                  Return s.IsClockwise = clockwise
+                              End Function))
+
+                    check(description & " - positive lengths",
+                          segments.All(
+                              Function(s) s.Length > tolerance))
+
+                    Dim originalStart As PointD =
+                        PointOnCircleD(center, radius, startAngle)
+
+                    Dim originalEnd As PointD =
+                        PointOnCircleD(center, radius, endAngle)
+
+                    check(description & " - original start preserved",
+                          segments(0).StartPointD.X =
+                          originalStart.X AndAlso
+                          segments(0).StartPointD.Y =
+                          originalStart.Y)
+
+                    check(description & " - original end preserved",
+                          segments(segments.Count - 1).EndPointD.X =
+                          originalEnd.X AndAlso
+                          segments(segments.Count - 1).EndPointD.Y =
+                          originalEnd.Y)
+
+                    Dim combinedSweep As Double =
+                        segments.Sum(
+                            Function(s)
+                                Return GetDirectedArcSweep(
+                                    s.StartAngle,
+                                    s.EndAngle,
+                                    s.IsClockwise)
+                            End Function)
+
+                    check(description & " - combined sweep preserved",
+                          Math.Abs(combinedSweep - originalSweep) <=
+                          tolerance * Math.Max(1.0, originalSweep))
+
+                    check(description & " - combined length preserved",
+                          Math.Abs(
+                              segments.Sum(Function(s) s.Length) -
+                              originalLength) <=
+                          tolerance * Math.Max(1.0, originalLength))
+
+                    Dim sharedAngles As Boolean = True
+                    Dim sharedEndpoints As Boolean = True
+                    Dim splitLocationsPreserved As Boolean = True
+                    Dim individualSweepsPreserved As Boolean = True
+
+                    Const machineEpsilon As Double =
+                        0.00000000000000022204460492503131
+
+                    Dim previousParameter As Double = 0.0
+
+                    For i As Integer = 0 To segments.Count - 1
+
+                        Dim nextParameter As Double =
+                            If(i < splitParameters.Length,
+                               splitParameters.ElementAtOrDefault(i),
+                               1.0)
+
+                        Dim expectedSweep As Double =
+                            (nextParameter - previousParameter) *
+                            originalSweep
+
+                        Dim actualSweep As Double =
+                            GetDirectedArcSweep(
+                                segments(i).StartAngle,
+                                segments(i).EndAngle,
+                                segments(i).IsClockwise)
+
+                        Dim coordinateError As Double =
+                            machineEpsilon *
+                            (Math.Abs(centerX) +
+                             Math.Abs(centerY) +
+                             2.0 * radius)
+
+                        Dim sweepTolerance As Double =
+                            tolerance * Math.Max(1.0, expectedSweep) +
+                            coordinateError / radius
+
+                        If Math.Abs(actualSweep - expectedSweep) >
+                           sweepTolerance Then
+
+                            individualSweepsPreserved = False
+
+                        End If
+
+                        previousParameter = nextParameter
+
+                        If i >= segments.Count - 1 Then Continue For
+
+                        If segments(i).EndAngle <>
+                           segments(i + 1).StartAngle Then
+
+                            sharedAngles = False
+
+                        End If
+
+                        If segments(i).EndPointD.X <>
+                           segments(i + 1).StartPointD.X OrElse
+                           segments(i).EndPointD.Y <>
+                           segments(i + 1).StartPointD.Y Then
+
+                            sharedEndpoints = False
+
+                        End If
+
+                        Dim dx As Double =
+                            segments(i).EndPointD.X - locations(i).X
+
+                        Dim dy As Double =
+                            segments(i).EndPointD.Y - locations(i).Y
+
+                        Dim locationError As Double =
+                            Math.Sqrt(dx * dx + dy * dy)
+
+                        Dim locationTolerance As Double =
+                            tolerance * Math.Max(1.0, radius) +
+                            coordinateError
+
+                        If locationError > locationTolerance Then
+
+                            splitLocationsPreserved = False
+
+                        End If
+
+                    Next
+
+                    check(description & " - shared angles preserved",
+                          sharedAngles)
+
+                    check(description & " - shared endpoints preserved",
+                          sharedEndpoints)
+
+                    check(description & " - split locations preserved",
+                          splitLocationsPreserved)
+
+                    check(description & " - individual sweeps preserved",
+                          individualSweepsPreserved)
+
+                End Sub
+
+            '----------------------------------------
+            ' Valid Arc construction cases.
+            '----------------------------------------
+            testArc(
+                "CCW quarter Arc",
+                0, 0, 5,
+                radians(0), radians(90),
+                False, New Double() {0.5})
+
+            testArc(
+                "CW quarter Arc",
+                0, 0, 5,
+                radians(90), radians(0),
+                True, New Double() {0.5})
+
+            testArc(
+                "CCW major Arc",
+                0, 0, 5,
+                radians(0), radians(270),
+                False, New Double() {0.25})
+
+            testArc(
+                "CW major Arc",
+                0, 0, 5,
+                radians(270), radians(0),
+                True, New Double() {0.25})
+
+            testArc(
+                "CCW zero crossing",
+                0, 0, 5,
+                radians(350), radians(10),
+                False, New Double() {0.5})
+
+            testArc(
+                "CW zero crossing",
+                0, 0, 5,
+                radians(10), radians(350),
+                True, New Double() {0.5})
+
+            testArc(
+                "CCW two split locations",
+                0, 0, 5,
+                radians(0), radians(270),
+                False, New Double() {0.25, 0.75})
+
+            testArc(
+                "CW two split locations",
+                0, 0, 5,
+                radians(270), radians(0),
+                True, New Double() {0.25, 0.75})
+
+            testArc(
+                "CCW negative start angle",
+                0, 0, 5,
+                radians(-30), radians(60),
+                False, New Double() {0.5})
+
+            testArc(
+                "CW negative end angle",
+                0, 0, 5,
+                radians(60), radians(-30),
+                True, New Double() {0.5})
+
+            testArc(
+                "CCW shifted angles",
+                0, 0, 5,
+                radians(390), radians(480),
+                False, New Double() {0.5})
+
+            testArc(
+                "CW shifted angles",
+                0, 0, 5,
+                radians(480), radians(390),
+                True, New Double() {0.5})
+
+            testArc(
+                "Positive translated Arc",
+                1000000, 2000000, 5,
+                radians(0), radians(90),
+                False, New Double() {0.333333333333333})
+
+            testArc(
+                "Negative translated Arc",
+                -1000000, -2000000, 5,
+                radians(90), radians(0),
+                True, New Double() {0.333333333333333})
+
+            testArc(
+                "Closely spaced split locations",
+                0, 0, 5,
+                radians(0), radians(180),
+                False, New Double() {0.5, 0.50000001})
+
+            testArc(
+                "Small radius Arc",
+                0, 0, 0.0001,
+                radians(0), radians(90),
+                False, New Double() {0.5})
+
+            testArc(
+                "Large radius Arc",
+                0, 0, 1000000,
+                radians(0), radians(90),
+                False, New Double() {0.5})
+
+            testArc(
+                "Near-full-circle partial Arc",
+                0, 0, 5,
+                radians(0), radians(359.999),
+                False, New Double() {0.5})
+
+            '----------------------------------------
+            ' Invalid split locations.
+            '----------------------------------------
+            Dim rejectedSegments As List(Of ArcSegment2D) = Nothing
+
+            Dim reject As Action(Of String,
+                List(Of (X As Double, Y As Double))) =
+                Sub(description, testLocations)
+
+                    Dim rejected As Boolean =
+                        Not TryBuildArcSplitSegments(
+                            0, 0, 5,
+                            0, Math.PI / 2.0,
+                            False,
+                            testLocations,
+                            rejectedSegments)
+
+                    check(description, rejected)
+
+                    check(description & " - output empty",
+                          rejectedSegments.Count = 0)
+
+                End Sub
+
+            Dim p30 As PointD =
+                PointOnCircleD(
+                    New PointD(0, 0), 5, radians(30))
+
+            Dim p60 As PointD =
+                PointOnCircleD(
+                    New PointD(0, 0), 5, radians(60))
+
+            Dim p90 As PointD =
+                PointOnCircleD(
+                    New PointD(0, 0), 5, radians(90))
+
+            reject("Missing split locations", Nothing)
+
+            reject(
+                "Empty split locations",
+                New List(Of (X As Double, Y As Double)))
+
+            reject(
+                "Original start location rejected",
+                New List(Of (X As Double, Y As Double)) From {
+                    (5.0, 0.0)
+                })
+
+            reject(
+                "Original end location rejected",
+                New List(Of (X As Double, Y As Double)) From {
+                    (p90.X, p90.Y)
+                })
+
+            reject(
+                "Location outside directed sweep rejected",
+                New List(Of (X As Double, Y As Double)) From {
+                    (-5.0, 0.0)
+                })
+
+            reject(
+                "Location at center rejected",
+                New List(Of (X As Double, Y As Double)) From {
+                    (0.0, 0.0)
+                })
+
+            reject(
+                "Location inside radius rejected",
+                New List(Of (X As Double, Y As Double)) From {
+                    (p30.X * 0.99, p30.Y * 0.99)
+                })
+
+            reject(
+                "Location outside radius rejected",
+                New List(Of (X As Double, Y As Double)) From {
+                    (p30.X * 1.01, p30.Y * 1.01)
+                })
+
+            reject(
+                "Duplicate split locations rejected",
+                New List(Of (X As Double, Y As Double)) From {
+                    (p30.X, p30.Y),
+                    (p30.X, p30.Y)
+                })
+
+            reject(
+                "Reversed split order rejected",
+                New List(Of (X As Double, Y As Double)) From {
+                    (p60.X, p60.Y),
+                    (p30.X, p30.Y)
+                })
+
+            reject(
+                "NaN split X rejected",
+                New List(Of (X As Double, Y As Double)) From {
+                    (Double.NaN, p30.Y)
+                })
+
+            reject(
+                "NaN split Y rejected",
+                New List(Of (X As Double, Y As Double)) From {
+                    (p30.X, Double.NaN)
+                })
+
+            reject(
+                "Infinite split X rejected",
+                New List(Of (X As Double, Y As Double)) From {
+                    (Double.PositiveInfinity, p30.Y)
+                })
+
+            reject(
+                "Infinite split Y rejected",
+                New List(Of (X As Double, Y As Double)) From {
+                    (p30.X, Double.NegativeInfinity)
+                })
+
+            reject(
+                "Invalid later split location rejected",
+                New List(Of (X As Double, Y As Double)) From {
+                    (p30.X, p30.Y),
+                    (p60.X * 1.01, p60.Y * 1.01)
+                })
+
+            '----------------------------------------
+            ' Invalid original Arc geometry.
+            '----------------------------------------
+            Dim validLocations As New List(Of (
+                X As Double, Y As Double)) From {
+                    (p30.X, p30.Y)
+                }
+
+            Dim rejectOriginal As Action(Of String,
+                Double, Double, Double, Double, Double, Boolean) =
+                Sub(description,
+                    centerX, centerY, radius,
+                    startAngle, endAngle, clockwise)
+
+                    Dim rejected As Boolean =
+                        Not TryBuildArcSplitSegments(
+                            centerX,
+                            centerY,
+                            radius,
+                            startAngle,
+                            endAngle,
+                            clockwise,
+                            validLocations,
+                            rejectedSegments)
+
+                    check(description, rejected)
+
+                    check(description & " - output empty",
+                          rejectedSegments.Count = 0)
+
+                End Sub
+
+            rejectOriginal(
+                "Zero radius rejected",
+                0, 0, 0, 0, Math.PI / 2.0, False)
+
+            rejectOriginal(
+                "Negative radius rejected",
+                0, 0, -5, 0, Math.PI / 2.0, False)
+
+            rejectOriginal(
+                "NaN radius rejected",
+                0, 0, Double.NaN, 0, Math.PI / 2.0, False)
+
+            rejectOriginal(
+                "Infinite radius rejected",
+                0, 0, Double.PositiveInfinity,
+                0, Math.PI / 2.0, False)
+
+            rejectOriginal(
+                "NaN center X rejected",
+                Double.NaN, 0, 5,
+                0, Math.PI / 2.0, False)
+
+            rejectOriginal(
+                "Infinite center Y rejected",
+                0, Double.PositiveInfinity, 5,
+                0, Math.PI / 2.0, False)
+
+            rejectOriginal(
+                "NaN start angle rejected",
+                0, 0, 5,
+                Double.NaN, Math.PI / 2.0, False)
+
+            rejectOriginal(
+                "Infinite end angle rejected",
+                0, 0, 5,
+                0, Double.PositiveInfinity, False)
+
+            rejectOriginal(
+                "Zero sweep rejected",
+                0, 0, 5, 0, 0, False)
+
+            rejectOriginal(
+                "CCW full circle rejected",
+                0, 0, 5, 0, twoPi, False)
+
+            rejectOriginal(
+                "CW full circle rejected",
+                0, 0, 5, twoPi, 0, True)
+
+            rejectOriginal(
+                "Shifted full circle rejected",
+                0, 0, 5,
+                radians(45), radians(405), False)
+
+            '----------------------------------------
+            ' Recovery following rejected solutions.
+            '----------------------------------------
+            Dim recoverySuccess As Boolean =
+                TryBuildArcSplitSegments(
+                    0, 0, 5,
+                    0, Math.PI / 2.0,
+                    False,
+                    validLocations,
+                    rejectedSegments)
+
+            check("Valid Arc accepted after rejection",
+                  recoverySuccess)
+
+            check("Recovery segment count",
+                  rejectedSegments.Count = 2)
+
+            Debug.WriteLine("------------------------------------")
+            Debug.WriteLine($"Passed: {passed}")
+            Debug.WriteLine($"Failed: {failed}")
+            Debug.WriteLine("====================================")
+
+        End Sub
+
+        Public Shared Sub TestArcSplitConstructionPrecision()
+
+            Debug.WriteLine(
+                "===== ARC SPLIT CONSTRUCTION PRECISION TEST =====")
+
+            Const tolerance As Double = 0.000000000001
+            Const twoPi As Double = 2.0 * Math.PI
+
+            Dim passed As Integer = 0
+            Dim failed As Integer = 0
+
+            Dim check As Action(Of String, Boolean) =
+                Sub(description, testPassed)
+
+                    If testPassed Then
+                        passed += 1
+                    Else
+                        failed += 1
+                    End If
+
+                    Debug.WriteLine(
+                        $"{If(testPassed, "PASS", "FAIL")} | " &
+                        description)
+
+                End Sub
+
+            Dim segments As List(Of ArcSegment2D) = Nothing
+            Dim success As Boolean
+
+            Dim center As New PointD(1000000, 2000000)
+
+            '----------------------------------------
+            ' Translated closely spaced CCW splits.
+            '----------------------------------------
+            Dim p1 As PointD =
+                PointOnCircleD(center, 5.0, Math.PI / 4.0)
+
+            Dim p2 As PointD =
+                PointOnCircleD(
+                    center, 5.0,
+                    Math.PI / 4.0 + 0.00000001)
+
+            Dim locations As New List(Of (
+                X As Double, Y As Double)) From {
+                    (p1.X, p1.Y),
+                    (p2.X, p2.Y)
+                }
+
+            success = TryBuildArcSplitSegments(
+                center.X, center.Y, 5.0,
+                0, Math.PI / 2.0, False,
+                locations, segments)
+
+            check("Translated close CCW splits accepted",
+                  success)
+
+            check("Translated close CCW segment count",
+                  segments.Count = 3)
+
+            If segments.Count = 3 Then
+
+                check("Translated CCW short Arc positive",
+                      segments(1).Length > tolerance)
+
+                check("Translated CCW short Arc preserved",
+                      segments(1).Length < 0.000001)
+
+                check("Translated CCW direction preserved",
+                      segments.All(
+                          Function(s) Not s.IsClockwise))
+
+                check("Translated CCW combined length",
+                      Math.Abs(
+                          segments.Sum(Function(s) s.Length) -
+                          5.0 * Math.PI / 2.0) <=
+                          tolerance * 5.0 * Math.PI / 2.0)
+
+                check("Translated CCW shared endpoints",
+                      segments(0).EndPointD.X =
+                      segments(1).StartPointD.X AndAlso
+                      segments(0).EndPointD.Y =
+                      segments(1).StartPointD.Y AndAlso
+                      segments(1).EndPointD.X =
+                      segments(2).StartPointD.X AndAlso
+                      segments(1).EndPointD.Y =
+                      segments(2).StartPointD.Y)
+
+            End If
+
+            '----------------------------------------
+            ' Reverse the same translated Arc.
+            '----------------------------------------
+            locations =
+                New List(Of (X As Double, Y As Double)) From {
+                    (p2.X, p2.Y),
+                    (p1.X, p1.Y)
+                }
+
+            success = TryBuildArcSplitSegments(
+                center.X, center.Y, 5.0,
+                Math.PI / 2.0, 0, True,
+                locations, segments)
+
+            check("Translated close CW splits accepted",
+                  success)
+
+            check("Translated close CW segment count",
+                  segments.Count = 3)
+
+            If segments.Count = 3 Then
+
+                check("Translated CW short Arc positive",
+                      segments(1).Length > tolerance)
+
+                check("Translated CW short Arc preserved",
+                      segments(1).Length < 0.000001)
+
+                check("Translated CW direction preserved",
+                      segments.All(
+                          Function(s) s.IsClockwise))
+
+                check("Translated CW combined length",
+                      Math.Abs(
+                          segments.Sum(Function(s) s.Length) -
+                          5.0 * Math.PI / 2.0) <=
+                          tolerance * 5.0 * Math.PI / 2.0)
+
+                check("Translated CW shared endpoints",
+                      segments(0).EndPointD.X =
+                      segments(1).StartPointD.X AndAlso
+                      segments(0).EndPointD.Y =
+                      segments(1).StartPointD.Y AndAlso
+                      segments(1).EndPointD.X =
+                      segments(2).StartPointD.X AndAlso
+                      segments(1).EndPointD.Y =
+                      segments(2).StartPointD.Y)
+
+            End If
+
+            '----------------------------------------
+            ' Reusable atomic rejection test.
+            '----------------------------------------
+            Dim reject As Action(Of String,
+                Double, Double, Double,
+                Double, Double, Boolean,
+                List(Of (X As Double, Y As Double))) =
+                Sub(description,
+                    centerX, centerY, radius,
+                    startAngle, endAngle, clockwise,
+                    testLocations)
+
+                    Dim rejected As Boolean =
+                        Not TryBuildArcSplitSegments(
+                            centerX, centerY, radius,
+                            startAngle, endAngle, clockwise,
+                            testLocations, segments)
+
+                    check(description, rejected)
+
+                    check(description & " - output empty",
+                          segments.Count = 0)
+
+                End Sub
+
+            '----------------------------------------
+            ' Translated off-radius locations.
+            '----------------------------------------
+            Dim outsidePoint As PointD =
+                PointOnCircleD(
+                    center, 5.00000001, Math.PI / 4.0)
+
+            Dim insidePoint As PointD =
+                PointOnCircleD(
+                    center, 4.99999999, Math.PI / 4.0)
+
+            reject(
+                "Translated outside-radius location rejected",
+                center.X, center.Y, 5.0,
+                0, Math.PI / 2.0, False,
+                New List(Of (X As Double, Y As Double)) From {
+                    (outsidePoint.X, outsidePoint.Y)
+                })
+
+            reject(
+                "Translated inside-radius location rejected",
+                center.X, center.Y, 5.0,
+                0, Math.PI / 2.0, False,
+                New List(Of (X As Double, Y As Double)) From {
+                    (insidePoint.X, insidePoint.Y)
+                })
+
+            Dim validFirst As PointD =
+                PointOnCircleD(
+                    center, 5.0, Math.PI / 6.0)
+
+            Dim invalidSecond As PointD =
+                PointOnCircleD(
+                    center, 5.00000001, Math.PI / 3.0)
+
+            reject(
+                "Translated invalid later location rejected",
+                center.X, center.Y, 5.0,
+                0, Math.PI / 2.0, False,
+                New List(Of (X As Double, Y As Double)) From {
+                    (validFirst.X, validFirst.Y),
+                    (invalidSecond.X, invalidSecond.Y)
+                })
+
+            '----------------------------------------
+            ' Coordinate precision collapse.
+            '----------------------------------------
+            Dim collapsedPoint As PointD =
+                PointOnCircleD(
+                    center, 5.0, 0.0000000000001)
+
+            reject(
+                "Translated split collapses to start",
+                center.X, center.Y, 5.0,
+                0, Math.PI / 2.0, False,
+                New List(Of (X As Double, Y As Double)) From {
+                    (collapsedPoint.X, collapsedPoint.Y)
+                })
+
+            collapsedPoint =
+                PointOnCircleD(
+                    center, 5.0,
+                    Math.PI / 2.0 - 0.0000000000001)
+
+            reject(
+                "Translated split collapses to end",
+                center.X, center.Y, 5.0,
+                0, Math.PI / 2.0, False,
+                New List(Of (X As Double, Y As Double)) From {
+                    (collapsedPoint.X, collapsedPoint.Y)
+                })
+
+            Dim largeCenter As New PointD(
+                1.0E+16,
+                1.0E+16)
+
+            collapsedPoint =
+                PointOnCircleD(
+                    largeCenter, 0.1, Math.PI / 4.0)
+
+            reject(
+                "Unrepresentable Arc geometry rejected",
+                largeCenter.X, largeCenter.Y, 0.1,
+                0, Math.PI / 2.0, False,
+                New List(Of (X As Double, Y As Double)) From {
+                    (collapsedPoint.X, collapsedPoint.Y)
+                })
+
+            '----------------------------------------
+            ' Near-full-circle resulting Arcs.
+            '----------------------------------------
+            center = New PointD(0, 0)
+
+            Dim originalSweep As Double =
+                twoPi - 0.000002
+
+            Dim splitAngle As Double =
+                originalSweep - 0.0000001
+
+            Dim nearFullPoint As PointD =
+                PointOnCircleD(center, 5.0, splitAngle)
+
+            locations =
+                New List(Of (X As Double, Y As Double)) From {
+                    (nearFullPoint.X, nearFullPoint.Y)
+                }
+
+            success = TryBuildArcSplitSegments(
+                0, 0, 5.0,
+                0, originalSweep, False,
+                locations, segments)
+
+            check("Near-full CCW resulting Arc accepted",
+                  success)
+
+            check("Near-full CCW segment count",
+                  segments.Count = 2)
+
+            If segments.Count = 2 Then
+
+                Dim firstSweep As Double =
+                    GetDirectedArcSweep(
+                        segments(0).StartAngle,
+                        segments(0).EndAngle,
+                        segments(0).IsClockwise)
+
+                check("Near-full CCW Arc remains partial",
+                      firstSweep < twoPi)
+
+                check("Near-full CCW short remainder preserved",
+                      Math.Abs(
+                          segments(1).Length -
+                          0.0000005) <= tolerance)
+
+                check("Near-full CCW combined length",
+                      Math.Abs(
+                          segments.Sum(Function(s) s.Length) -
+                          originalSweep * 5.0) <=
+                          tolerance * originalSweep * 5.0)
+
+            End If
+
+            '----------------------------------------
+            ' Reverse near-full-circle construction.
+            '----------------------------------------
+            success = TryBuildArcSplitSegments(
+                0, 0, 5.0,
+                originalSweep, 0, True,
+                locations, segments)
+
+            check("Near-full CW resulting Arc accepted",
+                  success)
+
+            check("Near-full CW segment count",
+                  segments.Count = 2)
+
+            If segments.Count = 2 Then
+
+                Dim secondSweep As Double =
+                    GetDirectedArcSweep(
+                        segments(1).StartAngle,
+                        segments(1).EndAngle,
+                        segments(1).IsClockwise)
+
+                check("Near-full CW Arc remains partial",
+                      secondSweep < twoPi)
+
+                check("Near-full CW short remainder preserved",
+                      Math.Abs(
+                          segments(0).Length -
+                          0.0000005) <= tolerance)
+
+                check("Near-full CW combined length",
+                      Math.Abs(
+                          segments.Sum(Function(s) s.Length) -
+                          originalSweep * 5.0) <=
+                          tolerance * originalSweep * 5.0)
+
+            End If
+
+            '----------------------------------------
+            ' Full-circle interpretation conflict.
+            '
+            ' Original Arc has a valid partial sweep.
+            ' The unwrapped split angle would cause
+            ' the resulting major Arc to be treated
+            ' as a full circle by GetDirectedArcSweep.
+            '----------------------------------------
+            Dim wrappedStart As Double = 0.0000005
+            Dim wrappedEnd As Double = 0.00000025
+
+            Dim wrappedSplit As PointD =
+                PointOnCircleD(
+                    center, 5.0, 0.000000125)
+
+            reject(
+                "CCW full-circle interpretation conflict rejected",
+                0, 0, 5.0,
+                wrappedStart, wrappedEnd, False,
+                New List(Of (X As Double, Y As Double)) From {
+                    (wrappedSplit.X, wrappedSplit.Y)
+                })
+
+            '----------------------------------------
+            ' Extremely small resulting sweeps.
+            '----------------------------------------
+            Dim tinyPoint As PointD =
+                PointOnCircleD(
+                    center, 5.0, 0.0000000000001)
+
+            reject(
+                "Sub-tolerance starting sweep rejected",
+                0, 0, 5.0,
+                0, Math.PI / 2.0, False,
+                New List(Of (X As Double, Y As Double)) From {
+                    (tinyPoint.X, tinyPoint.Y)
+                })
+
+            tinyPoint =
+                PointOnCircleD(
+                    center, 5.0,
+                    Math.PI / 2.0 - 0.0000000000001)
+
+            reject(
+                "Sub-tolerance ending sweep rejected",
+                0, 0, 5.0,
+                0, Math.PI / 2.0, False,
+                New List(Of (X As Double, Y As Double)) From {
+                    (tinyPoint.X, tinyPoint.Y)
+                })
+
+            p1 =
+                PointOnCircleD(
+                    center, 5.0, Math.PI / 4.0)
+
+            p2 =
+                PointOnCircleD(
+                    center, 5.0,
+                    Math.PI / 4.0 + 0.0000000000001)
+
+            reject(
+                "Sub-tolerance middle sweep rejected",
+                0, 0, 5.0,
+                0, Math.PI / 2.0, False,
+                New List(Of (X As Double, Y As Double)) From {
+                    (p1.X, p1.Y),
+                    (p2.X, p2.Y)
+                })
+
+            '----------------------------------------
+            ' Invalid final segment after earlier
+            ' temporary segments have been built.
+            '----------------------------------------
+            p1 =
+                PointOnCircleD(
+                    center, 5.0, Math.PI / 6.0)
+
+            p2 =
+                PointOnCircleD(
+                    center, 5.0,
+                    Math.PI / 2.0 - 0.0000000000001)
+
+            reject(
+                "Invalid final Arc rejects entire solution",
+                0, 0, 5.0,
+                0, Math.PI / 2.0, False,
+                New List(Of (X As Double, Y As Double)) From {
+                    (p1.X, p1.Y),
+                    (p2.X, p2.Y)
+                })
+
+            '----------------------------------------
+            ' Recovery following rejected solutions.
+            '----------------------------------------
+            locations =
+                New List(Of (X As Double, Y As Double)) From {
+                    (p1.X, p1.Y)
+                }
+
+            success = TryBuildArcSplitSegments(
+                0, 0, 5.0,
+                0, Math.PI / 2.0, False,
+                locations, segments)
+
+            check("Valid Arc accepted after precision rejection",
+                  success)
+
+            check("Precision recovery segment count",
+                  segments.Count = 2)
+
+            Debug.WriteLine("------------------------------------")
+            Debug.WriteLine($"Passed: {passed}")
+            Debug.WriteLine($"Failed: {failed}")
+            Debug.WriteLine("====================================")
+
+        End Sub
+
+        Public Shared Sub TestCircleSplitSegmentConstruction()
+
+            Debug.WriteLine(
+                "===== CIRCLE SPLIT SEGMENT CONSTRUCTION TEST =====")
+
+            Const tolerance As Double = 0.000000000001
+            Const twoPi As Double = 2.0 * Math.PI
+            Const machineEpsilon As Double = 0.00000000000000022204460492503131
+
+            Dim passed As Integer = 0
+            Dim failed As Integer = 0
+
+            Dim check As Action(Of String, Boolean) =
+                Sub(description, testPassed)
+
+                    If testPassed Then
+                        passed += 1
+                    Else
+                        failed += 1
+                    End If
+
+                    Debug.WriteLine(
+                        $"{If(testPassed, "PASS", "FAIL")} | " &
+                        description)
+
+                End Sub
+
+            Dim radians As Func(Of Double, Double) =
+                Function(degrees)
+                    Return degrees * Math.PI / 180.0
+                End Function
+
+            '----------------------------------------
+            ' Reusable valid Circle construction test.
+            '----------------------------------------
+            Dim testCircle As Action(Of String,
+                Double, Double, Double, Boolean,
+                Double(), Double) =
+                Sub(description,
+                    centerX, centerY, radius, clockwise,
+                    splitAngles, expectedFirstSweep)
+
+                    Dim center As New PointD(centerX, centerY)
+
+                    Dim locations As New List(Of (
+                        X As Double, Y As Double))
+
+                    For Each angle In splitAngles
+
+                        Dim pt As PointD =
+                            PointOnCircleD(
+                                center,
+                                radius,
+                                radians(angle))
+
+                        locations.Add((pt.X, pt.Y))
+
+                    Next
+
+                    Dim preparedLocations As List(Of (
+                        X As Double, Y As Double)) = Nothing
+
+                    Dim prepared As Boolean =
+                        TryPrepareCircleSplitLocations(
+                            centerX,
+                            centerY,
+                            radius,
+                            clockwise,
+                            locations,
+                            preparedLocations)
+
+                    check(description & " - locations prepared",
+                          prepared)
+
+                    check(description & " - prepared location count",
+                          preparedLocations.Count = 2)
+
+                    Dim segments As List(Of ArcSegment2D) = Nothing
+
+                    Dim success As Boolean =
+                        TryBuildCircleSplitSegments(
+                            centerX,
+                            centerY,
+                            radius,
+                            clockwise,
+                            preparedLocations,
+                            segments)
+
+                    check(description & " - construction accepted",
+                          success)
+
+                    check(description & " - exactly two Arcs",
+                          segments.Count = 2)
+
+                    If segments.Count <> 2 Then Return
+
+                    Dim arc1 As ArcSegment2D = segments(0)
+                    Dim arc2 As ArcSegment2D = segments(1)
+
+                    check(description & " - centers preserved",
+                          segments.All(
+                              Function(s)
+                                  Return s.CenterD.X = centerX AndAlso
+                                         s.CenterD.Y = centerY
+                              End Function))
+
+                    check(description & " - radii preserved",
+                          segments.All(
+                              Function(s) s.Radius = radius))
+
+                    check(description & " - direction preserved",
+                          segments.All(
+                              Function(s)
+                                  Return s.IsClockwise = clockwise
+                              End Function))
+
+                    check(description & " - positive Arc lengths",
+                          segments.All(
+                              Function(s) s.Length > tolerance))
+
+                    Dim sweep1 As Double =
+                        GetDirectedArcSweep(
+                            arc1.StartAngle,
+                            arc1.EndAngle,
+                            arc1.IsClockwise)
+
+                    Dim sweep2 As Double =
+                        GetDirectedArcSweep(
+                            arc2.StartAngle,
+                            arc2.EndAngle,
+                            arc2.IsClockwise)
+
+                    check(description & " - both Arcs partial",
+                          sweep1 > tolerance AndAlso
+                          sweep1 < twoPi AndAlso
+                          sweep2 > tolerance AndAlso
+                          sweep2 < twoPi)
+
+                    Dim coordinateError As Double =
+                        machineEpsilon *
+                        (Math.Abs(centerX) +
+                         Math.Abs(centerY) +
+                         2.0 * radius)
+
+                    Dim sweepTolerance As Double =
+                        tolerance * twoPi +
+                        2.0 * coordinateError / radius
+
+                    check(description & " - first sweep preserved",
+                          Math.Abs(
+                              sweep1 -
+                              radians(expectedFirstSweep)) <=
+                          sweepTolerance)
+
+                    check(description & " - complementary sweep preserved",
+                          Math.Abs(
+                              sweep2 -
+                              (twoPi - radians(expectedFirstSweep))) <=
+                          sweepTolerance)
+
+                    check(description & " - combined sweep preserved",
+                          Math.Abs(sweep1 + sweep2 - twoPi) <=
+                          tolerance * twoPi)
+
+                    Dim circumference As Double =
+                        twoPi * radius
+
+                    check(description & " - circumference preserved",
+                          Math.Abs(
+                              arc1.Length + arc2.Length -
+                              circumference) <=
+                          tolerance * Math.Max(1.0, circumference))
+
+                    check(description & " - first shared angle",
+                          arc1.EndAngle = arc2.StartAngle)
+
+                    check(description & " - closing shared angle",
+                          arc2.EndAngle = arc1.StartAngle)
+
+                    check(description & " - first shared endpoint",
+                          arc1.EndPointD.X = arc2.StartPointD.X AndAlso
+                          arc1.EndPointD.Y = arc2.StartPointD.Y)
+
+                    check(description & " - closing shared endpoint",
+                          arc2.EndPointD.X = arc1.StartPointD.X AndAlso
+                          arc2.EndPointD.Y = arc1.StartPointD.Y)
+
+                    Dim locationTolerance As Double =
+                        tolerance * Math.Max(1.0, radius) +
+                        coordinateError
+
+                    Dim dx1 As Double =
+                        arc1.StartPointD.X - preparedLocations(0).X
+
+                    Dim dy1 As Double =
+                        arc1.StartPointD.Y - preparedLocations(0).Y
+
+                    Dim dx2 As Double =
+                        arc1.EndPointD.X - preparedLocations(1).X
+
+                    Dim dy2 As Double =
+                        arc1.EndPointD.Y - preparedLocations(1).Y
+
+                    check(description & " - first split location preserved",
+                          Math.Sqrt(dx1 * dx1 + dy1 * dy1) <=
+                          locationTolerance)
+
+                    check(description & " - second split location preserved",
+                          Math.Sqrt(dx2 * dx2 + dy2 * dy2) <=
+                          locationTolerance)
+
+                    check(description & " - distinct split endpoints",
+                          arc1.StartPointD.X <> arc1.EndPointD.X OrElse
+                          arc1.StartPointD.Y <> arc1.EndPointD.Y)
+
+                End Sub
+
+            '----------------------------------------
+            ' Scenario 1: Midpoint.
+            '----------------------------------------
+            testCircle(
+                "CCW midpoint",
+                0, 0, 5.0, False,
+                New Double() {180.0},
+                180.0)
+
+            testCircle(
+                "CW midpoint",
+                0, 0, 5.0, True,
+                New Double() {180.0},
+                180.0)
+
+            '----------------------------------------
+            ' Scenario 2: One calculated location.
+            '----------------------------------------
+            testCircle(
+                "CCW one location at 90 degrees",
+                0, 0, 5.0, False,
+                New Double() {90.0},
+                90.0)
+
+            testCircle(
+                "CW one location at 90 degrees",
+                0, 0, 5.0, True,
+                New Double() {90.0},
+                270.0)
+
+            testCircle(
+                "CCW one location at 270 degrees",
+                0, 0, 5.0, False,
+                New Double() {270.0},
+                270.0)
+
+            testCircle(
+                "CW one location at 270 degrees",
+                0, 0, 5.0, True,
+                New Double() {270.0},
+                90.0)
+
+            testCircle(
+                "CCW arbitrary single location",
+                0, 0, 5.0, False,
+                New Double() {37.0},
+                37.0)
+
+            testCircle(
+                "CW arbitrary single location",
+                0, 0, 5.0, True,
+                New Double() {37.0},
+                323.0)
+
+            '----------------------------------------
+            ' Scenario 3: Two calculated locations.
+            ' Neither location is at 3 o'clock.
+            '----------------------------------------
+            testCircle(
+                "CCW two intersections",
+                0, 0, 5.0, False,
+                New Double() {120.0, 240.0},
+                120.0)
+
+            testCircle(
+                "CW two intersections",
+                0, 0, 5.0, True,
+                New Double() {120.0, 240.0},
+                120.0)
+
+            testCircle(
+                "CCW unsorted intersections",
+                0, 0, 5.0, False,
+                New Double() {240.0, 120.0},
+                120.0)
+
+            testCircle(
+                "CW unsorted intersections",
+                0, 0, 5.0, True,
+                New Double() {240.0, 120.0},
+                120.0)
+
+            testCircle(
+                "CCW intersections straddle reference",
+                0, 0, 5.0, False,
+                New Double() {30.0, 330.0},
+                300.0)
+
+            testCircle(
+                "CW intersections straddle reference",
+                0, 0, 5.0, True,
+                New Double() {30.0, 330.0},
+                300.0)
+
+            '----------------------------------------
+            ' Two intersections including 3 o'clock.
+            '----------------------------------------
+            testCircle(
+                "CCW intersection at reference",
+                0, 0, 5.0, False,
+                New Double() {0.0, 90.0},
+                90.0)
+
+            testCircle(
+                "CW intersection at reference",
+                0, 0, 5.0, True,
+                New Double() {0.0, 90.0},
+                270.0)
+
+            '----------------------------------------
+            ' Translated geometry and radius variation.
+            '----------------------------------------
+            testCircle(
+                "Positive translated Circle",
+                1000000, 2000000, 5.0, False,
+                New Double() {37.0, 213.0},
+                176.0)
+
+            testCircle(
+                "Negative translated Circle",
+                -1000000, -2000000, 5.0, True,
+                New Double() {37.0, 213.0},
+                176.0)
+
+            testCircle(
+                "Small radius Circle",
+                0, 0, 0.0001, False,
+                New Double() {180.0},
+                180.0)
+
+            testCircle(
+                "Large radius Circle",
+                0, 0, 1000000, True,
+                New Double() {180.0},
+                180.0)
+
+            '----------------------------------------
+            ' Invalid construction input.
+            '----------------------------------------
+            Dim rejectedSegments As List(Of ArcSegment2D) = Nothing
+
+            Dim reject As Action(Of String,
+                Double, Double, Double, Boolean,
+                List(Of (X As Double, Y As Double))) =
+                Sub(description,
+                    centerX, centerY, radius, clockwise,
+                    testLocations)
+
+                    Dim rejected As Boolean =
+                        Not TryBuildCircleSplitSegments(
+                            centerX,
+                            centerY,
+                            radius,
+                            clockwise,
+                            testLocations,
+                            rejectedSegments)
+
+                    check(description, rejected)
+
+                    check(description & " - output empty",
+                          rejectedSegments.Count = 0)
+
+                End Sub
+
+            Dim validLocations As New List(Of (
+                X As Double, Y As Double)) From {
+                    (5.0, 0.0),
+                    (0.0, 5.0)
+                }
+
+            reject(
+                "Missing locations rejected",
+                0, 0, 5.0, False,
+                Nothing)
+
+            reject(
+                "Empty locations rejected",
+                0, 0, 5.0, False,
+                New List(Of (X As Double, Y As Double)))
+
+            reject(
+                "Single location rejected by construction",
+                0, 0, 5.0, False,
+                New List(Of (X As Double, Y As Double)) From {
+                    (5.0, 0.0)
+                })
+
+            reject(
+                "Three locations rejected",
+                0, 0, 5.0, False,
+                New List(Of (X As Double, Y As Double)) From {
+                    (5.0, 0.0),
+                    (0.0, 5.0),
+                    (-5.0, 0.0)
+                })
+
+            reject(
+                "Duplicate locations rejected",
+                0, 0, 5.0, False,
+                New List(Of (X As Double, Y As Double)) From {
+                    (5.0, 0.0),
+                    (5.0, 0.0)
+                })
+
+            reject(
+                "Reversed location order rejected",
+                0, 0, 5.0, False,
+                New List(Of (X As Double, Y As Double)) From {
+                    (0.0, 5.0),
+                    (5.0, 0.0)
+                })
+
+            reject(
+                "Location at center rejected",
+                0, 0, 5.0, False,
+                New List(Of (X As Double, Y As Double)) From {
+                    (5.0, 0.0),
+                    (0.0, 0.0)
+                })
+
+            reject(
+                "Inside-radius location rejected",
+                0, 0, 5.0, False,
+                New List(Of (X As Double, Y As Double)) From {
+                    (5.0, 0.0),
+                    (0.0, 4.99)
+                })
+
+            reject(
+                "Outside-radius location rejected",
+                0, 0, 5.0, False,
+                New List(Of (X As Double, Y As Double)) From {
+                    (5.0, 0.0),
+                    (0.0, 5.01)
+                })
+
+            reject(
+                "NaN location X rejected",
+                0, 0, 5.0, False,
+                New List(Of (X As Double, Y As Double)) From {
+                    (5.0, 0.0),
+                    (Double.NaN, 5.0)
+                })
+
+            reject(
+                "NaN location Y rejected",
+                0, 0, 5.0, False,
+                New List(Of (X As Double, Y As Double)) From {
+                    (5.0, 0.0),
+                    (0.0, Double.NaN)
+                })
+
+            reject(
+                "Infinite location X rejected",
+                0, 0, 5.0, False,
+                New List(Of (X As Double, Y As Double)) From {
+                    (5.0, 0.0),
+                    (Double.PositiveInfinity, 5.0)
+                })
+
+            reject(
+                "Infinite location Y rejected",
+                0, 0, 5.0, False,
+                New List(Of (X As Double, Y As Double)) From {
+                    (5.0, 0.0),
+                    (0.0, Double.NegativeInfinity)
+                })
+
+            '----------------------------------------
+            ' Invalid original Circle geometry.
+            '----------------------------------------
+            reject(
+                "Zero radius rejected",
+                0, 0, 0.0, False,
+                validLocations)
+
+            reject(
+                "Negative radius rejected",
+                0, 0, -5.0, False,
+                validLocations)
+
+            reject(
+                "NaN radius rejected",
+                0, 0, Double.NaN, False,
+                validLocations)
+
+            reject(
+                "Infinite radius rejected",
+                0, 0, Double.PositiveInfinity, False,
+                validLocations)
+
+            reject(
+                "NaN center X rejected",
+                Double.NaN, 0, 5.0, False,
+                validLocations)
+
+            reject(
+                "Infinite center Y rejected",
+                0, Double.PositiveInfinity, 5.0, False,
+                validLocations)
+
+            reject(
+                "Sub-tolerance radius rejected",
+                0, 0, 0.0000000000001, False,
+                validLocations)
+
+            '----------------------------------------
+            ' Single intersection at 3 o'clock.
+            ' Verify rejection during preparation.
+            '----------------------------------------
+            Dim referenceOnly As New List(Of (
+                X As Double, Y As Double)) From {
+                    (5.0, 0.0)
+                }
+
+            Dim preparedLocationsResult As List(Of (
+                X As Double, Y As Double)) = Nothing
+
+            Dim preparationSuccess As Boolean =
+                TryPrepareCircleSplitLocations(
+                    0, 0, 5.0, False,
+                    referenceOnly,
+                    preparedLocationsResult)
+
+            check("CCW single reference intersection rejected",
+                  Not preparationSuccess)
+
+            check("CCW rejected preparation output empty",
+                  preparedLocationsResult.Count = 0)
+
+            preparationSuccess =
+                TryPrepareCircleSplitLocations(
+                    0, 0, 5.0, True,
+                    referenceOnly,
+                    preparedLocationsResult)
+
+            check("CW single reference intersection rejected",
+                  Not preparationSuccess)
+
+            check("CW rejected preparation output empty",
+                  preparedLocationsResult.Count = 0)
+
+            '----------------------------------------
+            ' Recovery following rejected solutions.
+            '----------------------------------------
+            Dim recoverySuccess As Boolean =
+                TryBuildCircleSplitSegments(
+                    0, 0, 5.0, False,
+                    validLocations,
+                    rejectedSegments)
+
+            check("Valid Circle accepted after rejection",
+                  recoverySuccess)
+
+            check("Recovery produces exactly two Arcs",
+                  rejectedSegments.Count = 2)
+
+            Debug.WriteLine("------------------------------------")
+            Debug.WriteLine($"Passed: {passed}")
+            Debug.WriteLine($"Failed: {failed}")
+            Debug.WriteLine("====================================")
+
+        End Sub
+
+        Public Shared Sub TestCircleSplitConstructionPrecision()
+
+            Debug.WriteLine(
+                "===== CIRCLE SPLIT CONSTRUCTION PRECISION TEST =====")
+
+            Const tolerance As Double = 0.000000000001
+            Const twoPi As Double = 2.0 * Math.PI
+
+            Dim passed As Integer = 0
+            Dim failed As Integer = 0
+
+            Dim check As Action(Of String, Boolean) =
+                Sub(description, testPassed)
+
+                    If testPassed Then
+                        passed += 1
+                    Else
+                        failed += 1
+                    End If
+
+                    Debug.WriteLine(
+                        $"{If(testPassed, "PASS", "FAIL")} | " &
+                        description)
+
+                End Sub
+
+            '----------------------------------------
+            ' Generate a location using a directed
+            ' Circle parameter.
+            '----------------------------------------
+            Dim getLocation As Func(Of Double, Double,
+                Double, Boolean, Double,
+                (X As Double, Y As Double)) =
+                Function(centerX, centerY, radius,
+                         clockwise, parameter)
+
+                    Dim direction As Double =
+                        If(clockwise, -1.0, 1.0)
+
+                    Dim angle As Double =
+                        direction * parameter * twoPi
+
+                    Dim pt As PointD =
+                        PointOnCircleD(
+                            New PointD(centerX, centerY),
+                            radius,
+                            angle)
+
+                    Return (pt.X, pt.Y)
+
+                End Function
+
+            '----------------------------------------
+            ' Valid precision construction.
+            '----------------------------------------
+            Dim testPrecision As Action(Of String,
+                Double, Double, Double, Boolean,
+                Double, Double) =
+                Sub(description,
+                    centerX, centerY, radius, clockwise,
+                    parameter1, parameter2)
+
+                    Dim locations As New List(Of (
+                        X As Double, Y As Double)) From {
+                            getLocation(
+                                centerX, centerY, radius,
+                                clockwise, parameter1),
+                            getLocation(
+                                centerX, centerY, radius,
+                                clockwise, parameter2)
+                        }
+
+                    Dim segments As List(Of ArcSegment2D) = Nothing
+
+                    Dim success As Boolean =
+                        TryBuildCircleSplitSegments(
+                            centerX,
+                            centerY,
+                            radius,
+                            clockwise,
+                            locations,
+                            segments)
+
+                    check(description & " - construction accepted",
+                          success)
+
+                    check(description & " - exactly two Arcs",
+                          segments.Count = 2)
+
+                    If segments.Count <> 2 Then Return
+
+                    Dim arc1 As ArcSegment2D = segments(0)
+                    Dim arc2 As ArcSegment2D = segments(1)
+
+                    check(description & " - positive lengths",
+                          arc1.Length > tolerance AndAlso
+                          arc2.Length > tolerance)
+
+                    check(description & " - center and radius preserved",
+                          segments.All(
+                              Function(s)
+                                  Return s.CenterD.X = centerX AndAlso
+                                         s.CenterD.Y = centerY AndAlso
+                                         s.Radius = radius
+                              End Function))
+
+                    check(description & " - direction preserved",
+                          segments.All(
+                              Function(s)
+                                  Return s.IsClockwise = clockwise
+                              End Function))
+
+                    Dim sweep1 As Double =
+                        GetDirectedArcSweep(
+                            arc1.StartAngle,
+                            arc1.EndAngle,
+                            arc1.IsClockwise)
+
+                    Dim sweep2 As Double =
+                        GetDirectedArcSweep(
+                            arc2.StartAngle,
+                            arc2.EndAngle,
+                            arc2.IsClockwise)
+
+                    check(description & " - both Arcs partial",
+                          sweep1 > tolerance AndAlso
+                          sweep1 < twoPi AndAlso
+                          sweep2 > tolerance AndAlso
+                          sweep2 < twoPi)
+
+                    check(description & " - combined sweep preserved",
+                          Math.Abs(sweep1 + sweep2 - twoPi) <=
+                          tolerance * twoPi)
+
+                    Dim circumference As Double =
+                        twoPi * radius
+
+                    check(description & " - circumference preserved",
+                          Math.Abs(
+                              arc1.Length + arc2.Length -
+                              circumference) <=
+                          tolerance * Math.Max(1.0, circumference))
+
+                    check(description & " - first shared endpoint",
+                          arc1.EndPointD.X = arc2.StartPointD.X AndAlso
+                          arc1.EndPointD.Y = arc2.StartPointD.Y)
+
+                    check(description & " - closing shared endpoint",
+                          arc2.EndPointD.X = arc1.StartPointD.X AndAlso
+                          arc2.EndPointD.Y = arc1.StartPointD.Y)
+
+                    check(description & " - distinct boundaries",
+                          arc1.StartPointD.X <> arc1.EndPointD.X OrElse
+                          arc1.StartPointD.Y <> arc1.EndPointD.Y)
+
+                    Dim actualParameter1 As Double =
+                        GetArcSplitParameter(
+                            centerX, centerY,
+                            0.0, twoPi, clockwise,
+                            locations(0).X,
+                            locations(0).Y)
+
+                    Dim actualParameter2 As Double =
+                        GetArcSplitParameter(
+                            centerX, centerY,
+                            0.0, twoPi, clockwise,
+                            locations(1).X,
+                            locations(1).Y)
+
+                    Dim expectedSweep As Double =
+                        (actualParameter2 - actualParameter1) *
+                        twoPi
+
+                    check(description & " - first sweep preserved",
+                          Math.Abs(sweep1 - expectedSweep) <=
+                          tolerance * Math.Max(1.0, expectedSweep))
+
+                End Sub
+
+            '----------------------------------------
+            ' Closely spaced split locations.
+            '----------------------------------------
+            testPrecision(
+                "CCW closely spaced locations",
+                0, 0, 5.0, False,
+                0.25, 0.25000001)
+
+            testPrecision(
+                "CW closely spaced locations",
+                0, 0, 5.0, True,
+                0.25, 0.25000001)
+
+            '----------------------------------------
+            ' Closely spaced translated geometry.
+            '----------------------------------------
+            testPrecision(
+                "CCW positive translated close locations",
+                1000000, 2000000, 5.0, False,
+                0.25, 0.25000001)
+
+            testPrecision(
+                "CW positive translated close locations",
+                1000000, 2000000, 5.0, True,
+                0.25, 0.25000001)
+
+            testPrecision(
+                "CCW negative translated close locations",
+                -1000000, -2000000, 5.0, False,
+                0.25, 0.25000001)
+
+            testPrecision(
+                "CW negative translated close locations",
+                -1000000, -2000000, 5.0, True,
+                0.25, 0.25000001)
+
+            '----------------------------------------
+            ' Near-full Circle with representable
+            ' angular separation.
+            '----------------------------------------
+            testPrecision(
+                "CCW near-full resulting Arc",
+                0, 0, 5.0, False,
+                0.0, 0.999999)
+
+            testPrecision(
+                "CW near-full resulting Arc",
+                0, 0, 5.0, True,
+                0.0, 0.999999)
+
+            '----------------------------------------
+            ' Rejection helper.
+            '
+            ' Seed the output to verify that rejection
+            ' clears any previous solution.
+            '----------------------------------------
+            Dim reject As Action(Of String,
+                Double, Double, Double, Boolean,
+                List(Of (X As Double, Y As Double))) =
+                Sub(description,
+                    centerX, centerY, radius, clockwise,
+                    locations)
+
+                    Dim segments As New List(Of ArcSegment2D) From {
+                        New ArcSegment2D(
+                            New PointD(0.0, 0.0),
+                            5.0,
+                            0.0,
+                            Math.PI,
+                            False)
+                        }
+
+                    Dim success As Boolean =
+                        TryBuildCircleSplitSegments(
+                            centerX,
+                            centerY,
+                            radius,
+                            clockwise,
+                            locations,
+                            segments)
+
+                    check(description & " - rejected",
+                          Not success)
+
+                    check(description & " - output empty",
+                          segments.Count = 0)
+
+                End Sub
+
+            '----------------------------------------
+            ' Translated off-radius locations.
+            '----------------------------------------
+            reject(
+                "Translated outside-radius location",
+                1000000, 2000000, 5.0, False,
+                New List(Of (X As Double, Y As Double)) From {
+                    (1000005.0, 2000000.0),
+                    (1000000.0, 2000005.00001)
+                })
+
+            reject(
+                "Translated inside-radius location",
+                1000000, 2000000, 5.0, False,
+                New List(Of (X As Double, Y As Double)) From {
+                    (1000005.0, 2000000.0),
+                    (1000000.0, 2000004.99999)
+                })
+
+            reject(
+                "Translated small radial error",
+                1000000, 2000000, 5.0, False,
+                New List(Of (X As Double, Y As Double)) From {
+                    (1000005.0, 2000000.0),
+                    (1000000.0, 2000005.00000001)
+                })
+
+            '----------------------------------------
+            ' Coordinate precision collapse.
+            '----------------------------------------
+            Dim collapsedCenterX As Double = 1000000000000.0
+            Dim collapsedCenterY As Double = 1000000000000.0
+            Dim collapsedRadius As Double = 5.0
+
+            Dim collapsedLocation1 =
+                getLocation(
+                    collapsedCenterX,
+                    collapsedCenterY,
+                    collapsedRadius,
+                    False,
+                    0.25)
+
+            Dim collapsedLocation2 =
+                getLocation(
+                    collapsedCenterX,
+                    collapsedCenterY,
+                    collapsedRadius,
+                    False,
+                    0.250000000001)
+
+            check("Translated CCW boundaries collapse",
+                  collapsedLocation1.X = collapsedLocation2.X AndAlso
+                  collapsedLocation1.Y = collapsedLocation2.Y)
+
+            reject(
+                "Translated CCW coordinate collapse",
+                collapsedCenterX,
+                collapsedCenterY,
+                collapsedRadius,
+                False,
+                New List(Of (X As Double, Y As Double)) From {
+                    collapsedLocation1,
+                    collapsedLocation2
+                })
+
+            collapsedLocation1 =
+                getLocation(
+                    collapsedCenterX,
+                    collapsedCenterY,
+                    collapsedRadius,
+                    True,
+                    0.25)
+
+            collapsedLocation2 =
+                getLocation(
+                    collapsedCenterX,
+                    collapsedCenterY,
+                    collapsedRadius,
+                    True,
+                    0.250000000001)
+
+            check("Translated CW boundaries collapse",
+                  collapsedLocation1.X = collapsedLocation2.X AndAlso
+                  collapsedLocation1.Y = collapsedLocation2.Y)
+
+            reject(
+                "Translated CW coordinate collapse",
+                collapsedCenterX,
+                collapsedCenterY,
+                collapsedRadius,
+                True,
+                New List(Of (X As Double, Y As Double)) From {
+                    collapsedLocation1,
+                    collapsedLocation2
+                })
+
+            '----------------------------------------
+            ' Sub-tolerance resulting Arc sweep.
+            '----------------------------------------
+            reject(
+                "CCW sub-tolerance sweep",
+                0, 0, 5.0, False,
+                New List(Of (X As Double, Y As Double)) From {
+                    getLocation(0, 0, 5.0, False, 0.25),
+                    getLocation(0, 0, 5.0, False,
+                                0.25000000000001)
+                })
+
+            reject(
+                "CW sub-tolerance sweep",
+                0, 0, 5.0, True,
+                New List(Of (X As Double, Y As Double)) From {
+                    getLocation(0, 0, 5.0, True, 0.25),
+                    getLocation(0, 0, 5.0, True,
+                                0.25000000000001)
+                })
+
+            '----------------------------------------
+            ' Full-circle interpretation conflict.
+            '
+            ' Preserve the existing conservative
+            ' rejection policy.
+            '----------------------------------------
+            reject(
+                "CCW full-circle interpretation conflict",
+                0, 0, 5.0, False,
+                New List(Of (X As Double, Y As Double)) From {
+                    getLocation(0, 0, 5.0, False, 0.0),
+                    getLocation(0, 0, 5.0, False, 0.99999999)
+                })
+
+            reject(
+                "CW full-circle interpretation conflict",
+                0, 0, 5.0, True,
+                New List(Of (X As Double, Y As Double)) From {
+                    getLocation(0, 0, 5.0, True, 0.0),
+                    getLocation(0, 0, 5.0, True, 0.99999999)
+                })
+
+            '----------------------------------------
+            ' Atomic rejection of invalid second
+            ' location.
+            '----------------------------------------
+            reject(
+                "Invalid second boundary",
+                0, 0, 5.0, False,
+                New List(Of (X As Double, Y As Double)) From {
+                    (5.0, 0.0),
+                    (0.0, 5.001)
+                })
+
+            '----------------------------------------
+            ' Recovery following rejected solutions.
+            '----------------------------------------
+            Dim recoverySegments As List(Of ArcSegment2D) = Nothing
+
+            Dim recoverySuccess As Boolean =
+                TryBuildCircleSplitSegments(
+                    0, 0, 5.0, False,
+                    New List(Of (X As Double, Y As Double)) From {
+                        (5.0, 0.0),
+                        (-5.0, 0.0)
+                    },
+                    recoverySegments)
+
+            check("Valid Circle accepted after rejection",
+                  recoverySuccess)
+
+            check("Recovery produces exactly two Arcs",
+                  recoverySegments.Count = 2)
+
+            Debug.WriteLine("------------------------------------")
+            Debug.WriteLine($"Passed: {passed}")
+            Debug.WriteLine($"Failed: {failed}")
+            Debug.WriteLine("====================================")
+
+        End Sub
+
 
     End Class
 

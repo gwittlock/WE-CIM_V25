@@ -35,6 +35,7 @@ Partial Class frmTrimExtend
         Me.repTrimExtend = New DevExpress.XtraEditors.Repository.RepositoryItemComboBox()
         Me.repGeometryFilter = New DevExpress.XtraEditors.Repository.RepositoryItemComboBox()
         Me.repTrimExtendSolution = New DevExpress.XtraEditors.Repository.RepositoryItemButtonEdit()
+        Me.repPreviewColor = New DevExpress.XtraEditors.Repository.RepositoryItemColorPickEdit()
         Me.catTrimExtendMain = New DevExpress.XtraVerticalGrid.Rows.CategoryRow()
         Me.rowGeometryFilter = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
         Me.row1stEntity = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
@@ -43,15 +44,17 @@ Partial Class frmTrimExtend
         Me.catTrimExtendSolutions = New DevExpress.XtraVerticalGrid.Rows.CategoryRow()
         Me.row1stSolution = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
         Me.row2ndSolution = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
+        Me.rowPreviewColor = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
         Me.pcTrimExtend2 = New DevExpress.XtraEditors.PanelControl()
-        Me.sbAccept = New DevExpress.XtraEditors.SimpleButton()
         Me.sbCancel = New DevExpress.XtraEditors.SimpleButton()
+        Me.sbAccept = New DevExpress.XtraEditors.SimpleButton()
         CType(Me.pcTrimExtend1, System.ComponentModel.ISupportInitialize).BeginInit()
         Me.pcTrimExtend1.SuspendLayout()
         CType(Me.vgTrimExtend, System.ComponentModel.ISupportInitialize).BeginInit()
         CType(Me.repTrimExtend, System.ComponentModel.ISupportInitialize).BeginInit()
         CType(Me.repGeometryFilter, System.ComponentModel.ISupportInitialize).BeginInit()
         CType(Me.repTrimExtendSolution, System.ComponentModel.ISupportInitialize).BeginInit()
+        CType(Me.repPreviewColor, System.ComponentModel.ISupportInitialize).BeginInit()
         CType(Me.pcTrimExtend2, System.ComponentModel.ISupportInitialize).BeginInit()
         Me.pcTrimExtend2.SuspendLayout()
         Me.SuspendLayout()
@@ -72,9 +75,9 @@ Partial Class frmTrimExtend
         Me.vgTrimExtend.Location = New System.Drawing.Point(2, 2)
         Me.vgTrimExtend.Name = "vgTrimExtend"
         Me.vgTrimExtend.RecordWidth = 150
-        Me.vgTrimExtend.RepositoryItems.AddRange(New DevExpress.XtraEditors.Repository.RepositoryItem() {Me.repTrimExtend, Me.repGeometryFilter, Me.repTrimExtendSolution})
+        Me.vgTrimExtend.RepositoryItems.AddRange(New DevExpress.XtraEditors.Repository.RepositoryItem() {Me.repTrimExtend, Me.repGeometryFilter, Me.repTrimExtendSolution, Me.repPreviewColor})
         Me.vgTrimExtend.RowHeaderWidth = 150
-        Me.vgTrimExtend.Rows.AddRange(New DevExpress.XtraVerticalGrid.Rows.BaseRow() {Me.catTrimExtendMain, Me.rowGeometryFilter, Me.row1stEntity, Me.row2ndEntity, Me.rowShowSolutions, Me.catTrimExtendSolutions, Me.row1stSolution, Me.row2ndSolution})
+        Me.vgTrimExtend.Rows.AddRange(New DevExpress.XtraVerticalGrid.Rows.BaseRow() {Me.catTrimExtendMain, Me.rowPreviewColor, Me.rowGeometryFilter, Me.row1stEntity, Me.row2ndEntity, Me.rowShowSolutions, Me.catTrimExtendSolutions, Me.row1stSolution, Me.row2ndSolution})
         Me.vgTrimExtend.Size = New System.Drawing.Size(300, 312)
         Me.vgTrimExtend.TabIndex = 0
         '
@@ -99,6 +102,13 @@ Partial Class frmTrimExtend
         Me.repTrimExtendSolution.Buttons.AddRange(New DevExpress.XtraEditors.Controls.EditorButton() {New DevExpress.XtraEditors.Controls.EditorButton(DevExpress.XtraEditors.Controls.ButtonPredefines.Left, "", -1, True, True, False, EditorButtonImageOptions1, New DevExpress.Utils.KeyShortcut(System.Windows.Forms.Keys.None), SerializableAppearanceObject1, SerializableAppearanceObject2, SerializableAppearanceObject3, SerializableAppearanceObject4, "", "Previous", Nothing, DevExpress.Utils.ToolTipAnchor.[Default]), New DevExpress.XtraEditors.Controls.EditorButton(DevExpress.XtraEditors.Controls.ButtonPredefines.Right, "", -1, True, True, False, EditorButtonImageOptions2, New DevExpress.Utils.KeyShortcut(System.Windows.Forms.Keys.None), SerializableAppearanceObject5, SerializableAppearanceObject6, SerializableAppearanceObject7, SerializableAppearanceObject8, "", "Next", Nothing, DevExpress.Utils.ToolTipAnchor.[Default])})
         Me.repTrimExtendSolution.Name = "repTrimExtendSolution"
         Me.repTrimExtendSolution.TextEditStyle = DevExpress.XtraEditors.Controls.TextEditStyles.DisableTextEditor
+        '
+        'repPreviewColor
+        '
+        Me.repPreviewColor.AutoHeight = False
+        Me.repPreviewColor.AutomaticColor = System.Drawing.Color.Black
+        Me.repPreviewColor.Buttons.AddRange(New DevExpress.XtraEditors.Controls.EditorButton() {New DevExpress.XtraEditors.Controls.EditorButton(DevExpress.XtraEditors.Controls.ButtonPredefines.Combo)})
+        Me.repPreviewColor.Name = "repPreviewColor"
         '
         'catTrimExtendMain
         '
@@ -135,6 +145,7 @@ Partial Class frmTrimExtend
         '
         'row1stSolution
         '
+        Me.row1stSolution.Height = 40
         Me.row1stSolution.Name = "row1stSolution"
         Me.row1stSolution.Properties.Caption = "1st Entity Solution"
         Me.row1stSolution.Properties.RowEdit = Me.repTrimExtendSolution
@@ -142,10 +153,17 @@ Partial Class frmTrimExtend
         '
         'row2ndSolution
         '
+        Me.row2ndSolution.Height = 40
         Me.row2ndSolution.Name = "row2ndSolution"
         Me.row2ndSolution.Properties.Caption = "2nd Entity Solution"
         Me.row2ndSolution.Properties.RowEdit = Me.repTrimExtendSolution
         Me.row2ndSolution.Properties.Value = "0 of 0"
+        '
+        'rowPreviewColor
+        '
+        Me.rowPreviewColor.Name = "rowPreviewColor"
+        Me.rowPreviewColor.Properties.Caption = "Preview Color"
+        Me.rowPreviewColor.Properties.RowEdit = Me.repPreviewColor
         '
         'pcTrimExtend2
         '
@@ -157,6 +175,15 @@ Partial Class frmTrimExtend
         Me.pcTrimExtend2.Size = New System.Drawing.Size(304, 35)
         Me.pcTrimExtend2.TabIndex = 1
         '
+        'sbCancel
+        '
+        Me.sbCancel.Dock = System.Windows.Forms.DockStyle.Right
+        Me.sbCancel.Location = New System.Drawing.Point(177, 2)
+        Me.sbCancel.Name = "sbCancel"
+        Me.sbCancel.Size = New System.Drawing.Size(125, 31)
+        Me.sbCancel.TabIndex = 1
+        Me.sbCancel.Text = "Cancel"
+        '
         'sbAccept
         '
         Me.sbAccept.Dock = System.Windows.Forms.DockStyle.Left
@@ -166,15 +193,6 @@ Partial Class frmTrimExtend
         Me.sbAccept.Size = New System.Drawing.Size(125, 31)
         Me.sbAccept.TabIndex = 0
         Me.sbAccept.Text = "Accept"
-        '
-        'sbCancel
-        '
-        Me.sbCancel.Dock = System.Windows.Forms.DockStyle.Right
-        Me.sbCancel.Location = New System.Drawing.Point(177, 2)
-        Me.sbCancel.Name = "sbCancel"
-        Me.sbCancel.Size = New System.Drawing.Size(125, 31)
-        Me.sbCancel.TabIndex = 1
-        Me.sbCancel.Text = "Cancel"
         '
         'frmTrimExtend
         '
@@ -194,6 +212,7 @@ Partial Class frmTrimExtend
         CType(Me.repTrimExtend, System.ComponentModel.ISupportInitialize).EndInit()
         CType(Me.repGeometryFilter, System.ComponentModel.ISupportInitialize).EndInit()
         CType(Me.repTrimExtendSolution, System.ComponentModel.ISupportInitialize).EndInit()
+        CType(Me.repPreviewColor, System.ComponentModel.ISupportInitialize).EndInit()
         CType(Me.pcTrimExtend2, System.ComponentModel.ISupportInitialize).EndInit()
         Me.pcTrimExtend2.ResumeLayout(False)
         Me.ResumeLayout(False)
@@ -216,4 +235,6 @@ Partial Class frmTrimExtend
     Friend WithEvents row1stSolution As DevExpress.XtraVerticalGrid.Rows.EditorRow
     Friend WithEvents row2ndSolution As DevExpress.XtraVerticalGrid.Rows.EditorRow
     Friend WithEvents sbCancel As SimpleButton
+    Friend WithEvents repPreviewColor As Repository.RepositoryItemColorPickEdit
+    Friend WithEvents rowPreviewColor As DevExpress.XtraVerticalGrid.Rows.EditorRow
 End Class

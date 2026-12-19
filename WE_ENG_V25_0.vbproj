@@ -673,6 +673,7 @@
     <Compile Include="Modules\modView.vb" />
     <Compile Include="Modules\MyStopWatch.vb" />
     <Compile Include="Modules\PartGeometryBuilder.vb" />
+    <Compile Include="Modules\PreviewColors.vb" />
     <Compile Include="Modules\PropertyGridContext.vb" />
     <Compile Include="Modules\ValidationService.vb" />
     <Compile Include="My Project\AssemblyInfo.vb" />

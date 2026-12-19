@@ -602,6 +602,11 @@ Public Class frmMain
         ' --------------------------
         DrawTrimExtendPreview(g)
 
+        ' --------------------------
+        ' 6) Split preview
+        ' --------------------------
+        DrawSplitPreview(g)
+
     End Sub
     Private Sub DrawTrimExtendPreview(g As Graphics)
 
@@ -636,6 +641,187 @@ Public Class frmMain
         End Using
 
     End Sub
+
+    Private Sub DrawSplitSelectedGeometry(
+    g As Graphics,
+    entitySlot As Integer,
+    highlightColor As Color)
+
+        If Not IsSplitOperationActive() Then Return
+
+        If Not _splitForm.IsSelectedEntityStillValid(
+        entitySlot) Then Return
+
+        Dim partEntity As GeoEntity = Nothing
+        Dim manufacturingContour As ContourFeature = Nothing
+        Dim segmentIndex As Integer = -1
+
+        If Not _splitForm.TryGetSelectedEntity(
+        entitySlot,
+        partEntity,
+        manufacturingContour,
+        segmentIndex) Then Return
+
+        Dim originalGeometry As (
+        GeometryType As String,
+        StartX As Double,
+        StartY As Double,
+        EndX As Double,
+        EndY As Double,
+        CenterX As Double,
+        CenterY As Double,
+        Radius As Double,
+        StartAngle As Double,
+        EndAngle As Double,
+        IsClockwise As Boolean)
+
+        If Not _splitForm.TryGetOriginalGeometry(
+        entitySlot,
+        originalGeometry) Then Return
+
+        Using highlightPen As New Pen(highlightColor, 2.0F)
+
+            If manufacturingContour IsNot Nothing Then
+
+                highlightPen.DashStyle =
+                Drawing2D.DashStyle.Dash
+
+            End If
+
+            Select Case originalGeometry.GeometryType
+
+                Case "Line"
+
+                    DrawTrimExtendPreviewLine(
+                    g,
+                    originalGeometry.StartX,
+                    originalGeometry.StartY,
+                    originalGeometry.EndX,
+                    originalGeometry.EndY,
+                    highlightPen)
+
+                Case "Arc"
+
+                    DrawTrimExtendPreviewArc(
+                    g,
+                    originalGeometry.CenterX,
+                    originalGeometry.CenterY,
+                    originalGeometry.Radius,
+                    originalGeometry.StartAngle,
+                    originalGeometry.EndAngle,
+                    originalGeometry.IsClockwise,
+                    highlightPen)
+
+                Case "Circle"
+
+                    Dim endAngle As Double =
+                    If(originalGeometry.IsClockwise,
+                       -2.0R * Math.PI,
+                       2.0R * Math.PI)
+
+                    DrawTrimExtendPreviewArc(
+                    g,
+                    originalGeometry.CenterX,
+                    originalGeometry.CenterY,
+                    originalGeometry.Radius,
+                    0.0R,
+                    endAngle,
+                    originalGeometry.IsClockwise,
+                    highlightPen)
+
+            End Select
+
+        End Using
+
+    End Sub
+
+    Private Sub DrawSplitLocationMarkers(g As Graphics)
+
+        If Not IsSplitOperationActive() Then Return
+
+        If Not _splitForm.IsSelectedEntityStillValid(1) Then Return
+
+        Dim splitLocations = _splitForm.GetSplitLocations()
+
+        If splitLocations.Count = 0 Then Return
+
+        Using markerPen As New Pen(
+    _splitForm.MarkerPreviewColor, 1.5F)
+
+            Const markerRadius As Single = 5.0F
+            Const crosshairRadius As Single = 8.0F
+
+            For Each splitLocation As (X As Double, Y As Double) In splitLocations
+
+                Dim screenPoint As PointF =
+        WorldToScreen(
+            splitLocation.X,
+            splitLocation.Y,
+            myTransform,
+            pnlPicmodeler.ClientSize.Height)
+
+                ' Draw the marker circle.
+                g.DrawEllipse(
+                markerPen,
+                screenPoint.X - markerRadius,
+                screenPoint.Y - markerRadius,
+                markerRadius * 2.0F,
+                markerRadius * 2.0F)
+
+                ' Draw the horizontal crosshair.
+                g.DrawLine(
+                markerPen,
+                screenPoint.X - crosshairRadius,
+                screenPoint.Y,
+                screenPoint.X + crosshairRadius,
+                screenPoint.Y)
+
+                ' Draw the vertical crosshair.
+                g.DrawLine(
+                markerPen,
+                screenPoint.X,
+                screenPoint.Y - crosshairRadius,
+                screenPoint.X,
+                screenPoint.Y + crosshairRadius)
+
+            Next
+
+        End Using
+
+    End Sub
+
+    Private Sub DrawSplitPreview(g As Graphics)
+
+        If Not IsSplitOperationActive() Then Return
+
+        DrawSplitSelectedGeometry(g, 1, _splitForm.TargetPreviewColor)
+        DrawSplitSelectedGeometry(g, 2, _splitForm.IntersectorPreviewColor)
+
+        ' Validate the target before displaying split markers.
+        If Not _splitForm.IsSelectedEntityStillValid(1) Then Return
+
+        ' If an intersector has been captured, it must
+        ' remain valid before displaying split markers.
+        Dim partEntity As GeoEntity = Nothing
+        Dim manufacturingContour As ContourFeature = Nothing
+        Dim segmentIndex As Integer = -1
+
+        If _splitForm.TryGetSelectedEntity(
+        2,
+        partEntity,
+        manufacturingContour,
+        segmentIndex) Then
+
+            If Not _splitForm.IsSelectedEntityStillValid(2) Then Return
+
+        End If
+
+        ' Draw the calculated split locations.
+        DrawSplitLocationMarkers(g)
+
+    End Sub
+
+
     Private Sub DrawTrimExtendPreviewLine(
     g As Graphics,
     startX As Double,
@@ -7443,6 +7629,18 @@ Public Class frmMain
         ToolShapes.Geometry2D.TestLineSplitParameter()
         ToolShapes.Geometry2D.TestSplitLocationOrdering()
         ToolShapes.Geometry2D.TestCircleSplitLocationProcessing()
+        ToolShapes.Geometry2D.TestLineSplitSegmentConstruction()
+        ToolShapes.Geometry2D.TestLineSplitConstructionPrecision()
+        ToolShapes.Geometry2D.TestArcSplitSegmentConstruction()
+        ToolShapes.Geometry2D.TestArcSplitConstructionPrecision()
+        ToolShapes.Geometry2D.TestCircleSplitSegmentConstruction()
+        ToolShapes.Geometry2D.TestCircleSplitConstructionPrecision()
+        PreviewColors.TestPreviewColors()
+        modEdit.TestSplitPartLineConstruction()
+        modEdit.TestSplitPartLineConstructionExtended()
+        modEdit.TestSplitPartArcConstruction()
+        modEdit.TestSplitPartCircleConstruction()
+        modEdit.TestSplitPartConstructionInvalidInputs()
 
 
 

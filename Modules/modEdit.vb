@@ -11468,4 +11468,2131 @@ Public Module modEdit
         Debug.WriteLine("====================================")
     End Sub
 
+
+    Private Function PrepareSplitPartLines(
+    original As GeoLine,
+    splitSegments As IReadOnlyList(Of IPathSegment)
+    ) As List(Of GeoEntity)
+
+        If original Is Nothing OrElse
+           splitSegments Is Nothing OrElse
+           splitSegments.Count < 2 Then
+
+            Return Nothing
+
+        End If
+
+        If Not HasValidGeometryPoints(original) Then
+            Return Nothing
+        End If
+
+        '----------------------------------------------------
+        ' Validate all resulting segments before construction.
+        '----------------------------------------------------
+
+        For Each segment As IPathSegment In splitSegments
+
+            Dim line As LineSegment2D =
+                TryCast(segment, LineSegment2D)
+
+            If line Is Nothing Then Return Nothing
+
+            If Not IsValidMovePoint(line.StartPointD) OrElse
+               Not IsValidMovePoint(line.EndPointD) OrElse
+               Not IsFinite(line.Length) OrElse
+               line.Length <= 0.0 Then
+
+                Return Nothing
+
+            End If
+
+        Next
+
+        '----------------------------------------------------
+        ' Construct the replacement geometry.
+        '----------------------------------------------------
+
+        Dim results As New List(Of GeoEntity)
+
+        Dim startPoint As GeoPoint = original.StartPoint
+
+        For i As Integer = 0 To splitSegments.Count - 1
+
+            Dim segment As LineSegment2D =
+                DirectCast(splitSegments(i), LineSegment2D)
+
+            Dim endPoint As GeoPoint
+
+            If i = splitSegments.Count - 1 Then
+
+                endPoint = original.EndPoint
+
+            Else
+
+                endPoint = New GeoPoint With {
+                    .X = segment.EndPointD.X,
+                    .Y = segment.EndPointD.Y,
+                    .Association = original.Association
+                }
+
+            End If
+
+            Dim replacement As GeoLine
+
+            If i = 0 Then
+
+                replacement = New GeoLine(original.ID)
+
+            Else
+
+                replacement = New GeoLine()
+
+            End If
+
+            replacement.StartPoint = startPoint
+            replacement.EndPoint = endPoint
+            replacement.Association = original.Association
+            replacement.IsSelected = False
+            replacement.IsHovered = False
+
+            results.Add(replacement)
+
+            startPoint = endPoint
+
+        Next
+
+        Return results
+
+    End Function
+
+    Private Function PrepareSplitPartArcs(
+    original As GeoArc,
+    splitSegments As IReadOnlyList(Of IPathSegment)
+    ) As List(Of GeoEntity)
+
+        If original Is Nothing OrElse
+           splitSegments Is Nothing OrElse
+           splitSegments.Count < 2 Then
+
+            Return Nothing
+
+        End If
+
+        If Not HasValidGeometryPoints(original) Then
+            Return Nothing
+        End If
+
+        If Not IsFinite(original.Radius) OrElse
+           original.Radius <= 0.0 Then
+
+            Return Nothing
+
+        End If
+
+        '----------------------------------------------------
+        ' Validate all resulting segments before construction.
+        '----------------------------------------------------
+
+        For Each segment As IPathSegment In splitSegments
+
+            Dim arc As ArcSegment2D =
+                TryCast(segment, ArcSegment2D)
+
+            If arc Is Nothing Then Return Nothing
+
+            If Not IsValidMovePoint(arc.StartPointD) OrElse
+               Not IsValidMovePoint(arc.EndPointD) OrElse
+               Not IsValidMovePoint(arc.CenterD) OrElse
+               Not IsFinite(arc.Radius) OrElse
+               Not IsFinite(arc.StartAngle) OrElse
+               Not IsFinite(arc.EndAngle) OrElse
+               Not IsFinite(arc.Length) OrElse
+               arc.Length <= 0.0 Then
+
+                Return Nothing
+
+            End If
+
+            If arc.CenterD.X <> original.Center.X OrElse
+               arc.CenterD.Y <> original.Center.Y OrElse
+               arc.Radius <> original.Radius OrElse
+               arc.IsClockwise <> original.IsClockwise Then
+
+                Return Nothing
+
+            End If
+
+        Next
+
+        '----------------------------------------------------
+        ' Construct the replacement geometry.
+        '----------------------------------------------------
+
+        Dim results As New List(Of GeoEntity)
+
+        Dim startPoint As GeoPoint = original.StartPoint
+
+        Const radiansToDegrees As Double = 180.0R / Math.PI
+
+        For i As Integer = 0 To splitSegments.Count - 1
+
+            Dim segment As ArcSegment2D =
+                DirectCast(splitSegments(i), ArcSegment2D)
+
+            Dim endPoint As GeoPoint
+
+            If i = splitSegments.Count - 1 Then
+
+                endPoint = original.EndPoint
+
+            Else
+
+                endPoint = New GeoPoint With {
+                    .X = segment.EndPointD.X,
+                    .Y = segment.EndPointD.Y,
+                    .Association = original.Association
+                }
+
+            End If
+
+            Dim replacement As GeoArc
+
+            If i = 0 Then
+
+                replacement = New GeoArc(original.ID)
+
+            Else
+
+                replacement = New GeoArc()
+
+            End If
+
+            replacement.StartPoint = startPoint
+            replacement.EndPoint = endPoint
+            replacement.Center = original.Center
+            replacement.Radius = original.Radius
+
+            replacement.StartAngle =
+                segment.StartAngle * radiansToDegrees
+
+            replacement.EndAngle =
+                segment.EndAngle * radiansToDegrees
+
+            replacement.IsClockwise = original.IsClockwise
+            replacement.Association = original.Association
+            replacement.IsSelected = False
+            replacement.IsHovered = False
+
+            results.Add(replacement)
+
+            startPoint = endPoint
+
+        Next
+
+        Return results
+
+    End Function
+
+    Private Function PrepareSplitPartCircle(
+    original As GeoCircle,
+    splitSegments As IReadOnlyList(Of IPathSegment)
+    ) As List(Of GeoEntity)
+
+        If original Is Nothing OrElse
+           splitSegments Is Nothing OrElse
+           splitSegments.Count <> 2 Then
+
+            Return Nothing
+
+        End If
+
+        If Not HasValidGeometryPoints(original) Then
+            Return Nothing
+        End If
+
+        If Not IsFinite(original.Radius) OrElse
+           original.Radius <= 0.0 Then
+
+            Return Nothing
+
+        End If
+
+        '----------------------------------------------------
+        ' Validate both resulting arc segments.
+        '----------------------------------------------------
+
+        For Each segment As IPathSegment In splitSegments
+
+            Dim arc As ArcSegment2D =
+                TryCast(segment, ArcSegment2D)
+
+            If arc Is Nothing Then Return Nothing
+
+            If Not IsValidMovePoint(arc.StartPointD) OrElse
+               Not IsValidMovePoint(arc.EndPointD) OrElse
+               Not IsValidMovePoint(arc.CenterD) OrElse
+               Not IsFinite(arc.Radius) OrElse
+               Not IsFinite(arc.StartAngle) OrElse
+               Not IsFinite(arc.EndAngle) OrElse
+               Not IsFinite(arc.Length) OrElse
+               arc.Length <= 0.0 Then
+
+                Return Nothing
+
+            End If
+
+            If arc.CenterD.X <> original.Center.X OrElse
+               arc.CenterD.Y <> original.Center.Y OrElse
+               arc.Radius <> original.Radius OrElse
+               arc.IsClockwise <> original.IsClockwise Then
+
+                Return Nothing
+
+            End If
+
+        Next
+
+        Dim firstSegment As ArcSegment2D =
+            DirectCast(splitSegments(0), ArcSegment2D)
+
+        Dim secondSegment As ArcSegment2D =
+            DirectCast(splitSegments(1), ArcSegment2D)
+
+        '----------------------------------------------------
+        ' Determine which arc retains the original Circle ID.
+        '
+        ' If the first segment starts at the canonical
+        ' Circle start (0 radians), it retains the ID.
+        '
+        ' Otherwise, the second segment crosses the
+        ' canonical Circle start and retains the ID.
+        '----------------------------------------------------
+
+        Dim firstRetainsOriginalID As Boolean =
+    firstSegment.StartAngle = 0.0R
+        '----------------------------------------------------
+        ' Create the two shared junction points.
+        '----------------------------------------------------
+
+        Dim firstPoint As New GeoPoint With {
+            .X = firstSegment.StartPointD.X,
+            .Y = firstSegment.StartPointD.Y,
+            .Association = original.Association
+        }
+
+        Dim secondPoint As New GeoPoint With {
+            .X = firstSegment.EndPointD.X,
+            .Y = firstSegment.EndPointD.Y,
+            .Association = original.Association
+        }
+
+        Const radiansToDegrees As Double = 180.0R / Math.PI
+
+        '----------------------------------------------------
+        ' Construct both replacement arcs.
+        '----------------------------------------------------
+
+        '----------------------------------------------------
+        ' Construct both replacement arcs.
+        '----------------------------------------------------
+
+        Dim firstArc As GeoArc
+        Dim secondArc As GeoArc
+
+        If firstRetainsOriginalID Then
+
+            firstArc = New GeoArc(original.ID)
+            secondArc = New GeoArc()
+
+        Else
+
+            firstArc = New GeoArc()
+            secondArc = New GeoArc(original.ID)
+
+        End If
+
+        With firstArc
+
+            .StartPoint = firstPoint
+            .EndPoint = secondPoint
+            .Center = original.Center
+            .Radius = original.Radius
+            .StartAngle = firstSegment.StartAngle * radiansToDegrees
+            .EndAngle = firstSegment.EndAngle * radiansToDegrees
+            .IsClockwise = original.IsClockwise
+            .Association = original.Association
+            .IsSelected = False
+            .IsHovered = False
+
+        End With
+
+        With secondArc
+
+            .StartPoint = secondPoint
+            .EndPoint = firstPoint
+            .Center = original.Center
+            .Radius = original.Radius
+            .StartAngle = secondSegment.StartAngle * radiansToDegrees
+            .EndAngle = secondSegment.EndAngle * radiansToDegrees
+            .IsClockwise = original.IsClockwise
+            .Association = original.Association
+            .IsSelected = False
+            .IsHovered = False
+
+        End With
+        Return New List(Of GeoEntity) From {
+            firstArc,
+            secondArc
+        }
+
+    End Function
+
+    Private Function PrepareSplitPartGeometry(
+    original As GeoEntity,
+    splitSegments As IReadOnlyList(Of IPathSegment)
+    ) As List(Of GeoEntity)
+
+        If original Is Nothing OrElse
+           splitSegments Is Nothing OrElse
+           splitSegments.Count < 2 Then
+
+            Return Nothing
+
+        End If
+
+        '----------------------------------------------------
+        ' Line.
+        '----------------------------------------------------
+
+        If TypeOf original Is GeoLine Then
+
+            Return PrepareSplitPartLines(
+                DirectCast(original, GeoLine),
+                splitSegments)
+
+        End If
+
+        '----------------------------------------------------
+        ' Arc.
+        '----------------------------------------------------
+
+        If TypeOf original Is GeoArc Then
+
+            Return PrepareSplitPartArcs(
+                DirectCast(original, GeoArc),
+                splitSegments)
+
+        End If
+
+        '----------------------------------------------------
+        ' Circle.
+        '----------------------------------------------------
+
+        If TypeOf original Is GeoCircle Then
+
+            Return PrepareSplitPartCircle(
+                DirectCast(original, GeoCircle),
+                splitSegments)
+
+        End If
+
+        '----------------------------------------------------
+        ' Unsupported geometry type.
+        '----------------------------------------------------
+
+        Return Nothing
+
+    End Function
+
+    Public Sub TestSplitPartLineConstruction()
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Dim check As Action(Of Boolean, String) =
+            Sub(condition As Boolean, description As String)
+
+                If condition Then
+
+                    passed += 1
+                    Debug.WriteLine("PASS: " & description)
+
+                Else
+
+                    failed += 1
+                    Debug.WriteLine("FAIL: " & description)
+
+                End If
+
+            End Sub
+
+        Debug.WriteLine("")
+        Debug.WriteLine("========================================")
+        Debug.WriteLine("SPLIT PARTGEO LINE CONSTRUCTION")
+        Debug.WriteLine("========================================")
+
+        Const tolerance As Double = 0.000000001R
+
+        Dim original As New GeoLine With {
+            .StartPoint = New GeoPoint With {
+                .X = 0.0,
+                .Y = 0.0
+            },
+            .EndPoint = New GeoPoint With {
+                .X = 10.0,
+                .Y = 0.0
+            }
+        }
+
+        Dim originalID As Integer = original.ID
+
+        Dim originalStart As GeoPoint = original.StartPoint
+        Dim originalEnd As GeoPoint = original.EndPoint
+
+        Dim splitSegments As New List(Of IPathSegment) From {
+            New LineSegment2D(
+                New PointD(0.0, 0.0),
+                New PointD(4.0, 0.0)),
+            New LineSegment2D(
+                New PointD(4.0, 0.0),
+                New PointD(10.0, 0.0))
+        }
+
+        Dim results As List(Of GeoEntity) =
+            PrepareSplitPartGeometry(original, splitSegments)
+
+        check(results IsNot Nothing,
+              "Construction returned a result.")
+
+        If results IsNot Nothing Then
+
+            check(results.Count = 2,
+                  "Exactly two resulting entities.")
+
+            If results.Count = 2 Then
+
+                Dim first As GeoLine =
+                    TryCast(results(0), GeoLine)
+
+                Dim second As GeoLine =
+                    TryCast(results(1), GeoLine)
+
+                check(first IsNot Nothing,
+                      "First result is a GeoLine.")
+
+                check(second IsNot Nothing,
+                      "Second result is a GeoLine.")
+
+                If first IsNot Nothing AndAlso
+                   second IsNot Nothing Then
+
+                    check(first.ID = originalID,
+                          "First result retains original ID.")
+
+                    check(second.ID <> originalID,
+                          "Second result receives a new ID.")
+
+                    check(Not Object.ReferenceEquals(first, original),
+                          "First result is a replacement object.")
+
+                    check(Not Object.ReferenceEquals(second, original),
+                          "Second result is a replacement object.")
+
+                    check(Object.ReferenceEquals(
+                              first.StartPoint, originalStart),
+                          "Original start point reference preserved.")
+
+                    check(Object.ReferenceEquals(
+                              second.EndPoint, originalEnd),
+                          "Original end point reference preserved.")
+
+                    check(Object.ReferenceEquals(
+                              first.EndPoint, second.StartPoint),
+                          "Internal junction point is shared.")
+
+                    check(Math.Abs(first.EndPoint.X - 4.0) <= tolerance,
+                          "Junction X coordinate is correct.")
+
+                    check(Math.Abs(first.EndPoint.Y) <= tolerance,
+                          "Junction Y coordinate is correct.")
+
+                    check(Math.Abs(first.Length - 4.0) <= tolerance,
+                          "First line length is correct.")
+
+                    check(Math.Abs(second.Length - 6.0) <= tolerance,
+                          "Second line length is correct.")
+
+                    check(Math.Abs(
+                              first.Length + second.Length -
+                              original.Length) <= tolerance,
+                          "Combined length is preserved.")
+
+                    check(Math.Abs(
+                              first.Angle - original.Angle) <= tolerance,
+                          "First line direction is preserved.")
+
+                    check(Math.Abs(
+                              second.Angle - original.Angle) <= tolerance,
+                          "Second line direction is preserved.")
+
+                    check(Object.ReferenceEquals(
+                              first.Association, original.Association),
+                          "First line association is preserved.")
+
+                    check(Object.ReferenceEquals(
+                              second.Association, original.Association),
+                          "Second line association is preserved.")
+
+                    check(Not first.IsSelected AndAlso
+                          Not second.IsSelected,
+                          "Replacement lines are not selected.")
+
+                    check(Not first.IsHovered AndAlso
+                          Not second.IsHovered,
+                          "Replacement lines are not hovered.")
+
+                End If
+
+            End If
+
+        End If
+
+        check(original.ID = originalID,
+              "Original entity ID remains unchanged.")
+
+        check(Object.ReferenceEquals(
+                  original.StartPoint, originalStart),
+              "Original start point remains unchanged.")
+
+        check(Object.ReferenceEquals(
+                  original.EndPoint, originalEnd),
+              "Original end point remains unchanged.")
+
+        check(Math.Abs(original.StartPoint.X) <= tolerance AndAlso
+              Math.Abs(original.StartPoint.Y) <= tolerance AndAlso
+              Math.Abs(original.EndPoint.X - 10.0) <= tolerance AndAlso
+              Math.Abs(original.EndPoint.Y) <= tolerance,
+              "Original endpoint coordinates remain unchanged.")
+
+        check(Math.Abs(original.Length - 10.0) <= tolerance,
+              "Original line length remains unchanged.")
+
+        Debug.WriteLine("----------------------------------------")
+        Debug.WriteLine($"Passed: {passed}")
+        Debug.WriteLine($"Failed: {failed}")
+        Debug.WriteLine("========================================")
+
+    End Sub
+
+    Public Sub TestSplitPartLineConstructionExtended()
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Dim check As Action(Of Boolean, String) =
+            Sub(condition As Boolean, description As String)
+
+                If condition Then
+
+                    passed += 1
+                    Debug.WriteLine("PASS: " & description)
+
+                Else
+
+                    failed += 1
+                    Debug.WriteLine("FAIL: " & description)
+
+                End If
+
+            End Sub
+
+        Debug.WriteLine("")
+        Debug.WriteLine("========================================")
+        Debug.WriteLine("SPLIT PARTGEO EXTENDED LINE CONSTRUCTION")
+        Debug.WriteLine("========================================")
+
+        Const tolerance As Double = 0.000000001R
+
+        Dim testLayer As New Layer With {
+            .ID = 999,
+            .Name = "Split Regression Layer",
+            .Color = System.Drawing.Color.Yellow,
+            .Visible = True
+        }
+
+        Dim testCases As New List(Of (
+            Name As String,
+            StartX As Double,
+            StartY As Double,
+            EndX As Double,
+            EndY As Double)) From {
+        ("Reversed Horizontal", 10.0, 0.0, 0.0, 0.0),
+        ("Vertical Up", 0.0, 0.0, 0.0, 10.0),
+        ("Vertical Down", 0.0, 10.0, 0.0, 0.0),
+        ("Angled", 0.0, 0.0, 6.0, 8.0),
+        ("Reversed Angled", 6.0, 8.0, 0.0, 0.0),
+        ("Translated Angled", 125.5, 47.25, 131.5, 55.25),
+        ("Negative Coordinates", -20.0, -30.0, -26.0, -38.0)
+    }
+
+        For Each testCase In testCases
+
+            Dim prefix As String = testCase.Name & " | "
+
+            Dim original As New GeoLine With {
+                .StartPoint = New GeoPoint With {
+                    .X = testCase.StartX,
+                    .Y = testCase.StartY
+                },
+                .EndPoint = New GeoPoint With {
+                    .X = testCase.EndX,
+                    .Y = testCase.EndY
+                },
+                .Association = testLayer,
+                .IsSelected = True,
+                .IsHovered = True
+            }
+
+            Dim originalID As Integer = original.ID
+            Dim originalStart As GeoPoint = original.StartPoint
+            Dim originalEnd As GeoPoint = original.EndPoint
+
+            Dim dx As Double =
+                testCase.EndX - testCase.StartX
+
+            Dim dy As Double =
+                testCase.EndY - testCase.StartY
+
+            '------------------------------------------------
+            ' Two split locations at 20% and 70%.
+            '------------------------------------------------
+
+            Dim point0 As New PointD(
+                testCase.StartX,
+                testCase.StartY)
+
+            Dim point1 As New PointD(
+                testCase.StartX + dx * 0.2,
+                testCase.StartY + dy * 0.2)
+
+            Dim point2 As New PointD(
+                testCase.StartX + dx * 0.7,
+                testCase.StartY + dy * 0.7)
+
+            Dim point3 As New PointD(
+                testCase.EndX,
+                testCase.EndY)
+
+            Dim splitSegments As New List(Of IPathSegment) From {
+                New LineSegment2D(point0, point1),
+                New LineSegment2D(point1, point2),
+                New LineSegment2D(point2, point3)
+            }
+
+            Dim results As List(Of GeoEntity) =
+                PrepareSplitPartGeometry(original, splitSegments)
+
+            check(results IsNot Nothing,
+                  prefix & "Construction returned a result.")
+
+            If results Is Nothing Then Continue For
+
+            check(results.Count = 3,
+                  prefix & "Exactly three resulting entities.")
+
+            If results.Count <> 3 Then Continue For
+
+            check(results.All(Function(e) TypeOf e Is GeoLine),
+                  prefix & "All results are GeoLines.")
+
+            If Not results.All(
+                Function(e) TypeOf e Is GeoLine) Then
+
+                Continue For
+
+            End If
+
+            Dim first As GeoLine =
+                DirectCast(results(0), GeoLine)
+
+            Dim second As GeoLine =
+                DirectCast(results(1), GeoLine)
+
+            Dim third As GeoLine =
+                DirectCast(results(2), GeoLine)
+
+            '------------------------------------------------
+            ' Entity identity.
+            '------------------------------------------------
+
+            check(first.ID = originalID,
+                  prefix & "First result retains original ID.")
+
+            check(results.Select(Function(e) e.ID).
+                          Distinct().Count() = 3,
+                  prefix & "All resulting entity IDs are unique.")
+
+            check(results.All(
+                      Function(e) Not Object.ReferenceEquals(
+                          e, original)),
+                  prefix & "All results are replacement objects.")
+
+            '------------------------------------------------
+            ' Endpoint and junction relationships.
+            '------------------------------------------------
+
+            check(Object.ReferenceEquals(
+                      first.StartPoint, originalStart),
+                  prefix & "Original start reference preserved.")
+
+            check(Object.ReferenceEquals(
+                      third.EndPoint, originalEnd),
+                  prefix & "Original end reference preserved.")
+
+            check(Object.ReferenceEquals(
+                      first.EndPoint, second.StartPoint),
+                  prefix & "First junction reference is shared.")
+
+            check(Object.ReferenceEquals(
+                      second.EndPoint, third.StartPoint),
+                  prefix & "Second junction reference is shared.")
+
+            check(Not Object.ReferenceEquals(
+                      first.EndPoint, second.EndPoint),
+                  prefix & "Junctions are distinct objects.")
+
+            check(first.EndPoint.ID <> second.EndPoint.ID,
+                  prefix & "Junction IDs are unique.")
+
+            '------------------------------------------------
+            ' Junction coordinates.
+            '------------------------------------------------
+
+            check(Math.Abs(first.EndPoint.X - point1.X) <= tolerance AndAlso
+                  Math.Abs(first.EndPoint.Y - point1.Y) <= tolerance,
+                  prefix & "First junction coordinates correct.")
+
+            check(Math.Abs(second.EndPoint.X - point2.X) <= tolerance AndAlso
+                  Math.Abs(second.EndPoint.Y - point2.Y) <= tolerance,
+                  prefix & "Second junction coordinates correct.")
+
+            '------------------------------------------------
+            ' Length and direction.
+            '------------------------------------------------
+
+            check(Math.Abs(first.Length - 2.0) <= tolerance,
+                  prefix & "First length is correct.")
+
+            check(Math.Abs(second.Length - 5.0) <= tolerance,
+                  prefix & "Second length is correct.")
+
+            check(Math.Abs(third.Length - 3.0) <= tolerance,
+                  prefix & "Third length is correct.")
+
+            check(Math.Abs(
+                      first.Length + second.Length +
+                      third.Length - original.Length) <= tolerance,
+                  prefix & "Combined length preserved.")
+
+            check(Math.Abs(first.Angle - original.Angle) <= tolerance,
+                  prefix & "First direction preserved.")
+
+            check(Math.Abs(second.Angle - original.Angle) <= tolerance,
+                  prefix & "Second direction preserved.")
+
+            check(Math.Abs(third.Angle - original.Angle) <= tolerance,
+                  prefix & "Third direction preserved.")
+
+            '------------------------------------------------
+            ' Association and selection state.
+            '------------------------------------------------
+
+            check(results.All(
+                      Function(e) Object.ReferenceEquals(
+                          e.Association, testLayer)),
+                  prefix & "All layer references preserved.")
+
+            check(Object.ReferenceEquals(
+                      first.EndPoint.Association, testLayer) AndAlso
+                  Object.ReferenceEquals(
+                      second.EndPoint.Association, testLayer),
+                  prefix & "New junction associations preserved.")
+
+            check(results.All(Function(e) Not e.IsSelected),
+                  prefix & "All replacements are unselected.")
+
+            check(results.All(Function(e) Not e.IsHovered),
+                  prefix & "All replacements are not hovered.")
+
+            '------------------------------------------------
+            ' Original entity integrity.
+            '------------------------------------------------
+
+            check(original.ID = originalID,
+                  prefix & "Original ID unchanged.")
+
+            check(Object.ReferenceEquals(
+                      original.StartPoint, originalStart) AndAlso
+                  Object.ReferenceEquals(
+                      original.EndPoint, originalEnd),
+                  prefix & "Original endpoint references unchanged.")
+
+            check(original.StartPoint.X = testCase.StartX AndAlso
+                  original.StartPoint.Y = testCase.StartY AndAlso
+                  original.EndPoint.X = testCase.EndX AndAlso
+                  original.EndPoint.Y = testCase.EndY,
+                  prefix & "Original coordinates unchanged.")
+
+            check(Math.Abs(original.Length - 10.0) <= tolerance,
+                  prefix & "Original length unchanged.")
+
+            check(Object.ReferenceEquals(
+                      original.Association, testLayer),
+                  prefix & "Original association unchanged.")
+
+            check(original.IsSelected AndAlso original.IsHovered,
+                  prefix & "Original selection and hover unchanged.")
+
+        Next
+
+        Debug.WriteLine("----------------------------------------")
+        Debug.WriteLine($"Passed: {passed}")
+        Debug.WriteLine($"Failed: {failed}")
+        Debug.WriteLine("========================================")
+
+    End Sub
+
+    Public Sub TestSplitPartArcConstruction()
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Dim check As Action(Of Boolean, String) =
+            Sub(condition As Boolean, description As String)
+
+                If condition Then
+
+                    passed += 1
+                    Debug.WriteLine("PASS: " & description)
+
+                Else
+
+                    failed += 1
+                    Debug.WriteLine("FAIL: " & description)
+
+                End If
+
+            End Sub
+
+        Debug.WriteLine("")
+        Debug.WriteLine("========================================")
+        Debug.WriteLine("SPLIT PARTGEO ARC CONSTRUCTION")
+        Debug.WriteLine("========================================")
+
+        Const tolerance As Double = 0.000000001R
+        Const degreesToRadians As Double = Math.PI / 180.0R
+
+        Dim testLayer As New Layer With {
+            .ID = 999,
+            .Name = "Split Arc Regression Layer",
+            .Color = System.Drawing.Color.Yellow,
+            .Visible = True
+        }
+
+        Dim testCases As New List(Of (
+            Name As String,
+            CenterX As Double,
+            CenterY As Double,
+            Radius As Double,
+            StartAngle As Double,
+            Sweep As Double,
+            IsClockwise As Boolean)) From {
+        ("CCW Minor", 0.0, 0.0, 5.0, 0.0, 90.0, False),
+        ("CW Minor", 0.0, 0.0, 5.0, 90.0, 90.0, True),
+        ("CCW Major", 0.0, 0.0, 5.0, 0.0, 270.0, False),
+        ("CW Major", 0.0, 0.0, 5.0, 270.0, 270.0, True),
+        ("CCW Zero Crossing", 0.0, 0.0, 5.0, 350.0, 40.0, False),
+        ("CW Zero Crossing", 0.0, 0.0, 5.0, 10.0, 40.0, True),
+        ("CCW Translated", 125.5, 47.25, 7.25, 30.0, 180.0, False),
+        ("CW Translated", -20.0, -30.0, 7.25, 210.0, 180.0, True)
+    }
+
+        For Each testCase In testCases
+
+            Dim prefix As String = testCase.Name & " | "
+
+            Dim direction As Double =
+                If(testCase.IsClockwise, -1.0, 1.0)
+
+            Dim angle0 As Double = testCase.StartAngle
+
+            Dim angle1 As Double =
+                angle0 + direction * testCase.Sweep * 0.2
+
+            Dim angle2 As Double =
+                angle0 + direction * testCase.Sweep * 0.7
+
+            Dim angle3 As Double =
+                angle0 + direction * testCase.Sweep
+
+            Dim center As New PointD(
+                testCase.CenterX,
+                testCase.CenterY)
+
+            Dim originalSegment As New ArcSegment2D(
+                center,
+                testCase.Radius,
+                angle0 * degreesToRadians,
+                angle3 * degreesToRadians,
+                testCase.IsClockwise)
+
+            Dim original As New GeoArc With {
+                .Center = New GeoPoint With {
+                    .X = testCase.CenterX,
+                    .Y = testCase.CenterY
+                },
+                .StartPoint = New GeoPoint With {
+                    .X = originalSegment.StartPointD.X,
+                    .Y = originalSegment.StartPointD.Y
+                },
+                .EndPoint = New GeoPoint With {
+                    .X = originalSegment.EndPointD.X,
+                    .Y = originalSegment.EndPointD.Y
+                },
+                .Radius = testCase.Radius,
+                .StartAngle = angle0,
+                .EndAngle = angle3,
+                .IsClockwise = testCase.IsClockwise,
+                .Association = testLayer,
+                .IsSelected = True,
+                .IsHovered = True
+            }
+
+            Dim originalID As Integer = original.ID
+            Dim originalStart As GeoPoint = original.StartPoint
+            Dim originalEnd As GeoPoint = original.EndPoint
+            Dim originalCenter As GeoPoint = original.Center
+
+            Dim originalLength As Double = original.ArcLength
+
+            '------------------------------------------------
+            ' Construct three ordered analytical segments.
+            '------------------------------------------------
+
+            Dim splitSegments As New List(Of IPathSegment) From {
+                New ArcSegment2D(
+                    center,
+                    testCase.Radius,
+                    angle0 * degreesToRadians,
+                    angle1 * degreesToRadians,
+                    testCase.IsClockwise),
+                New ArcSegment2D(
+                    center,
+                    testCase.Radius,
+                    angle1 * degreesToRadians,
+                    angle2 * degreesToRadians,
+                    testCase.IsClockwise),
+                New ArcSegment2D(
+                    center,
+                    testCase.Radius,
+                    angle2 * degreesToRadians,
+                    angle3 * degreesToRadians,
+                    testCase.IsClockwise)
+            }
+
+            Dim results As List(Of GeoEntity) =
+                PrepareSplitPartGeometry(original, splitSegments)
+
+            check(results IsNot Nothing,
+                  prefix & "Construction returned a result.")
+
+            If results Is Nothing Then Continue For
+
+            check(results.Count = 3,
+                  prefix & "Exactly three resulting entities.")
+
+            If results.Count <> 3 Then Continue For
+
+            check(results.All(Function(e) TypeOf e Is GeoArc),
+                  prefix & "All results are GeoArcs.")
+
+            If Not results.All(
+                Function(e) TypeOf e Is GeoArc) Then
+
+                Continue For
+
+            End If
+
+            Dim arcs As List(Of GeoArc) =
+                results.Cast(Of GeoArc)().ToList()
+
+            Dim first As GeoArc = arcs(0)
+            Dim second As GeoArc = arcs(1)
+            Dim third As GeoArc = arcs(2)
+
+            '------------------------------------------------
+            ' Identity and object references.
+            '------------------------------------------------
+
+            check(first.ID = originalID,
+                  prefix & "First result retains original ID.")
+
+            check(results.Select(Function(e) e.ID).
+                          Distinct().Count() = 3,
+                  prefix & "All resulting IDs are unique.")
+
+            check(results.All(
+                      Function(e) Not Object.ReferenceEquals(
+                          e, original)),
+                  prefix & "All results are replacement objects.")
+
+            check(Object.ReferenceEquals(
+                      first.StartPoint, originalStart),
+                  prefix & "Original start reference preserved.")
+
+            check(Object.ReferenceEquals(
+                      third.EndPoint, originalEnd),
+                  prefix & "Original end reference preserved.")
+
+            check(Object.ReferenceEquals(
+                      first.EndPoint, second.StartPoint),
+                  prefix & "First junction reference is shared.")
+
+            check(Object.ReferenceEquals(
+                      second.EndPoint, third.StartPoint),
+                  prefix & "Second junction reference is shared.")
+
+            check(Not Object.ReferenceEquals(
+                      first.EndPoint, second.EndPoint),
+                  prefix & "Junctions are distinct objects.")
+
+            check(first.EndPoint.ID <> second.EndPoint.ID,
+                  prefix & "Junction IDs are unique.")
+
+            check(arcs.All(
+                      Function(a) Object.ReferenceEquals(
+                          a.Center, originalCenter)),
+                  prefix & "Original center reference preserved.")
+
+            '------------------------------------------------
+            ' Radius, direction and sweep.
+            '------------------------------------------------
+
+            check(arcs.All(
+                      Function(a) a.Radius = testCase.Radius),
+                  prefix & "All radii preserved.")
+
+            check(arcs.All(
+                      Function(a) a.IsClockwise =
+                          testCase.IsClockwise),
+                  prefix & "All directions preserved.")
+
+            check(Math.Abs(
+                      first.SweepAngle -
+                      testCase.Sweep * 0.2) <= tolerance,
+                  prefix & "First sweep is correct.")
+
+            check(Math.Abs(
+                      second.SweepAngle -
+                      testCase.Sweep * 0.5) <= tolerance,
+                  prefix & "Second sweep is correct.")
+
+            check(Math.Abs(
+                      third.SweepAngle -
+                      testCase.Sweep * 0.3) <= tolerance,
+                  prefix & "Third sweep is correct.")
+
+            check(Math.Abs(
+                      arcs.Sum(Function(a) a.SweepAngle) -
+                      testCase.Sweep) <= tolerance,
+                  prefix & "Combined sweep preserved.")
+
+            '------------------------------------------------
+            ' Arc lengths.
+            '------------------------------------------------
+
+            check(Math.Abs(
+                      first.ArcLength -
+                      originalLength * 0.2) <= tolerance,
+                  prefix & "First arc length is correct.")
+
+            check(Math.Abs(
+                      second.ArcLength -
+                      originalLength * 0.5) <= tolerance,
+                  prefix & "Second arc length is correct.")
+
+            check(Math.Abs(
+                      third.ArcLength -
+                      originalLength * 0.3) <= tolerance,
+                  prefix & "Third arc length is correct.")
+
+            check(Math.Abs(
+                      arcs.Sum(Function(a) a.ArcLength) -
+                      originalLength) <= tolerance,
+                  prefix & "Combined arc length preserved.")
+
+            '------------------------------------------------
+            ' Verify each replacement's analytical geometry.
+            '------------------------------------------------
+
+            For i As Integer = 0 To arcs.Count - 1
+
+                Dim resultArc As GeoArc = arcs(i)
+
+                Dim expected As ArcSegment2D =
+                    DirectCast(splitSegments(i), ArcSegment2D)
+
+                check(Math.Abs(
+                          resultArc.StartAngle -
+                          expected.StartAngle /
+                          degreesToRadians) <= tolerance,
+                      prefix & $"Arc {i + 1} start angle correct.")
+
+                check(Math.Abs(
+                          resultArc.EndAngle -
+                          expected.EndAngle /
+                          degreesToRadians) <= tolerance,
+                      prefix & $"Arc {i + 1} end angle correct.")
+
+                check(Math.Abs(
+                          resultArc.StartPoint.X -
+                          expected.StartPointD.X) <= tolerance AndAlso
+                      Math.Abs(
+                          resultArc.StartPoint.Y -
+                          expected.StartPointD.Y) <= tolerance,
+                      prefix & $"Arc {i + 1} start coordinates correct.")
+
+                check(Math.Abs(
+                          resultArc.EndPoint.X -
+                          expected.EndPointD.X) <= tolerance AndAlso
+                      Math.Abs(
+                          resultArc.EndPoint.Y -
+                          expected.EndPointD.Y) <= tolerance,
+                      prefix & $"Arc {i + 1} end coordinates correct.")
+
+            Next
+
+            '------------------------------------------------
+            ' Association and selection state.
+            '------------------------------------------------
+
+            check(results.All(
+                      Function(e) Object.ReferenceEquals(
+                          e.Association, testLayer)),
+                  prefix & "All layer references preserved.")
+
+            check(Object.ReferenceEquals(
+                      first.EndPoint.Association, testLayer) AndAlso
+                  Object.ReferenceEquals(
+                      second.EndPoint.Association, testLayer),
+                  prefix & "Junction associations preserved.")
+
+            check(results.All(Function(e) Not e.IsSelected),
+                  prefix & "All replacements are unselected.")
+
+            check(results.All(Function(e) Not e.IsHovered),
+                  prefix & "All replacements are not hovered.")
+
+            '------------------------------------------------
+            ' Original geometry integrity.
+            '------------------------------------------------
+
+            check(original.ID = originalID,
+                  prefix & "Original ID unchanged.")
+
+            check(Object.ReferenceEquals(
+                      original.StartPoint, originalStart) AndAlso
+                  Object.ReferenceEquals(
+                      original.EndPoint, originalEnd),
+                  prefix & "Original endpoint references unchanged.")
+
+            check(Object.ReferenceEquals(
+                      original.Center, originalCenter),
+                  prefix & "Original center reference unchanged.")
+
+            check(original.Center.X = testCase.CenterX AndAlso
+                  original.Center.Y = testCase.CenterY,
+                  prefix & "Original center coordinates unchanged.")
+
+            check(original.Radius = testCase.Radius,
+                  prefix & "Original radius unchanged.")
+
+            check(original.StartAngle = angle0 AndAlso
+                  original.EndAngle = angle3,
+                  prefix & "Original angles unchanged.")
+
+            check(original.IsClockwise = testCase.IsClockwise,
+                  prefix & "Original direction unchanged.")
+
+            check(Math.Abs(
+                      original.ArcLength -
+                      originalLength) <= tolerance,
+                  prefix & "Original length unchanged.")
+
+            check(Object.ReferenceEquals(
+                      original.Association, testLayer),
+                  prefix & "Original association unchanged.")
+
+            check(original.IsSelected AndAlso original.IsHovered,
+                  prefix & "Original selection and hover unchanged.")
+
+            check(Math.Abs(
+                      original.StartPoint.X -
+                      originalSegment.StartPointD.X) <= tolerance AndAlso
+                  Math.Abs(
+                      original.StartPoint.Y -
+                      originalSegment.StartPointD.Y) <= tolerance AndAlso
+                  Math.Abs(
+                      original.EndPoint.X -
+                      originalSegment.EndPointD.X) <= tolerance AndAlso
+                  Math.Abs(
+                      original.EndPoint.Y -
+                      originalSegment.EndPointD.Y) <= tolerance,
+                  prefix & "Original endpoint coordinates unchanged.")
+
+        Next
+
+        Debug.WriteLine("----------------------------------------")
+        Debug.WriteLine($"Passed: {passed}")
+        Debug.WriteLine($"Failed: {failed}")
+        Debug.WriteLine("========================================")
+
+    End Sub
+
+    Public Sub TestSplitPartCircleConstruction()
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Dim check As Action(Of Boolean, String) =
+            Sub(condition As Boolean, description As String)
+
+                If condition Then
+                    passed += 1
+                    Debug.WriteLine("PASS: " & description)
+                Else
+                    failed += 1
+                    Debug.WriteLine("FAIL: " & description)
+                End If
+
+            End Sub
+
+        Debug.WriteLine("")
+        Debug.WriteLine("========================================")
+        Debug.WriteLine("SPLIT PARTGEO CIRCLE CONSTRUCTION")
+        Debug.WriteLine("========================================")
+
+        Const tolerance As Double = 0.000000001R
+        Const degreesToRadians As Double = Math.PI / 180.0R
+
+        Dim testLayer As New Layer With {
+            .ID = 999,
+            .Name = "Split Circle Regression Layer",
+            .Color = System.Drawing.Color.Yellow,
+            .Visible = True
+        }
+
+        Dim testCases As New List(Of (
+            Name As String,
+            CenterX As Double,
+            CenterY As Double,
+            Radius As Double,
+            Angle1 As Double,
+            Angle2 As Double,
+            IsClockwise As Boolean,
+            FirstRetainsID As Boolean)) From {
+            ("CCW Midpoint", 0.0, 0.0, 5.0, 0.0, 180.0, False, True),
+            ("CW Midpoint", 0.0, 0.0, 5.0, 0.0, -180.0, True, True),
+            ("CCW Quarter", 0.0, 0.0, 5.0, 0.0, 90.0, False, True),
+            ("CW Quarter", 0.0, 0.0, 5.0, 0.0, -90.0, True, True),
+            ("CCW Two Intersections", 0.0, 0.0, 5.0, 90.0, 270.0, False, False),
+            ("CW Two Intersections", 0.0, 0.0, 5.0, -90.0, -270.0, True, False),
+            ("CCW Unequal Arcs", 0.0, 0.0, 5.0, 30.0, 60.0, False, False),
+            ("CW Unequal Arcs", 0.0, 0.0, 5.0, -30.0, -60.0, True, False),
+            ("CCW Translated", 125.5, 47.25, 7.25, 45.0, 225.0, False, False),
+            ("CW Translated", -20.0, -30.0, 7.25, -45.0, -225.0, True, False)
+        }
+
+        For Each testCase In testCases
+
+            Dim prefix As String = testCase.Name & " | "
+
+            Dim original As New GeoCircle With {
+                .Center = New GeoPoint With {
+                    .X = testCase.CenterX,
+                    .Y = testCase.CenterY
+                },
+                .Radius = testCase.Radius,
+                .IsClockwise = testCase.IsClockwise,
+                .Association = testLayer,
+                .IsSelected = True,
+                .IsHovered = True
+            }
+
+            Dim originalID As Integer = original.ID
+            Dim originalCenter As GeoPoint = original.Center
+
+            Dim originalLength As Double =
+                2.0R * Math.PI * original.Radius
+
+            Dim angle1 As Double =
+                testCase.Angle1 * degreesToRadians
+
+            Dim angle2 As Double =
+                testCase.Angle2 * degreesToRadians
+
+            Dim orderedLocations As New List(Of (
+                X As Double, Y As Double)) From {
+                (
+                    testCase.CenterX +
+                        testCase.Radius * Math.Cos(angle1),
+                    testCase.CenterY +
+                        testCase.Radius * Math.Sin(angle1)
+                ),
+                (
+                    testCase.CenterX +
+                        testCase.Radius * Math.Cos(angle2),
+                    testCase.CenterY +
+                        testCase.Radius * Math.Sin(angle2)
+                )
+            }
+
+            '------------------------------------------------
+            ' Construct the actual mathematical solution.
+            '------------------------------------------------
+
+            Dim analyticalSegments As List(Of ArcSegment2D) =
+                Nothing
+
+            Dim solutionBuilt As Boolean =
+                Geometry2D.TryBuildCircleSplitSegments(
+                    original.Center.X,
+                    original.Center.Y,
+                    original.Radius,
+                    original.IsClockwise,
+                    orderedLocations,
+                    analyticalSegments)
+
+            check(solutionBuilt,
+                  prefix & "Mathematical solution constructed.")
+
+            If Not solutionBuilt Then Continue For
+
+            check(analyticalSegments IsNot Nothing AndAlso
+                  analyticalSegments.Count = 2,
+                  prefix & "Exactly two analytical segments.")
+
+            If analyticalSegments Is Nothing OrElse
+               analyticalSegments.Count <> 2 Then
+
+                Continue For
+
+            End If
+
+            Dim splitSegments As List(Of IPathSegment) =
+                analyticalSegments.Cast(Of IPathSegment)().ToList()
+
+            Dim results As List(Of GeoEntity) =
+                PrepareSplitPartGeometry(original, splitSegments)
+
+            check(results IsNot Nothing,
+                  prefix & "PartGeo construction succeeded.")
+
+            If results Is Nothing Then Continue For
+
+            check(results.Count = 2,
+                  prefix & "Exactly two replacement entities.")
+
+            If results.Count <> 2 Then Continue For
+
+            check(results.All(Function(e) TypeOf e Is GeoArc),
+                  prefix & "Both replacements are GeoArcs.")
+
+            If Not results.All(
+                Function(e) TypeOf e Is GeoArc) Then
+
+                Continue For
+
+            End If
+
+            Dim first As GeoArc =
+                DirectCast(results(0), GeoArc)
+
+            Dim second As GeoArc =
+                DirectCast(results(1), GeoArc)
+
+            '------------------------------------------------
+            ' Entity identity.
+            '------------------------------------------------
+
+            check((first.ID = originalID) =
+                  testCase.FirstRetainsID,
+                  prefix & "First arc ID assignment correct.")
+
+            check((second.ID = originalID) =
+                  Not testCase.FirstRetainsID,
+                  prefix & "Second arc ID assignment correct.")
+
+            check(first.ID <> second.ID,
+                  prefix & "Replacement IDs are unique.")
+
+            check(results.Where(
+          Function(e) e.ID = originalID).Count() = 1,
+      prefix & "Exactly one original ID retained.")
+
+            check(results.All(
+                      Function(e) Not Object.ReferenceEquals(
+                          e, original)),
+                  prefix & "Both results are replacement objects.")
+
+            '------------------------------------------------
+            ' Shared junctions and center references.
+            '------------------------------------------------
+
+            check(Object.ReferenceEquals(
+                      first.EndPoint, second.StartPoint),
+                  prefix & "First junction reference shared.")
+
+            check(Object.ReferenceEquals(
+                      second.EndPoint, first.StartPoint),
+                  prefix & "Closing junction reference shared.")
+
+            check(Not Object.ReferenceEquals(
+                      first.StartPoint, first.EndPoint),
+                  prefix & "Junctions are distinct objects.")
+
+            check(first.StartPoint.ID <> first.EndPoint.ID,
+                  prefix & "Junction IDs are unique.")
+
+            check(Object.ReferenceEquals(
+                      first.Center, originalCenter),
+                  prefix & "First center reference preserved.")
+
+            check(Object.ReferenceEquals(
+                      second.Center, originalCenter),
+                  prefix & "Second center reference preserved.")
+
+            '------------------------------------------------
+            ' Radius and direction.
+            '------------------------------------------------
+
+            check(first.Radius = original.Radius,
+                  prefix & "First radius preserved.")
+
+            check(second.Radius = original.Radius,
+                  prefix & "Second radius preserved.")
+
+            check(first.IsClockwise = original.IsClockwise,
+                  prefix & "First direction preserved.")
+
+            check(second.IsClockwise = original.IsClockwise,
+                  prefix & "Second direction preserved.")
+
+            '------------------------------------------------
+            ' Sweep and circumference preservation.
+            '------------------------------------------------
+
+            Dim expectedFirstSweep As Double =
+                Math.Abs(testCase.Angle2 - testCase.Angle1)
+
+            Dim expectedSecondSweep As Double =
+                360.0R - expectedFirstSweep
+
+            check(Math.Abs(
+                      first.SweepAngle -
+                      expectedFirstSweep) <= tolerance,
+                  prefix & "First sweep correct.")
+
+            check(Math.Abs(
+                      second.SweepAngle -
+                      expectedSecondSweep) <= tolerance,
+                  prefix & "Second sweep correct.")
+
+            check(Math.Abs(
+                      first.SweepAngle +
+                      second.SweepAngle -
+                      360.0R) <= tolerance,
+                  prefix & "Combined sweep equals 360 degrees.")
+
+            check(first.ArcLength > 0.0R AndAlso
+                  second.ArcLength > 0.0R,
+                  prefix & "Both arc lengths are positive.")
+
+            check(Math.Abs(
+                      first.ArcLength +
+                      second.ArcLength -
+                      originalLength) <= tolerance,
+                  prefix & "Original circumference preserved.")
+
+            '------------------------------------------------
+            ' Verify mathematical segment order.
+            '------------------------------------------------
+
+            Dim arcs As GeoArc() = {first, second}
+
+            For i As Integer = 0 To arcs.Length - 1
+
+                Dim resultArc As GeoArc = arcs(i)
+
+                Dim expected As ArcSegment2D =
+                    analyticalSegments(i)
+
+                check(Math.Abs(
+                          resultArc.StartAngle -
+                          expected.StartAngle /
+                          degreesToRadians) <= tolerance,
+                      prefix & $"Arc {i + 1} start angle correct.")
+
+                check(Math.Abs(
+                          resultArc.EndAngle -
+                          expected.EndAngle /
+                          degreesToRadians) <= tolerance,
+                      prefix & $"Arc {i + 1} end angle correct.")
+
+                check(Math.Abs(
+                          resultArc.StartPoint.X -
+                          expected.StartPointD.X) <= tolerance AndAlso
+                      Math.Abs(
+                          resultArc.StartPoint.Y -
+                          expected.StartPointD.Y) <= tolerance,
+                      prefix & $"Arc {i + 1} start coordinates correct.")
+
+                check(Math.Abs(
+                          resultArc.EndPoint.X -
+                          expected.EndPointD.X) <= tolerance AndAlso
+                      Math.Abs(
+                          resultArc.EndPoint.Y -
+                          expected.EndPointD.Y) <= tolerance,
+                      prefix & $"Arc {i + 1} end coordinates correct.")
+
+            Next
+
+            '------------------------------------------------
+            ' Association and selection state.
+            '------------------------------------------------
+
+            check(results.All(
+                      Function(e) Object.ReferenceEquals(
+                          e.Association, testLayer)),
+                  prefix & "Both layer associations preserved.")
+
+            check(Object.ReferenceEquals(
+                      first.StartPoint.Association, testLayer) AndAlso
+                  Object.ReferenceEquals(
+                      first.EndPoint.Association, testLayer),
+                  prefix & "Both junction associations preserved.")
+
+            check(results.All(Function(e) Not e.IsSelected),
+                  prefix & "Both replacements are unselected.")
+
+            check(results.All(Function(e) Not e.IsHovered),
+                  prefix & "Both replacements are not hovered.")
+
+            '------------------------------------------------
+            ' Original Circle integrity.
+            '------------------------------------------------
+
+            check(original.ID = originalID,
+                  prefix & "Original ID unchanged.")
+
+            check(Object.ReferenceEquals(
+                      original.Center, originalCenter),
+                  prefix & "Original center reference unchanged.")
+
+            check(original.Center.X = testCase.CenterX AndAlso
+                  original.Center.Y = testCase.CenterY,
+                  prefix & "Original center coordinates unchanged.")
+
+            check(original.Radius = testCase.Radius,
+                  prefix & "Original radius unchanged.")
+
+            check(original.IsClockwise = testCase.IsClockwise,
+                  prefix & "Original direction unchanged.")
+
+            check(Object.ReferenceEquals(
+                      original.Association, testLayer),
+                  prefix & "Original association unchanged.")
+
+            check(original.IsSelected AndAlso original.IsHovered,
+                  prefix & "Original selection and hover unchanged.")
+
+        Next
+
+        Debug.WriteLine("----------------------------------------")
+        Debug.WriteLine($"Passed: {passed}")
+        Debug.WriteLine($"Failed: {failed}")
+        Debug.WriteLine("========================================")
+
+    End Sub
+
+    Public Sub TestSplitPartConstructionInvalidInputs()
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Dim check As Action(Of Boolean, String) =
+            Sub(condition As Boolean, description As String)
+
+                If condition Then
+                    passed += 1
+                    Debug.WriteLine("PASS: " & description)
+                Else
+                    failed += 1
+                    Debug.WriteLine("FAIL: " & description)
+                End If
+
+            End Sub
+
+        Debug.WriteLine("")
+        Debug.WriteLine("========================================")
+        Debug.WriteLine("SPLIT PARTGEO INVALID INPUT TEST")
+        Debug.WriteLine("========================================")
+
+        '----------------------------------------------------
+        ' Establish valid original geometry.
+        '----------------------------------------------------
+
+        Dim originalLine As New GeoLine With {
+            .StartPoint = New GeoPoint With {
+                .X = 0.0,
+                .Y = 0.0
+            },
+            .EndPoint = New GeoPoint With {
+                .X = 10.0,
+                .Y = 0.0
+            }
+        }
+
+        Dim originalArc As New GeoArc With {
+            .Center = New GeoPoint With {
+                .X = 0.0,
+                .Y = 0.0
+            },
+            .StartPoint = New GeoPoint With {
+                .X = 5.0,
+                .Y = 0.0
+            },
+            .EndPoint = New GeoPoint With {
+                .X = 0.0,
+                .Y = 5.0
+            },
+            .Radius = 5.0,
+            .StartAngle = 0.0,
+            .EndAngle = 90.0,
+            .IsClockwise = False
+        }
+
+        Dim originalCircle As New GeoCircle With {
+            .Center = New GeoPoint With {
+                .X = 0.0,
+                .Y = 0.0
+            },
+            .Radius = 5.0,
+            .IsClockwise = False
+        }
+
+        Dim lineID As Integer = originalLine.ID
+        Dim arcID As Integer = originalArc.ID
+        Dim circleID As Integer = originalCircle.ID
+
+        Dim lineStart As GeoPoint = originalLine.StartPoint
+        Dim lineEnd As GeoPoint = originalLine.EndPoint
+
+        Dim arcStart As GeoPoint = originalArc.StartPoint
+        Dim arcEnd As GeoPoint = originalArc.EndPoint
+        Dim arcCenter As GeoPoint = originalArc.Center
+
+        Dim circleCenter As GeoPoint = originalCircle.Center
+
+        '----------------------------------------------------
+        ' Establish valid replacement segments.
+        '----------------------------------------------------
+
+        Dim line1 As New LineSegment2D(
+            New PointD(0.0, 0.0),
+            New PointD(4.0, 0.0))
+
+        Dim line2 As New LineSegment2D(
+            New PointD(4.0, 0.0),
+            New PointD(10.0, 0.0))
+
+        Dim arc1 As New ArcSegment2D(
+            New PointD(0.0, 0.0),
+            5.0,
+            0.0,
+            Math.PI / 4.0,
+            False)
+
+        Dim arc2 As New ArcSegment2D(
+            New PointD(0.0, 0.0),
+            5.0,
+            Math.PI / 4.0,
+            Math.PI / 2.0,
+            False)
+
+        Dim circleArc1 As New ArcSegment2D(
+            New PointD(0.0, 0.0),
+            5.0,
+            0.0,
+            Math.PI,
+            False)
+
+        Dim circleArc2 As New ArcSegment2D(
+            New PointD(0.0, 0.0),
+            5.0,
+            Math.PI,
+            0.0,
+            False)
+
+        Dim validLines As New List(Of IPathSegment) From {
+            line1,
+            line2
+        }
+
+        Dim validArcs As New List(Of IPathSegment) From {
+            arc1,
+            arc2
+        }
+
+        Dim validCircle As New List(Of IPathSegment) From {
+            circleArc1,
+            circleArc2
+        }
+
+        '====================================================
+        ' A. General validation.
+        '====================================================
+
+        check(PrepareSplitPartGeometry(
+                  Nothing, validLines) Is Nothing,
+              "Missing original geometry rejected.")
+
+        check(PrepareSplitPartGeometry(
+                  originalLine, Nothing) Is Nothing,
+              "Missing split segment collection rejected.")
+
+        check(PrepareSplitPartGeometry(
+                  originalLine,
+                  New List(Of IPathSegment)) Is Nothing,
+              "Empty split segment collection rejected.")
+
+        check(PrepareSplitPartGeometry(
+                  originalLine,
+                  New List(Of IPathSegment) From {
+                      line1
+                  }) Is Nothing,
+              "Single replacement segment rejected.")
+
+        check(PrepareSplitPartGeometry(
+                  New GeoPoint With {
+                      .X = 0.0,
+                      .Y = 0.0
+                  },
+                  validLines) Is Nothing,
+              "Unsupported GeoPoint rejected.")
+
+        '====================================================
+        ' B. Line validation.
+        '====================================================
+
+        check(PrepareSplitPartGeometry(
+                  originalLine, validArcs) Is Nothing,
+              "Line rejects arc replacement segments.")
+
+        check(PrepareSplitPartGeometry(
+                  originalLine,
+                  New List(Of IPathSegment) From {
+                      line1, arc2
+                  }) Is Nothing,
+              "Line rejects invalid later segment.")
+
+        check(PrepareSplitPartGeometry(
+                  originalLine,
+                  New List(Of IPathSegment) From {
+                      line1, Nothing
+                  }) Is Nothing,
+              "Line rejects missing later segment.")
+
+        originalLine.StartPoint = Nothing
+
+        check(PrepareSplitPartGeometry(
+                  originalLine, validLines) Is Nothing,
+              "Line rejects missing original start point.")
+
+        originalLine.StartPoint = lineStart
+
+        originalLine.EndPoint = Nothing
+
+        check(PrepareSplitPartGeometry(
+                  originalLine, validLines) Is Nothing,
+              "Line rejects missing original end point.")
+
+        originalLine.EndPoint = lineEnd
+
+        '====================================================
+        ' C. Arc validation.
+        '====================================================
+
+        check(PrepareSplitPartGeometry(
+                  originalArc, validLines) Is Nothing,
+              "Arc rejects line replacement segments.")
+
+        check(PrepareSplitPartGeometry(
+                  originalArc,
+                  New List(Of IPathSegment) From {
+                      arc1, line2
+                  }) Is Nothing,
+              "Arc rejects invalid later segment.")
+
+        check(PrepareSplitPartGeometry(
+                  originalArc,
+                  New List(Of IPathSegment) From {
+                      arc1, Nothing
+                  }) Is Nothing,
+              "Arc rejects missing later segment.")
+
+        originalArc.StartPoint = Nothing
+
+        check(PrepareSplitPartGeometry(
+                  originalArc, validArcs) Is Nothing,
+              "Arc rejects missing original start point.")
+
+        originalArc.StartPoint = arcStart
+
+        originalArc.EndPoint = Nothing
+
+        check(PrepareSplitPartGeometry(
+                  originalArc, validArcs) Is Nothing,
+              "Arc rejects missing original end point.")
+
+        originalArc.EndPoint = arcEnd
+
+        originalArc.Center = Nothing
+
+        check(PrepareSplitPartGeometry(
+                  originalArc, validArcs) Is Nothing,
+              "Arc rejects missing original center.")
+
+        originalArc.Center = arcCenter
+
+        Dim invalidRadii As Double() = {
+            0.0,
+            -5.0,
+            Double.NaN,
+            Double.PositiveInfinity,
+            Double.NegativeInfinity
+        }
+
+        For Each invalidRadius As Double In invalidRadii
+
+            originalArc.Radius = invalidRadius
+
+            check(PrepareSplitPartGeometry(
+                      originalArc, validArcs) Is Nothing,
+                  $"Arc rejects original radius {invalidRadius}.")
+
+        Next
+
+        originalArc.Radius = 5.0
+
+        Dim wrongCenterArc As New ArcSegment2D(
+            New PointD(1.0, 0.0),
+            5.0,
+            Math.PI / 4.0,
+            Math.PI / 2.0,
+            False)
+
+        Dim wrongRadiusArc As New ArcSegment2D(
+            New PointD(0.0, 0.0),
+            6.0,
+            Math.PI / 4.0,
+            Math.PI / 2.0,
+            False)
+
+        Dim wrongDirectionArc As New ArcSegment2D(
+            New PointD(0.0, 0.0),
+            5.0,
+            Math.PI / 4.0,
+            Math.PI / 2.0,
+            True)
+
+        check(PrepareSplitPartGeometry(
+                  originalArc,
+                  New List(Of IPathSegment) From {
+                      arc1, wrongCenterArc
+                  }) Is Nothing,
+              "Arc rejects mismatched replacement center.")
+
+        check(PrepareSplitPartGeometry(
+                  originalArc,
+                  New List(Of IPathSegment) From {
+                      arc1, wrongRadiusArc
+                  }) Is Nothing,
+              "Arc rejects mismatched replacement radius.")
+
+        check(PrepareSplitPartGeometry(
+                  originalArc,
+                  New List(Of IPathSegment) From {
+                      arc1, wrongDirectionArc
+                  }) Is Nothing,
+              "Arc rejects mismatched replacement direction.")
+
+        '====================================================
+        ' D. Circle validation.
+        '====================================================
+
+        check(PrepareSplitPartGeometry(
+                  originalCircle, validLines) Is Nothing,
+              "Circle rejects line replacement segments.")
+
+        check(PrepareSplitPartGeometry(
+                  originalCircle,
+                  New List(Of IPathSegment) From {
+                      circleArc1, line2
+                  }) Is Nothing,
+              "Circle rejects invalid later segment.")
+
+        check(PrepareSplitPartGeometry(
+                  originalCircle,
+                  New List(Of IPathSegment) From {
+                      circleArc1, Nothing
+                  }) Is Nothing,
+              "Circle rejects missing later segment.")
+
+        check(PrepareSplitPartGeometry(
+                  originalCircle,
+                  New List(Of IPathSegment) From {
+                      circleArc1,
+                      circleArc2,
+                      circleArc1
+                  }) Is Nothing,
+              "Circle rejects more than two replacement arcs.")
+
+        originalCircle.Center = Nothing
+
+        check(PrepareSplitPartGeometry(
+                  originalCircle, validCircle) Is Nothing,
+              "Circle rejects missing original center.")
+
+        originalCircle.Center = circleCenter
+
+        For Each invalidRadius As Double In invalidRadii
+
+            originalCircle.Radius = invalidRadius
+
+            check(PrepareSplitPartGeometry(
+                      originalCircle, validCircle) Is Nothing,
+                  $"Circle rejects original radius {invalidRadius}.")
+
+        Next
+
+        originalCircle.Radius = 5.0
+
+        check(PrepareSplitPartGeometry(
+                  originalCircle,
+                  New List(Of IPathSegment) From {
+                      circleArc1, wrongCenterArc
+                  }) Is Nothing,
+              "Circle rejects mismatched replacement center.")
+
+        check(PrepareSplitPartGeometry(
+                  originalCircle,
+                  New List(Of IPathSegment) From {
+                      circleArc1, wrongRadiusArc
+                  }) Is Nothing,
+              "Circle rejects mismatched replacement radius.")
+
+        check(PrepareSplitPartGeometry(
+                  originalCircle,
+                  New List(Of IPathSegment) From {
+                      circleArc1, wrongDirectionArc
+                  }) Is Nothing,
+              "Circle rejects mismatched replacement direction.")
+
+        '====================================================
+        ' E. Original geometry integrity.
+        '====================================================
+
+        check(originalLine.ID = lineID,
+              "Original Line ID unchanged.")
+
+        check(Object.ReferenceEquals(
+                  originalLine.StartPoint, lineStart) AndAlso
+              Object.ReferenceEquals(
+                  originalLine.EndPoint, lineEnd),
+              "Original Line endpoint references unchanged.")
+
+        check(originalLine.StartPoint.X = 0.0 AndAlso
+              originalLine.StartPoint.Y = 0.0 AndAlso
+              originalLine.EndPoint.X = 10.0 AndAlso
+              originalLine.EndPoint.Y = 0.0,
+              "Original Line coordinates unchanged.")
+
+        check(originalLine.Length = 10.0,
+              "Original Line length unchanged.")
+
+        check(originalArc.ID = arcID,
+              "Original Arc ID unchanged.")
+
+        check(Object.ReferenceEquals(
+                  originalArc.StartPoint, arcStart) AndAlso
+              Object.ReferenceEquals(
+                  originalArc.EndPoint, arcEnd) AndAlso
+              Object.ReferenceEquals(
+                  originalArc.Center, arcCenter),
+              "Original Arc point references unchanged.")
+
+        check(originalArc.Radius = 5.0 AndAlso
+              originalArc.StartAngle = 0.0 AndAlso
+              originalArc.EndAngle = 90.0 AndAlso
+              Not originalArc.IsClockwise,
+              "Original Arc properties unchanged.")
+
+        check(originalArc.Center.X = 0.0 AndAlso
+              originalArc.Center.Y = 0.0 AndAlso
+              originalArc.StartPoint.X = 5.0 AndAlso
+              originalArc.StartPoint.Y = 0.0 AndAlso
+              originalArc.EndPoint.X = 0.0 AndAlso
+              originalArc.EndPoint.Y = 5.0,
+              "Original Arc coordinates unchanged.")
+
+        check(originalCircle.ID = circleID,
+              "Original Circle ID unchanged.")
+
+        check(Object.ReferenceEquals(
+                  originalCircle.Center, circleCenter),
+              "Original Circle center reference unchanged.")
+
+        check(originalCircle.Center.X = 0.0 AndAlso
+              originalCircle.Center.Y = 0.0,
+              "Original Circle coordinates unchanged.")
+
+        check(originalCircle.Radius = 5.0 AndAlso
+              Not originalCircle.IsClockwise,
+              "Original Circle properties unchanged.")
+
+        '====================================================
+        ' F. Recovery following invalid input.
+        '====================================================
+
+        check(PrepareSplitPartGeometry(
+                  originalLine, validLines) IsNot Nothing,
+              "Valid Line construction succeeds after rejection.")
+
+        check(PrepareSplitPartGeometry(
+                  originalArc, validArcs) IsNot Nothing,
+              "Valid Arc construction succeeds after rejection.")
+
+        check(PrepareSplitPartGeometry(
+                  originalCircle, validCircle) IsNot Nothing,
+              "Valid Circle construction succeeds after rejection.")
+
+        Debug.WriteLine("----------------------------------------")
+        Debug.WriteLine($"Passed: {passed}")
+        Debug.WriteLine($"Failed: {failed}")
+        Debug.WriteLine("========================================")
+
+    End Sub
+
+
 End Module
