@@ -2363,6 +2363,26 @@ Public Module modEdit
 
     End Function
 
+    Private Function PrepareSplitManufacturingContourPath(
+    contour As ContourFeature,
+    segmentIndex As Integer,
+    splitSegments As IReadOnlyList(Of IPathSegment)) As Path2D
+
+        If contour Is Nothing OrElse
+       contour.Path Is Nothing OrElse
+       contour.ID <= 0 Then
+
+            Return Nothing
+
+        End If
+
+        Return PrepareSplitManufacturingPath(
+        contour.Path,
+        segmentIndex,
+        splitSegments)
+
+    End Function
+
 
     Private Function PrepareTrimExtendManufacturingContour(
     contour As ContourFeature,
@@ -16884,6 +16904,650 @@ Public Module modEdit
         Debug.WriteLine("========================================")
 
     End Sub
+
+    Private Function IsSplitReplacementGeometryValid(
+    original As IPathSegment,
+    splitSegments As IReadOnlyList(Of IPathSegment)) As Boolean
+
+        Const tolerance As Double = 0.000000000001R
+
+        '--------------------------------------------
+        ' Validate required inputs.
+        '--------------------------------------------
+
+        If original Is Nothing OrElse
+        splitSegments Is Nothing OrElse
+        splitSegments.Count < 2 Then
+
+            Return False
+
+        End If
+
+        '--------------------------------------------
+        ' Validate original geometry type.
+        '--------------------------------------------
+
+        Dim isLine As Boolean =
+        TypeOf original Is LineSegment2D
+
+        Dim isArc As Boolean =
+        TypeOf original Is ArcSegment2D
+
+        If Not isLine AndAlso Not isArc Then
+            Return False
+        End If
+
+        '--------------------------------------------
+        ' Validate original geometry.
+        '--------------------------------------------
+
+        If Not IsValidMovePoint(original.StartPointD) OrElse
+        Not IsValidMovePoint(original.EndPointD) OrElse
+        Not IsValidMoveNumber(original.Length) OrElse
+        original.Length <= tolerance Then
+
+            Return False
+
+        End If
+
+        '--------------------------------------------
+        ' Validate replacement geometry.
+        '--------------------------------------------
+
+        For Each replacement As IPathSegment In splitSegments
+
+            If replacement Is Nothing Then
+                Return False
+            End If
+
+            If Object.ReferenceEquals(original, replacement) Then
+                Return False
+            End If
+
+            If isLine AndAlso
+            Not TypeOf replacement Is LineSegment2D Then
+
+                Return False
+
+            End If
+
+            If isArc AndAlso
+            Not TypeOf replacement Is ArcSegment2D Then
+
+                Return False
+
+            End If
+
+            If Not IsValidMovePoint(replacement.StartPointD) OrElse
+            Not IsValidMovePoint(replacement.EndPointD) OrElse
+            Not IsValidMoveNumber(replacement.Length) OrElse
+            replacement.Length <= tolerance Then
+
+                Return False
+
+            End If
+
+            ' Reject collapsed replacement endpoints.
+            ' A Split result must never be a complete circle.
+
+            If replacement.StartPointD.X =
+            replacement.EndPointD.X AndAlso
+            replacement.StartPointD.Y =
+            replacement.EndPointD.Y Then
+
+                Return False
+
+            End If
+
+        Next
+
+        '--------------------------------------------
+        ' Reject duplicate replacement references.
+        '--------------------------------------------
+
+        For i As Integer = 0 To splitSegments.Count - 2
+
+            For j As Integer = i + 1 To splitSegments.Count - 1
+
+                If Object.ReferenceEquals(
+                splitSegments(i),
+                splitSegments(j)) Then
+
+                    Return False
+
+                End If
+
+            Next
+
+        Next
+
+        '--------------------------------------------
+        ' Validate geometric equivalence.
+        '--------------------------------------------
+
+        If isLine Then
+
+            Return IsSplitLineReplacementValid(
+            DirectCast(original, LineSegment2D),
+            splitSegments)
+
+        End If
+
+        If isArc Then
+
+            Return IsSplitArcReplacementValid(
+            DirectCast(original, ArcSegment2D),
+            splitSegments)
+
+        End If
+
+        Return False
+
+    End Function
+
+    Private Function IsSplitLineReplacementValid(
+    original As LineSegment2D,
+    splitSegments As IReadOnlyList(Of IPathSegment)) As Boolean
+
+        Const tolerance As Double = 0.000000000001R
+
+        Const machineEpsilon As Double =
+        0.00000000000000022204460492503131R
+
+        Dim originalStart As PointD =
+        original.StartPointD
+
+        Dim originalEnd As PointD =
+        original.EndPointD
+
+        Dim originalLength As Double =
+        original.Length
+
+        Dim ux As Double =
+        (originalEnd.X - originalStart.X) / originalLength
+
+        Dim uy As Double =
+        (originalEnd.Y - originalStart.Y) / originalLength
+
+        '--------------------------------------------
+        ' Preserve original external endpoints.
+        '--------------------------------------------
+
+        Dim firstReplacement As IPathSegment =
+        splitSegments(0)
+
+        Dim lastReplacement As IPathSegment =
+        splitSegments(splitSegments.Count - 1)
+
+        If firstReplacement.StartPointD.X <> originalStart.X OrElse
+        firstReplacement.StartPointD.Y <> originalStart.Y Then
+
+            Return False
+
+        End If
+
+        If lastReplacement.EndPointD.X <> originalEnd.X OrElse
+        lastReplacement.EndPointD.Y <> originalEnd.Y Then
+
+            Return False
+
+        End If
+
+        '--------------------------------------------
+        ' Validate each replacement Line.
+        '--------------------------------------------
+
+        Dim previousEnd As PointD = originalStart
+
+        Dim previousParameter As Double = 0.0R
+
+        Dim combinedLength As Double = 0.0R
+
+        For i As Integer = 0 To splitSegments.Count - 1
+
+            Dim replacement As LineSegment2D =
+            DirectCast(splitSegments(i), LineSegment2D)
+
+            Dim segmentStart As PointD =
+            replacement.StartPointD
+
+            Dim segmentEnd As PointD =
+            replacement.EndPointD
+
+            Dim segmentLength As Double =
+            replacement.Length
+
+            '----------------------------------------
+            ' Require exact internal continuity.
+            '----------------------------------------
+
+            If segmentStart.X <> previousEnd.X OrElse
+            segmentStart.Y <> previousEnd.Y Then
+
+                Return False
+
+            End If
+
+            '----------------------------------------
+            ' Preserve original direction and angle.
+            '----------------------------------------
+
+            Dim segmentUX As Double =
+            (segmentEnd.X - segmentStart.X) / segmentLength
+
+            Dim segmentUY As Double =
+            (segmentEnd.Y - segmentStart.Y) / segmentLength
+
+            Dim dotProduct As Double =
+            ux * segmentUX + uy * segmentUY
+
+            Dim crossProduct As Double =
+            ux * segmentUY - uy * segmentUX
+
+            If Not IsValidMoveNumber(dotProduct) OrElse
+            Not IsValidMoveNumber(crossProduct) OrElse
+            dotProduct <= 0.0R Then
+
+                Return False
+
+            End If
+
+            '----------------------------------------
+            ' Account for Double coordinate precision.
+            '----------------------------------------
+
+            Dim coordinateScaleX As Double =
+            Math.Max(
+                Math.Abs(segmentStart.X),
+                Math.Abs(segmentEnd.X))
+
+            Dim coordinateScaleY As Double =
+            Math.Max(
+                Math.Abs(segmentStart.Y),
+                Math.Abs(segmentEnd.Y))
+
+            Dim coordinateErrorX As Double =
+            coordinateScaleX * machineEpsilon
+
+            Dim coordinateErrorY As Double =
+            coordinateScaleY * machineEpsilon
+
+            Dim perpendicularError As Double =
+            Math.Abs(uy) * coordinateErrorX +
+            Math.Abs(ux) * coordinateErrorY
+
+            Dim angularTolerance As Double =
+            tolerance + perpendicularError / segmentLength
+
+            If Math.Abs(crossProduct) > angularTolerance Then
+                Return False
+            End If
+
+            '----------------------------------------
+            ' Validate forward progression along
+            ' the original Line.
+            '----------------------------------------
+
+            Dim parameter As Double =
+            Geometry2D.GetLineSplitParameter(
+                originalStart.X,
+                originalStart.Y,
+                originalEnd.X,
+                originalEnd.Y,
+                segmentEnd.X,
+                segmentEnd.Y)
+
+            If Not IsValidMoveNumber(parameter) Then
+                Return False
+            End If
+
+            If i < splitSegments.Count - 1 Then
+
+                If parameter <= previousParameter OrElse
+                parameter >= 1.0R Then
+
+                    Return False
+
+                End If
+
+            Else
+
+                If Math.Abs(parameter - 1.0R) > tolerance OrElse
+                parameter <= previousParameter Then
+
+                    Return False
+
+                End If
+
+            End If
+
+            '----------------------------------------
+            ' Verify endpoint collinearity relative
+            ' to the original supporting Line.
+            '----------------------------------------
+
+            Dim relativeX As Double =
+            segmentEnd.X - originalStart.X
+
+            Dim relativeY As Double =
+            segmentEnd.Y - originalStart.Y
+
+            Dim perpendicularDistance As Double =
+            Math.Abs(ux * relativeY - uy * relativeX)
+
+            Dim endpointErrorX As Double =
+            Math.Max(
+                Math.Abs(originalStart.X),
+                Math.Abs(segmentEnd.X)) * machineEpsilon
+
+            Dim endpointErrorY As Double =
+            Math.Max(
+                Math.Abs(originalStart.Y),
+                Math.Abs(segmentEnd.Y)) * machineEpsilon
+
+            Dim collinearityTolerance As Double =
+            tolerance * Math.Max(1.0R, originalLength) +
+            Math.Abs(uy) * endpointErrorX +
+            Math.Abs(ux) * endpointErrorY
+
+            If Not IsValidMoveNumber(perpendicularDistance) OrElse
+            perpendicularDistance > collinearityTolerance Then
+
+                Return False
+
+            End If
+
+            combinedLength += segmentLength
+
+            previousEnd = segmentEnd
+            previousParameter = parameter
+
+        Next
+
+        '--------------------------------------------
+        ' Verify combined replacement length.
+        '--------------------------------------------
+
+        If Not IsValidMoveNumber(combinedLength) Then
+            Return False
+        End If
+
+        Dim lengthTolerance As Double =
+        tolerance * Math.Max(1.0R, originalLength)
+
+        If Math.Abs(combinedLength - originalLength) >
+        lengthTolerance Then
+
+            Return False
+
+        End If
+
+        Return True
+
+    End Function
+
+    Private Function IsSplitArcReplacementValid(
+    original As ArcSegment2D,
+    splitSegments As IReadOnlyList(Of IPathSegment)) As Boolean
+
+        Const tolerance As Double = 0.000000000001R
+        Const twoPi As Double = 2.0R * Math.PI
+
+        '--------------------------------------------
+        ' Validate original Arc properties.
+        '--------------------------------------------
+
+        If Not IsValidMovePoint(original.CenterD) OrElse
+        Not IsValidMoveNumber(original.Radius) OrElse
+        Not IsValidMoveNumber(original.StartAngle) OrElse
+        Not IsValidMoveNumber(original.EndAngle) OrElse
+        original.Radius <= 0.0R Then
+
+            Return False
+
+        End If
+
+        Dim originalSweep As Double =
+        Geometry2D.GetDirectedArcSweep(
+            original.StartAngle,
+            original.EndAngle,
+            original.IsClockwise)
+
+        If Not IsValidMoveNumber(originalSweep) OrElse
+        originalSweep <= tolerance Then
+
+            Return False
+
+        End If
+
+        Dim isCircle As Boolean =
+        originalSweep >= twoPi - tolerance
+
+        If isCircle Then
+
+            If splitSegments.Count <> 2 OrElse
+            original.Radius <= tolerance Then
+
+                Return False
+
+            End If
+
+        End If
+
+        Dim firstReplacement As ArcSegment2D =
+        DirectCast(splitSegments(0), ArcSegment2D)
+
+        Dim lastReplacement As ArcSegment2D =
+        DirectCast(
+            splitSegments(splitSegments.Count - 1),
+            ArcSegment2D)
+
+        '--------------------------------------------
+        ' Preserve external geometry boundaries.
+        '--------------------------------------------
+
+        If isCircle Then
+
+            ' Circle seam relocation is permitted,
+            ' provided the replacement circle closes.
+
+            Dim closingAngleDifference As Double =
+                lastReplacement.EndAngle -
+                firstReplacement.StartAngle
+
+            If Not IsValidMoveNumber(
+                closingAngleDifference) Then
+
+                Return False
+
+            End If
+
+            ' Equivalent angular representations
+            ' must be accepted at the closing seam.
+
+            Dim closingAngleError As Double =
+                Math.Abs(
+                    Math.IEEERemainder(
+                        closingAngleDifference,
+                        twoPi))
+
+            If Not IsValidMoveNumber(closingAngleError) OrElse
+                closingAngleError > tolerance Then
+
+                Return False
+
+            End If
+
+        Else
+
+            ' Partial Arcs must preserve the original
+            ' start and end boundaries exactly.
+
+            If firstReplacement.StartPointD.X <>
+            original.StartPointD.X OrElse
+            firstReplacement.StartPointD.Y <>
+            original.StartPointD.Y Then
+
+                Return False
+
+            End If
+
+            If lastReplacement.EndPointD.X <>
+            original.EndPointD.X OrElse
+            lastReplacement.EndPointD.Y <>
+            original.EndPointD.Y Then
+
+                Return False
+
+            End If
+
+            If firstReplacement.StartAngle <>
+            original.StartAngle OrElse
+            lastReplacement.EndAngle <>
+            original.EndAngle Then
+
+                Return False
+
+            End If
+
+        End If
+
+        '--------------------------------------------
+        ' Validate individual replacement Arcs.
+        '--------------------------------------------
+
+        Dim combinedSweep As Double = 0.0R
+        Dim combinedLength As Double = 0.0R
+
+        Dim previousArc As ArcSegment2D = Nothing
+
+        For Each replacement As IPathSegment In splitSegments
+
+            Dim replacementArc As ArcSegment2D =
+            DirectCast(replacement, ArcSegment2D)
+
+            '----------------------------------------
+            ' Validate replacement Arc properties.
+            '----------------------------------------
+
+            If Not IsValidMovePoint(replacementArc.CenterD) OrElse
+            Not IsValidMoveNumber(replacementArc.Radius) OrElse
+            Not IsValidMoveNumber(replacementArc.StartAngle) OrElse
+            Not IsValidMoveNumber(replacementArc.EndAngle) OrElse
+            replacementArc.Radius <= 0.0R Then
+
+                Return False
+
+            End If
+
+            '----------------------------------------
+            ' Preserve original circular geometry.
+            '----------------------------------------
+
+            If replacementArc.CenterD.X <>
+            original.CenterD.X OrElse
+            replacementArc.CenterD.Y <>
+            original.CenterD.Y OrElse
+            replacementArc.Radius <>
+            original.Radius OrElse
+            replacementArc.IsClockwise <>
+            original.IsClockwise Then
+
+                Return False
+
+            End If
+
+            '----------------------------------------
+            ' Validate directed replacement sweep.
+            '----------------------------------------
+
+            Dim replacementSweep As Double =
+            Geometry2D.GetDirectedArcSweep(
+                replacementArc.StartAngle,
+                replacementArc.EndAngle,
+                replacementArc.IsClockwise)
+
+            If Not IsValidMoveNumber(replacementSweep) OrElse
+            replacementSweep <= tolerance OrElse
+            replacementSweep >= twoPi - tolerance Then
+
+                Return False
+
+            End If
+
+            '----------------------------------------
+            ' Preserve exact internal continuity.
+            '----------------------------------------
+
+            If previousArc IsNot Nothing Then
+
+                If previousArc.EndPointD.X <>
+                replacementArc.StartPointD.X OrElse
+                previousArc.EndPointD.Y <>
+                replacementArc.StartPointD.Y Then
+
+                    Return False
+
+                End If
+
+                If previousArc.EndAngle <>
+                replacementArc.StartAngle Then
+
+                    Return False
+
+                End If
+
+            End If
+
+            '----------------------------------------
+            ' Accumulate replacement geometry.
+            '----------------------------------------
+
+            combinedSweep += replacementSweep
+            combinedLength += replacementArc.Length
+
+            If Not IsValidMoveNumber(combinedSweep) OrElse
+            Not IsValidMoveNumber(combinedLength) Then
+
+                Return False
+
+            End If
+
+            previousArc = replacementArc
+
+        Next
+
+        '--------------------------------------------
+        ' Verify combined directed sweep.
+        '--------------------------------------------
+
+        Dim sweepTolerance As Double =
+        tolerance * Math.Max(1.0R, originalSweep)
+
+        If Math.Abs(combinedSweep - originalSweep) >
+        sweepTolerance Then
+
+            Return False
+
+        End If
+
+        '--------------------------------------------
+        ' Verify combined Arc length.
+        '--------------------------------------------
+
+        Dim lengthTolerance As Double =
+        tolerance * Math.Max(1.0R, original.Length)
+
+        If Math.Abs(combinedLength - original.Length) >
+        lengthTolerance Then
+
+            Return False
+
+        End If
+
+        Return True
+
+    End Function
     Private Function PrepareSplitManufacturingGeometry(
     original As ContourFeature,
     splitSegments As IReadOnlyList(Of IPathSegment),
@@ -16921,6 +17585,18 @@ Public Module modEdit
 
         If Not IsFinite(originalSegment.Length) OrElse
             originalSegment.Length <= 0.0R Then
+
+            Return Nothing
+
+        End If
+
+        '============================================
+        ' Validate complete geometric equivalence.
+        '============================================
+
+        If Not IsSplitReplacementGeometryValid(
+            originalSegment,
+            splitSegments) Then
 
             Return Nothing
 
@@ -17064,6 +17740,376 @@ Public Module modEdit
         Return replacements
 
     End Function
+
+    Private Function PrepareSplitManufacturingPath(
+    source As IPath2D,
+    segmentIndex As Integer,
+    splitSegments As IReadOnlyList(Of IPathSegment)) As Path2D
+
+        If source Is Nothing OrElse
+       source.Segments Is Nothing OrElse
+       splitSegments Is Nothing OrElse
+       splitSegments.Count < 2 Then
+
+            Return Nothing
+
+        End If
+
+        Dim segments As List(Of IPathSegment) =
+        source.Segments.ToList()
+
+        '--------------------------------------------
+        ' Validate multi-segment path and target index.
+        '--------------------------------------------
+
+        If segments.Count < 2 OrElse
+       segmentIndex < 0 OrElse
+       segmentIndex >= segments.Count Then
+
+            Return Nothing
+
+        End If
+
+        '--------------------------------------------
+        ' Validate original path segments.
+        '--------------------------------------------
+
+        For Each segment As IPathSegment In segments
+
+            If segment Is Nothing Then
+                Return Nothing
+            End If
+
+            If Not TypeOf segment Is LineSegment2D AndAlso
+           Not TypeOf segment Is ArcSegment2D Then
+
+                Return Nothing
+
+            End If
+
+            If Not IsValidMovePoint(segment.StartPointD) OrElse
+           Not IsValidMovePoint(segment.EndPointD) OrElse
+           Not IsValidMoveNumber(segment.Length) OrElse
+           segment.Length <= 0.0R Then
+
+                Return Nothing
+
+            End If
+
+        Next
+
+        Dim originalSegment As IPathSegment =
+            segments(segmentIndex)
+
+        '--------------------------------------------
+        ' Validate complete geometric equivalence.
+        '--------------------------------------------
+
+        If Not IsSplitReplacementGeometryValid(
+            originalSegment,
+            splitSegments) Then
+
+            Return Nothing
+
+        End If
+
+        '--------------------------------------------
+        ' Validate replacement segment geometry.
+        '--------------------------------------------
+
+        For Each splitSegment As IPathSegment In splitSegments
+
+            If splitSegment Is Nothing Then
+                Return Nothing
+            End If
+
+            If Not IsValidMovePoint(splitSegment.StartPointD) OrElse
+           Not IsValidMovePoint(splitSegment.EndPointD) OrElse
+           Not IsValidMoveNumber(splitSegment.Length) OrElse
+           splitSegment.Length <= 0.0R Then
+
+                Return Nothing
+
+            End If
+
+            If TypeOf originalSegment Is LineSegment2D Then
+
+                If Not TypeOf splitSegment Is LineSegment2D Then
+                    Return Nothing
+                End If
+
+            ElseIf TypeOf originalSegment Is ArcSegment2D Then
+
+                Dim originalArc As ArcSegment2D =
+                DirectCast(originalSegment, ArcSegment2D)
+
+                Dim splitArc As ArcSegment2D =
+                TryCast(splitSegment, ArcSegment2D)
+
+                If splitArc Is Nothing Then
+                    Return Nothing
+                End If
+
+                If Not IsValidMovePoint(splitArc.CenterD) OrElse
+               Not IsValidMoveNumber(splitArc.Radius) OrElse
+               Not IsValidMoveNumber(splitArc.StartAngle) OrElse
+               Not IsValidMoveNumber(splitArc.EndAngle) OrElse
+               splitArc.Radius <= 0.0R Then
+
+                    Return Nothing
+
+                End If
+
+                If splitArc.CenterD.X <> originalArc.CenterD.X OrElse
+               splitArc.CenterD.Y <> originalArc.CenterD.Y OrElse
+               splitArc.Radius <> originalArc.Radius OrElse
+               splitArc.IsClockwise <> originalArc.IsClockwise Then
+
+                    Return Nothing
+
+                End If
+
+            Else
+
+                Return Nothing
+
+            End If
+
+        Next
+
+        '--------------------------------------------
+        ' Validate full-circle replacement count.
+        '--------------------------------------------
+
+        If TypeOf originalSegment Is ArcSegment2D Then
+
+            Dim originalArc As ArcSegment2D =
+            DirectCast(originalSegment, ArcSegment2D)
+
+            Dim originalSweep As Double =
+            Geometry2D.GetDirectedArcSweep(
+                originalArc.StartAngle,
+                originalArc.EndAngle,
+                originalArc.IsClockwise)
+
+            If Not IsValidMoveNumber(originalSweep) OrElse
+           originalSweep <= 0.0R Then
+
+                Return Nothing
+
+            End If
+
+            Dim isCircle As Boolean =
+    originalSweep >= (2.0R * Math.PI) - 0.000000000001R
+
+            If isCircle Then
+
+                If splitSegments.Count <> 2 Then
+                    Return Nothing
+                End If
+
+                Dim firstReplacement As IPathSegment =
+        splitSegments(0)
+
+                Dim lastReplacement As IPathSegment =
+        splitSegments(1)
+
+                '----------------------------------------
+                ' Replacement arcs must form a continuous
+                ' closed circle.
+                '----------------------------------------
+
+                If Not Path2D.PointsEqual(
+        firstReplacement.EndPointD,
+        lastReplacement.StartPointD) Then
+
+                    Return Nothing
+
+                End If
+
+                If Not Path2D.PointsEqual(
+        lastReplacement.EndPointD,
+        firstReplacement.StartPointD) Then
+
+                    Return Nothing
+
+                End If
+
+                '----------------------------------------
+                ' Preserve preceding segment connectivity.
+                '----------------------------------------
+
+                If segmentIndex > 0 Then
+
+                    Dim precedingSegment As IPathSegment =
+            segments(segmentIndex - 1)
+
+                    Dim originallyConnected As Boolean =
+            Path2D.PointsEqual(
+                precedingSegment.EndPointD,
+                originalSegment.StartPointD)
+
+                    Dim replacementConnected As Boolean =
+            Path2D.PointsEqual(
+                precedingSegment.EndPointD,
+                firstReplacement.StartPointD)
+
+                    If originallyConnected <>
+           replacementConnected Then
+
+                        Return Nothing
+
+                    End If
+
+                End If
+
+                '----------------------------------------
+                ' Preserve following segment connectivity.
+                '----------------------------------------
+
+                If segmentIndex < segments.Count - 1 Then
+
+                    Dim followingSegment As IPathSegment =
+            segments(segmentIndex + 1)
+
+                    Dim originallyConnected As Boolean =
+            Path2D.PointsEqual(
+                originalSegment.EndPointD,
+                followingSegment.StartPointD)
+
+                    Dim replacementConnected As Boolean =
+            Path2D.PointsEqual(
+                lastReplacement.EndPointD,
+                followingSegment.StartPointD)
+
+                    If originallyConnected <>
+           replacementConnected Then
+
+                        Return Nothing
+
+                    End If
+
+                End If
+
+                '----------------------------------------
+                ' Identify the original containing contour.
+                '----------------------------------------
+
+                Dim contourStartIndex As Integer =
+                    segmentIndex
+
+                Dim contourEndIndex As Integer =
+                    segmentIndex
+
+                While contourStartIndex > 0
+
+                    If Not Path2D.PointsEqual(
+                        segments(contourStartIndex - 1).EndPointD,
+                        segments(contourStartIndex).StartPointD) Then
+
+                        Exit While
+
+                    End If
+
+                    contourStartIndex -= 1
+
+                End While
+
+                While contourEndIndex < segments.Count - 1
+
+                    If Not Path2D.PointsEqual(
+                        segments(contourEndIndex).EndPointD,
+                        segments(contourEndIndex + 1).StartPointD) Then
+
+                        Exit While
+
+                    End If
+
+                    contourEndIndex += 1
+
+                End While
+
+                '----------------------------------------
+                ' Determine original contour closure.
+                '----------------------------------------
+
+                Dim originalContourStart As PointD =
+                    segments(contourStartIndex).StartPointD
+
+                Dim originalContourEnd As PointD =
+                    segments(contourEndIndex).EndPointD
+
+                Dim originallyClosed As Boolean =
+                    Path2D.PointsEqual(
+                        originalContourStart,
+                        originalContourEnd)
+
+                '----------------------------------------
+                ' Determine replacement contour closure.
+                '----------------------------------------
+
+                Dim replacementContourStart As PointD =
+                    originalContourStart
+
+                Dim replacementContourEnd As PointD =
+                    originalContourEnd
+
+                If contourStartIndex = segmentIndex Then
+
+                    replacementContourStart =
+                        firstReplacement.StartPointD
+
+                End If
+
+                If contourEndIndex = segmentIndex Then
+
+                    replacementContourEnd =
+                        lastReplacement.EndPointD
+
+                End If
+
+                Dim replacementClosed As Boolean =
+                    Path2D.PointsEqual(
+                        replacementContourStart,
+                        replacementContourEnd)
+
+                If originallyClosed <> replacementClosed Then
+
+                    Return Nothing
+
+                End If
+            End If
+
+        End If
+
+        '--------------------------------------------
+        ' Reconstruct the path in its original order.
+        '--------------------------------------------
+
+        Dim result As New Path2D()
+
+        For i As Integer = 0 To segments.Count - 1
+
+            If i = segmentIndex Then
+
+                For Each splitSegment As IPathSegment In splitSegments
+
+                    result.Add(splitSegment)
+
+                Next
+
+            Else
+
+                result.Add(segments(i))
+
+            End If
+
+        Next
+
+        Return result
+
+    End Function
+
 
     Public Sub TestSplitManufacturingLineConstruction()
 
@@ -19256,6 +20302,2506 @@ Public Module modEdit
 
     End Sub
 
+    Public Sub TestSplitManufacturingPathLines()
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Debug.WriteLine("")
+        Debug.WriteLine(
+            "SPLIT MANUFACTURING PATH - GROUP A")
+
+        For Each closedPath As Boolean In {False, True}
+
+            For Each reverseDirection As Boolean In {False, True}
+
+                For Each targetIndex As Integer In {0, 1, 2, 3}
+
+                    For Each splitCount As Integer In {1, 2, 3}
+
+                        Dim points As New List(Of PointD) From {
+                            New PointD(0.0R, 0.0R),
+                            New PointD(10.0R, 0.0R),
+                            New PointD(10.0R, 10.0R),
+                            New PointD(0.0R, 10.0R)
+                        }
+
+                        If closedPath Then
+
+                            points.Add(
+                                New PointD(0.0R, 0.0R))
+
+                        Else
+
+                            points.Add(
+                                New PointD(-10.0R, 10.0R))
+
+                        End If
+
+                        If reverseDirection Then
+                            points.Reverse()
+                        End If
+
+                        Dim source As New Path2D()
+
+                        For i As Integer = 0 To points.Count - 2
+
+                            source.Add(
+                                New LineSegment2D(
+                                    points(i),
+                                    points(i + 1)))
+
+                        Next
+
+                        Dim originalSegments =
+                            source.Segments.ToList()
+
+                        Dim target As LineSegment2D =
+                            DirectCast(
+                                originalSegments(targetIndex),
+                                LineSegment2D)
+
+                        Dim splitLocations As New List(
+                            Of (X As Double, Y As Double))
+
+                        For i As Integer = 1 To splitCount
+
+                            Dim fraction As Double =
+                                CDbl(i) / CDbl(splitCount + 1)
+
+                            Dim x As Double =
+                                target.StartPointD.X +
+                                (target.EndPointD.X -
+                                 target.StartPointD.X) * fraction
+
+                            Dim y As Double =
+                                target.StartPointD.Y +
+                                (target.EndPointD.Y -
+                                 target.StartPointD.Y) * fraction
+
+                            splitLocations.Add((x, y))
+
+                        Next
+
+                        Dim builtSegments As List(
+                            Of LineSegment2D) = Nothing
+
+                        Dim built As Boolean =
+                            Geometry2D.TryBuildLineSplitSegments(
+                                target.StartPointD.X,
+                                target.StartPointD.Y,
+                                target.EndPointD.X,
+                                target.EndPointD.Y,
+                                splitLocations,
+                                builtSegments)
+
+                        Dim checks As New List(
+                            Of (Description As String,
+                                Success As Boolean))
+
+                        checks.Add((
+                            "Split solution constructed",
+                            built AndAlso builtSegments IsNot Nothing))
+
+                        If built AndAlso builtSegments IsNot Nothing Then
+
+                            Dim replacements As New List(
+                                Of IPathSegment)
+
+                            For Each segment As LineSegment2D In
+                                builtSegments
+
+                                replacements.Add(segment)
+
+                            Next
+
+                            Dim result As Path2D =
+                                PrepareSplitManufacturingPath(
+                                    source,
+                                    targetIndex,
+                                    replacements)
+
+                            checks.Add((
+                                "Replacement path constructed",
+                                result IsNot Nothing))
+
+                            If result IsNot Nothing Then
+
+                                Dim resultSegments =
+                                    result.Segments.ToList()
+
+                                checks.Add((
+                                    "New path reference",
+                                    Not Object.ReferenceEquals(
+                                        source, result)))
+
+                                checks.Add((
+                                    "Correct segment count",
+                                    resultSegments.Count =
+                                    originalSegments.Count +
+                                    splitCount))
+
+                                checks.Add((
+                                    "Original path count preserved",
+                                    source.Segments.Count() = 4))
+
+                                checks.Add((
+                                    "Geometric closure preserved",
+                                    result.IsClosed = source.IsClosed))
+
+                                Dim originalLength As Double = 0.0R
+                                Dim resultLength As Double = 0.0R
+
+                                For Each segment As IPathSegment In
+                                    originalSegments
+
+                                    originalLength += segment.Length
+
+                                Next
+
+                                For Each segment As IPathSegment In
+                                    resultSegments
+
+                                    resultLength += segment.Length
+
+                                Next
+
+                                checks.Add((
+                                    "Combined path length preserved",
+                                    Math.Abs(
+                                        originalLength -
+                                        resultLength) <= 0.000000001R))
+
+                                Dim originalUnchanged As Boolean = True
+
+                                Dim currentOriginal =
+                                    source.Segments.ToList()
+
+                                If currentOriginal.Count <>
+                                   originalSegments.Count Then
+
+                                    originalUnchanged = False
+
+                                Else
+
+                                    For i As Integer = 0 To originalSegments.Count - 1
+
+                                        If Not Object.ReferenceEquals(
+                                            originalSegments(i),
+                                            currentOriginal(i)) Then
+
+                                            originalUnchanged = False
+
+                                        End If
+
+                                    Next
+
+                                End If
+
+                                checks.Add((
+                                    "Original segment references preserved",
+                                    originalUnchanged))
+
+                                Dim expectedCount As Integer =
+                                    originalSegments.Count + splitCount
+
+                                If resultSegments.Count =
+                                   expectedCount Then
+
+                                    Dim resultIndex As Integer = 0
+
+                                    For i As Integer = 0 To originalSegments.Count - 1
+
+                                        If i = targetIndex Then
+
+                                            For j As Integer = 0 To replacements.Count - 1
+
+                                                checks.Add((
+                                                    "Replacement segment order",
+                                                    Object.ReferenceEquals(
+                                                        replacements(j),
+                                                        resultSegments(
+                                                            resultIndex))))
+
+                                                resultIndex += 1
+
+                                            Next
+
+                                        Else
+
+                                            checks.Add((
+                                                "Unaffected segment reference",
+                                                Object.ReferenceEquals(
+                                                    originalSegments(i),
+                                                    resultSegments(
+                                                        resultIndex))))
+
+                                            resultIndex += 1
+
+                                        End If
+
+                                    Next
+
+                                    Dim continuous As Boolean = True
+
+                                    For i As Integer = 0 To resultSegments.Count - 2
+
+                                        Dim endPoint As PointD =
+                                            resultSegments(i).EndPointD
+
+                                        Dim startPoint As PointD =
+                                            resultSegments(i + 1).StartPointD
+
+                                        If Math.Abs(
+                                            endPoint.X - startPoint.X) >
+                                            0.000000001R OrElse
+                                           Math.Abs(
+                                            endPoint.Y - startPoint.Y) >
+                                            0.000000001R Then
+
+                                            continuous = False
+
+                                        End If
+
+                                    Next
+
+                                    checks.Add((
+                                        "Path continuity preserved",
+                                        continuous))
+
+                                End If
+
+                            End If
+
+                        End If
+
+                        Dim caseDescription As String =
+                            $"Closed={closedPath}, " &
+                            $"Reversed={reverseDirection}, " &
+                            $"Target={targetIndex}, " &
+                            $"Splits={splitCount}"
+
+                        For Each check In checks
+
+                            If check.Success Then
+
+                                passed += 1
+
+                                Debug.WriteLine(
+                                    $"PASS: {caseDescription} - " &
+                                    check.Description)
+
+                            Else
+
+                                failed += 1
+
+                                Debug.WriteLine(
+                                    $"FAIL: {caseDescription} - " &
+                                    check.Description)
+
+                            End If
+
+                        Next
+
+                    Next
+
+                Next
+
+            Next
+
+        Next
+
+        Debug.WriteLine("")
+        Debug.WriteLine(
+            "SPLIT MANUFACTURING PATH - GROUP A SUMMARY")
+
+        Debug.WriteLine($"Passed: {passed}")
+        Debug.WriteLine($"Failed: {failed}")
+        Debug.WriteLine("")
+
+    End Sub
+
+    Public Sub TestSplitManufacturingPathArcs()
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Const tolerance As Double = 0.000000001R
+        Const degreesToRadians As Double = Math.PI / 180.0R
+
+        Debug.WriteLine("")
+        Debug.WriteLine(
+            "SPLIT MANUFACTURING PATH - GROUP B")
+
+        For Each closedPath As Boolean In {False, True}
+
+            For Each isClockwise As Boolean In {False, True}
+
+                For Each startDegrees As Double In
+                    {0.0R, 45.0R, 350.0R, -30.0R}
+
+                    For Each sweepDegrees As Double In
+                        {30.0R, 90.0R, 180.0R, 270.0R}
+
+                        For Each radius As Double In
+                            {0.5R, 5.0R, 25.0R}
+
+                            For Each splitCount As Integer In
+                                {1, 2, 3}
+
+                                Dim direction As Double =
+                                    If(isClockwise, -1.0R, 1.0R)
+
+                                Dim startAngle As Double =
+                                    startDegrees * degreesToRadians
+
+                                Dim sweep As Double =
+                                    sweepDegrees * degreesToRadians
+
+                                Dim endAngle As Double =
+                                    startAngle + direction * sweep
+
+                                Dim center As New PointD(
+                                    20.0R, 30.0R)
+
+                                Dim target As New ArcSegment2D(
+                                    center,
+                                    radius,
+                                    startAngle,
+                                    endAngle,
+                                    isClockwise)
+
+                                Dim startPoint As PointD =
+                                    target.StartPointD
+
+                                Dim endPoint As PointD =
+                                    target.EndPointD
+
+                                Dim precedingPoint As New PointD(
+                                    startPoint.X - 10.0R,
+                                    startPoint.Y - 5.0R)
+
+                                Dim followingPoint As New PointD(
+                                    endPoint.X + 10.0R,
+                                    endPoint.Y + 5.0R)
+
+                                '--------------------------------
+                                ' Construct mixed Line/Arc path.
+                                '--------------------------------
+
+                                Dim precedingLine As New LineSegment2D(
+                                    precedingPoint,
+                                    startPoint)
+
+                                Dim followingLine As New LineSegment2D(
+                                    endPoint,
+                                    followingPoint)
+
+                                Dim source As New Path2D()
+
+                                source.Add(precedingLine)
+                                source.Add(target)
+                                source.Add(followingLine)
+
+                                If closedPath Then
+
+                                    source.Add(
+                                        New LineSegment2D(
+                                            followingPoint,
+                                            precedingPoint))
+
+                                End If
+
+                                Dim originalSegments =
+                                    source.Segments.ToList()
+
+                                Dim originalClosure As Boolean =
+                                    source.IsClosed
+
+                                '--------------------------------
+                                ' Calculate ordered split points.
+                                '--------------------------------
+
+                                Dim splitLocations As New List(
+                                    Of (X As Double, Y As Double))
+
+                                For i As Integer = 1 To splitCount
+
+                                    Dim fraction As Double =
+                                        CDbl(i) /
+                                        CDbl(splitCount + 1)
+
+                                    Dim angle As Double =
+                                        startAngle +
+                                        direction * sweep * fraction
+
+                                    Dim x As Double =
+                                        center.X +
+                                        radius * Math.Cos(angle)
+
+                                    Dim y As Double =
+                                        center.Y +
+                                        radius * Math.Sin(angle)
+
+                                    splitLocations.Add((x, y))
+
+                                Next
+
+                                Dim builtSegments As List(
+                                    Of ArcSegment2D) = Nothing
+
+                                Dim built As Boolean =
+                                    Geometry2D.TryBuildArcSplitSegments(
+                                        center.X,
+                                        center.Y,
+                                        radius,
+                                        startAngle,
+                                        endAngle,
+                                        isClockwise,
+                                        splitLocations,
+                                        builtSegments)
+
+                                Dim checks As New List(
+                                    Of (Description As String,
+                                        Success As Boolean))
+
+                                checks.Add((
+                                    "Source closure correct",
+                                    originalClosure = closedPath))
+
+                                checks.Add((
+                                    "Split solution constructed",
+                                    built AndAlso
+                                    builtSegments IsNot Nothing))
+
+                                If built AndAlso
+                                   builtSegments IsNot Nothing Then
+
+                                    Dim replacements As New List(
+                                        Of IPathSegment)
+
+                                    For Each segment As ArcSegment2D In
+                                        builtSegments
+
+                                        replacements.Add(segment)
+
+                                    Next
+
+                                    Dim result As Path2D =
+                                        PrepareSplitManufacturingPath(
+                                            source,
+                                            1,
+                                            replacements)
+
+                                    checks.Add((
+                                        "Replacement path constructed",
+                                        result IsNot Nothing))
+
+                                    If result IsNot Nothing Then
+
+                                        Dim resultSegments =
+                                            result.Segments.ToList()
+
+                                        checks.Add((
+                                            "New path reference",
+                                            Not Object.ReferenceEquals(
+                                                source, result)))
+
+                                        Dim expectedCount As Integer =
+                                            originalSegments.Count +
+                                            splitCount
+
+                                        checks.Add((
+                                            "Correct segment count",
+                                            resultSegments.Count =
+                                            expectedCount))
+
+                                        checks.Add((
+                                            "Geometric closure preserved",
+                                            result.IsClosed =
+                                            originalClosure))
+
+                                        '------------------------
+                                        ' Original path unchanged.
+                                        '------------------------
+
+                                        Dim currentOriginal =
+                                            source.Segments.ToList()
+
+                                        Dim originalUnchanged As Boolean =
+                                            currentOriginal.Count =
+                                            originalSegments.Count
+
+                                        If originalUnchanged Then
+
+                                            For i As Integer = 0 To originalSegments.Count - 1
+
+                                                If Not Object.ReferenceEquals(
+                                                    originalSegments(i),
+                                                    currentOriginal(i)) Then
+
+                                                    originalUnchanged = False
+
+                                                End If
+
+                                            Next
+
+                                        End If
+
+                                        checks.Add((
+                                            "Original path preserved",
+                                            originalUnchanged))
+
+                                        checks.Add((
+                                            "Original arc geometry preserved",
+                                            target.CenterD.X = center.X AndAlso
+                                            target.CenterD.Y = center.Y AndAlso
+                                            target.Radius = radius AndAlso
+                                            target.StartAngle = startAngle AndAlso
+                                            target.EndAngle = endAngle AndAlso
+                                            target.IsClockwise = isClockwise))
+
+                                        '------------------------
+                                        ' Combined path length.
+                                        '------------------------
+
+                                        Dim originalLength As Double = 0.0R
+                                        Dim resultLength As Double = 0.0R
+
+                                        For Each segment As IPathSegment In
+                                            originalSegments
+
+                                            originalLength += segment.Length
+
+                                        Next
+
+                                        For Each segment As IPathSegment In
+                                            resultSegments
+
+                                            resultLength += segment.Length
+
+                                        Next
+
+                                        checks.Add((
+                                            "Combined path length preserved",
+                                            Math.Abs(
+                                                originalLength -
+                                                resultLength) <= tolerance))
+
+                                        If resultSegments.Count =
+                                           expectedCount Then
+
+                                            '--------------------
+                                            ' Unaffected segments.
+                                            '--------------------
+
+                                            checks.Add((
+                                                "Preceding line reference",
+                                                Object.ReferenceEquals(
+                                                    precedingLine,
+                                                    resultSegments(0))))
+
+                                            checks.Add((
+                                                "Following line reference",
+                                                Object.ReferenceEquals(
+                                                    followingLine,
+                                                    resultSegments(
+                                                        replacements.Count + 1))))
+
+                                            If closedPath Then
+
+                                                checks.Add((
+                                                    "Closing line reference",
+                                                    Object.ReferenceEquals(
+                                                        originalSegments(3),
+                                                        resultSegments(
+                                                            resultSegments.Count - 1))))
+
+                                            End If
+
+                                            '--------------------
+                                            ' Replacement arcs.
+                                            '--------------------
+
+                                            Dim combinedArcLength As Double =
+                                                0.0R
+
+                                            Dim combinedSweep As Double =
+                                                0.0R
+
+                                            For i As Integer = 0 To replacements.Count - 1
+
+                                                Dim resultArc As ArcSegment2D =
+                                                    TryCast(
+                                                        resultSegments(i + 1),
+                                                        ArcSegment2D)
+
+                                                checks.Add((
+                                                    "Replacement arc type",
+                                                    resultArc IsNot Nothing))
+
+                                                If resultArc IsNot Nothing Then
+
+                                                    checks.Add((
+                                                        "Replacement arc reference",
+                                                        Object.ReferenceEquals(
+                                                            replacements(i),
+                                                            resultArc)))
+
+                                                    checks.Add((
+                                                        "Arc center preserved",
+                                                        resultArc.CenterD.X =
+                                                        center.X AndAlso
+                                                        resultArc.CenterD.Y =
+                                                        center.Y))
+
+                                                    checks.Add((
+                                                        "Arc radius preserved",
+                                                        resultArc.Radius =
+                                                        radius))
+
+                                                    checks.Add((
+                                                        "Arc direction preserved",
+                                                        resultArc.IsClockwise =
+                                                        isClockwise))
+
+                                                    checks.Add((
+                                                        "Positive arc length",
+                                                        resultArc.Length > 0.0R))
+
+                                                    combinedArcLength +=
+                                                        resultArc.Length
+
+                                                    combinedSweep +=
+                                                        Geometry2D.GetDirectedArcSweep(
+                                                            resultArc.StartAngle,
+                                                            resultArc.EndAngle,
+                                                            resultArc.IsClockwise)
+
+                                                End If
+
+                                            Next
+
+                                            checks.Add((
+                                                "Combined arc length preserved",
+                                                Math.Abs(
+                                                    combinedArcLength -
+                                                    target.Length) <= tolerance))
+
+                                            checks.Add((
+                                                "Combined arc sweep preserved",
+                                                Math.Abs(
+                                                    combinedSweep -
+                                                    sweep) <= tolerance))
+
+                                            '--------------------
+                                            ' External endpoints.
+                                            '--------------------
+
+                                            Dim firstReplacement As IPathSegment =
+                                                resultSegments(1)
+
+                                            Dim lastReplacement As IPathSegment =
+                                                resultSegments(replacements.Count)
+
+                                            checks.Add((
+                                                "Original start point preserved",
+                                                Math.Abs(
+                                                    firstReplacement.StartPointD.X -
+                                                    startPoint.X) <= tolerance AndAlso
+                                                Math.Abs(
+                                                    firstReplacement.StartPointD.Y -
+                                                    startPoint.Y) <= tolerance))
+
+                                            checks.Add((
+                                                "Original end point preserved",
+                                                Math.Abs(
+                                                    lastReplacement.EndPointD.X -
+                                                    endPoint.X) <= tolerance AndAlso
+                                                Math.Abs(
+                                                    lastReplacement.EndPointD.Y -
+                                                    endPoint.Y) <= tolerance))
+
+                                            '--------------------
+                                            ' Path continuity.
+                                            '--------------------
+
+                                            Dim continuous As Boolean = True
+
+                                            For i As Integer = 0 To resultSegments.Count - 2
+
+                                                Dim p1 As PointD =
+                                                    resultSegments(i).EndPointD
+
+                                                Dim p2 As PointD =
+                                                    resultSegments(i + 1).StartPointD
+
+                                                If Math.Abs(p1.X - p2.X) >
+                                                   tolerance OrElse
+                                                   Math.Abs(p1.Y - p2.Y) >
+                                                   tolerance Then
+
+                                                    continuous = False
+
+                                                End If
+
+                                            Next
+
+                                            If closedPath Then
+
+                                                Dim p1 As PointD =
+                                                    resultSegments(
+                                                        resultSegments.Count - 1).
+                                                        EndPointD
+
+                                                Dim p2 As PointD =
+                                                    resultSegments(0).StartPointD
+
+                                                If Math.Abs(p1.X - p2.X) >
+                                                   tolerance OrElse
+                                                   Math.Abs(p1.Y - p2.Y) >
+                                                   tolerance Then
+
+                                                    continuous = False
+
+                                                End If
+
+                                            End If
+
+                                            checks.Add((
+                                                "Path continuity preserved",
+                                                continuous))
+
+                                        End If
+
+                                    End If
+
+                                End If
+
+                                Dim caseDescription As String =
+                                    $"Closed={closedPath}, " &
+                                    $"CW={isClockwise}, " &
+                                    $"Start={startDegrees}, " &
+                                    $"Sweep={sweepDegrees}, " &
+                                    $"Radius={radius}, " &
+                                    $"Splits={splitCount}"
+
+                                For Each check In checks
+
+                                    If check.Success Then
+
+                                        passed += 1
+
+                                        Debug.WriteLine(
+                                            $"PASS: {caseDescription} - " &
+                                            check.Description)
+
+                                    Else
+
+                                        failed += 1
+
+                                        Debug.WriteLine(
+                                            $"FAIL: {caseDescription} - " &
+                                            check.Description)
+
+                                    End If
+
+                                Next
+
+                            Next
+
+                        Next
+
+                    Next
+
+                Next
+
+            Next
+
+        Next
+
+        Debug.WriteLine("")
+        Debug.WriteLine(
+            "SPLIT MANUFACTURING PATH - GROUP B SUMMARY")
+
+        Debug.WriteLine($"Passed: {passed}")
+        Debug.WriteLine($"Failed: {failed}")
+        Debug.WriteLine("")
+
+    End Sub
+
+    Public Sub TestSplitManufacturingPathCircles()
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Const tolerance As Double = 0.000000001R
+        Const degreesToRadians As Double = Math.PI / 180.0R
+
+        Debug.WriteLine("")
+        Debug.WriteLine(
+            "SPLIT MANUFACTURING PATH - GROUP C1")
+
+        For Each closedPath As Boolean In {False, True}
+
+            For Each isClockwise As Boolean In {False, True}
+
+                For Each radius As Double In {0.5R, 5.0R, 25.0R}
+
+                    For Each splitDegrees As Double In {30.0R, 90.0R, 180.0R, 270.0R, 330.0R}
+
+                        Dim center As New PointD(
+                            20.0R, 30.0R)
+
+                        Dim direction As Double =
+                            If(isClockwise, -1.0R, 1.0R)
+
+                        Dim target As New ArcSegment2D(
+                            center,
+                            radius,
+                            0.0R,
+                            direction * 2.0R * Math.PI,
+                            isClockwise)
+
+                        Dim seam As PointD =
+                            target.StartPointD
+
+                        Dim precedingPoint As New PointD(
+                            seam.X + 10.0R,
+                            seam.Y - 5.0R)
+
+                        Dim followingPoint As New PointD(
+                            seam.X + 10.0R,
+                            seam.Y + 5.0R)
+
+                        Dim precedingLine As New LineSegment2D(
+                            precedingPoint,
+                            seam)
+
+                        Dim followingLine As New LineSegment2D(
+                            seam,
+                            followingPoint)
+
+                        Dim source As New Path2D()
+
+                        source.Add(precedingLine)
+                        source.Add(target)
+                        source.Add(followingLine)
+
+                        If closedPath Then
+
+                            source.Add(
+                                New LineSegment2D(
+                                    followingPoint,
+                                    precedingPoint))
+
+                        End If
+
+                        Dim originalSegments =
+                            source.Segments.ToList()
+
+                        Dim originalClosure As Boolean =
+                            source.IsClosed
+
+                        '--------------------------------
+                        ' Prepare seam-preserving locations.
+                        '--------------------------------
+
+                        Dim angle As Double =
+                            direction *
+                            splitDegrees *
+                            degreesToRadians
+
+                        Dim splitX As Double =
+                            center.X +
+                            radius * Math.Cos(angle)
+
+                        Dim splitY As Double =
+                            center.Y +
+                            radius * Math.Sin(angle)
+
+                        Dim splitLocations As New List(
+                            Of (X As Double, Y As Double)) From {
+                                (splitX, splitY)
+                            }
+
+                        Dim preparedLocations As List(
+                            Of (X As Double, Y As Double)) = Nothing
+
+                        Dim prepared As Boolean =
+                            Geometry2D.TryPrepareCircleSplitLocations(
+                                center.X,
+                                center.Y,
+                                radius,
+                                isClockwise,
+                                splitLocations,
+                                preparedLocations)
+
+                        Dim checks As New List(
+                            Of (Description As String,
+                                Success As Boolean))
+
+                        checks.Add((
+                            "Source closure correct",
+                            originalClosure = closedPath))
+
+                        checks.Add((
+                            "Circle locations prepared",
+                            prepared AndAlso
+                            preparedLocations IsNot Nothing))
+
+                        If prepared AndAlso
+                           preparedLocations IsNot Nothing Then
+
+                            checks.Add((
+                                "Exactly two split locations",
+                                preparedLocations.Count = 2))
+
+                            Dim builtSegments As List(
+                                Of ArcSegment2D) = Nothing
+
+                            Dim built As Boolean =
+                                Geometry2D.TryBuildCircleSplitSegments(
+                                    center.X,
+                                    center.Y,
+                                    radius,
+                                    isClockwise,
+                                    preparedLocations,
+                                    builtSegments)
+
+                            checks.Add((
+                                "Circle split constructed",
+                                built AndAlso
+                                builtSegments IsNot Nothing))
+
+                            If built AndAlso
+                               builtSegments IsNot Nothing Then
+
+                                checks.Add((
+                                    "Exactly two replacement arcs",
+                                    builtSegments.Count = 2))
+
+                                Dim replacements As New List(
+                                    Of IPathSegment)
+
+                                For Each segment As ArcSegment2D In builtSegments
+
+                                    replacements.Add(segment)
+
+                                Next
+
+                                Dim result As Path2D =
+                                    PrepareSplitManufacturingPath(
+                                        source,
+                                        1,
+                                        replacements)
+
+                                checks.Add((
+                                    "Replacement path constructed",
+                                    result IsNot Nothing))
+
+                                If result IsNot Nothing Then
+
+                                    Dim resultSegments =
+                                        result.Segments.ToList()
+
+                                    checks.Add((
+                                        "New path reference",
+                                        Not Object.ReferenceEquals(
+                                            source, result)))
+
+                                    checks.Add((
+                                        "Correct segment count",
+                                        resultSegments.Count =
+                                        originalSegments.Count + 1))
+
+                                    checks.Add((
+                                        "Geometric closure preserved",
+                                        result.IsClosed =
+                                        originalClosure))
+
+                                    '------------------------
+                                    ' Original path unchanged.
+                                    '------------------------
+
+                                    Dim currentOriginal =
+                                        source.Segments.ToList()
+
+                                    Dim originalUnchanged As Boolean =
+                                        currentOriginal.Count =
+                                        originalSegments.Count
+
+                                    If originalUnchanged Then
+
+                                        For i As Integer = 0 To originalSegments.Count - 1
+
+                                            If Not Object.ReferenceEquals(
+                                                originalSegments(i),
+                                                currentOriginal(i)) Then
+
+                                                originalUnchanged = False
+
+                                            End If
+
+                                        Next
+
+                                    End If
+
+                                    checks.Add((
+                                        "Original path preserved",
+                                        originalUnchanged))
+
+                                    checks.Add((
+                                        "Original circle preserved",
+                                        target.CenterD.X = center.X AndAlso
+                                        target.CenterD.Y = center.Y AndAlso
+                                        target.Radius = radius AndAlso
+                                        target.StartAngle = 0.0R AndAlso
+                                        target.EndAngle =
+                                        direction * 2.0R * Math.PI AndAlso
+                                        target.IsClockwise = isClockwise))
+
+                                    '------------------------
+                                    ' Combined path length.
+                                    '------------------------
+
+                                    Dim originalLength As Double = 0.0R
+                                    Dim resultLength As Double = 0.0R
+
+                                    For Each segment As IPathSegment In originalSegments
+
+                                        originalLength += segment.Length
+
+                                    Next
+
+                                    For Each segment As IPathSegment In resultSegments
+
+                                        resultLength += segment.Length
+
+                                    Next
+
+                                    checks.Add((
+                                        "Combined path length preserved",
+                                        Math.Abs(
+                                            originalLength -
+                                            resultLength) <= tolerance))
+
+                                    If resultSegments.Count =
+                                       originalSegments.Count + 1 AndAlso
+                                       replacements.Count = 2 Then
+
+                                        checks.Add((
+                                            "Preceding line reference",
+                                            Object.ReferenceEquals(
+                                                precedingLine,
+                                                resultSegments(0))))
+
+                                        checks.Add((
+                                            "Following line reference",
+                                            Object.ReferenceEquals(
+                                                followingLine,
+                                                resultSegments(3))))
+
+                                        If closedPath Then
+
+                                            checks.Add((
+                                                "Closing line reference",
+                                                Object.ReferenceEquals(
+                                                    originalSegments(3),
+                                                    resultSegments(4))))
+
+                                        End If
+
+                                        '--------------------
+                                        ' Replacement arcs.
+                                        '--------------------
+
+                                        Dim combinedArcLength As Double = 0.0R
+                                        Dim combinedSweep As Double = 0.0R
+
+                                        For i As Integer = 0 To 1
+
+                                            Dim resultArc As ArcSegment2D =
+                                                TryCast(
+                                                    resultSegments(i + 1),
+                                                    ArcSegment2D)
+
+                                            checks.Add((
+                                                "Replacement arc type",
+                                                resultArc IsNot Nothing))
+
+                                            If resultArc IsNot Nothing Then
+
+                                                checks.Add((
+                                                    "Replacement arc reference",
+                                                    Object.ReferenceEquals(
+                                                        replacements(i),
+                                                        resultArc)))
+
+                                                checks.Add((
+                                                    "Circle center preserved",
+                                                    resultArc.CenterD.X =
+                                                    center.X AndAlso
+                                                    resultArc.CenterD.Y =
+                                                    center.Y))
+
+                                                checks.Add((
+                                                    "Circle radius preserved",
+                                                    resultArc.Radius =
+                                                    radius))
+
+                                                checks.Add((
+                                                    "Circle direction preserved",
+                                                    resultArc.IsClockwise =
+                                                    isClockwise))
+
+                                                checks.Add((
+                                                    "Positive arc length",
+                                                    resultArc.Length > 0.0R))
+
+                                                combinedArcLength +=
+                                                    resultArc.Length
+
+                                                combinedSweep +=
+                                                    Geometry2D.GetDirectedArcSweep(
+                                                        resultArc.StartAngle,
+                                                        resultArc.EndAngle,
+                                                        resultArc.IsClockwise)
+
+                                            End If
+
+                                        Next
+
+                                        checks.Add((
+                                            "Circumference preserved",
+                                            Math.Abs(
+                                                combinedArcLength -
+                                                2.0R * Math.PI * radius) <=
+                                            tolerance))
+
+                                        checks.Add((
+                                            "Full circle sweep preserved",
+                                            Math.Abs(
+                                                combinedSweep -
+                                                2.0R * Math.PI) <=
+                                            tolerance))
+
+                                        '--------------------
+                                        ' Seam preservation.
+                                        '--------------------
+
+                                        Dim firstReplacement As IPathSegment =
+                                            resultSegments(1)
+
+                                        Dim lastReplacement As IPathSegment =
+                                            resultSegments(2)
+
+                                        checks.Add((
+                                            "Original start seam preserved",
+                                            Math.Abs(
+                                                firstReplacement.StartPointD.X -
+                                                seam.X) <= tolerance AndAlso
+                                            Math.Abs(
+                                                firstReplacement.StartPointD.Y -
+                                                seam.Y) <= tolerance))
+
+                                        checks.Add((
+                                            "Original end seam preserved",
+                                            Math.Abs(
+                                                lastReplacement.EndPointD.X -
+                                                seam.X) <= tolerance AndAlso
+                                            Math.Abs(
+                                                lastReplacement.EndPointD.Y -
+                                                seam.Y) <= tolerance))
+
+                                        checks.Add((
+                                            "Requested split location preserved",
+                                            Math.Abs(
+                                                firstReplacement.EndPointD.X -
+                                                splitX) <= tolerance AndAlso
+                                            Math.Abs(
+                                                firstReplacement.EndPointD.Y -
+                                                splitY) <= tolerance))
+
+                                        '--------------------
+                                        ' Path continuity.
+                                        '--------------------
+
+                                        Dim continuous As Boolean = True
+
+                                        For i As Integer = 0 To resultSegments.Count - 2
+
+                                            Dim p1 As PointD =
+                                                resultSegments(i).EndPointD
+
+                                            Dim p2 As PointD =
+                                                resultSegments(i + 1).StartPointD
+
+                                            If Math.Abs(p1.X - p2.X) >
+                                               tolerance OrElse
+                                               Math.Abs(p1.Y - p2.Y) >
+                                               tolerance Then
+
+                                                continuous = False
+
+                                            End If
+
+                                        Next
+
+                                        If closedPath Then
+
+                                            Dim p1 As PointD =
+                                                resultSegments(
+                                                    resultSegments.Count - 1).
+                                                    EndPointD
+
+                                            Dim p2 As PointD =
+                                                resultSegments(0).StartPointD
+
+                                            If Math.Abs(p1.X - p2.X) >
+                                               tolerance OrElse
+                                               Math.Abs(p1.Y - p2.Y) >
+                                               tolerance Then
+
+                                                continuous = False
+
+                                            End If
+
+                                        End If
+
+                                        checks.Add((
+                                            "Path continuity preserved",
+                                            continuous))
+
+                                    End If
+
+                                End If
+
+                            End If
+
+                        End If
+
+                        Dim caseDescription As String =
+                            $"Closed={closedPath}, " &
+                            $"CW={isClockwise}, " &
+                            $"Radius={radius}, " &
+                            $"Split={splitDegrees}"
+
+                        For Each check In checks
+
+                            If check.Success Then
+
+                                passed += 1
+
+                                Debug.WriteLine(
+                                    $"PASS: {caseDescription} - " &
+                                    check.Description)
+
+                            Else
+
+                                failed += 1
+
+                                Debug.WriteLine(
+                                    $"FAIL: {caseDescription} - " &
+                                    check.Description)
+
+                            End If
+
+                        Next
+
+                    Next
+
+                Next
+
+            Next
+
+        Next
+
+        Debug.WriteLine("")
+        Debug.WriteLine(
+            "SPLIT MANUFACTURING PATH - GROUP C1 SUMMARY")
+
+        Debug.WriteLine($"Passed: {passed}")
+        Debug.WriteLine($"Failed: {failed}")
+        Debug.WriteLine("")
+
+    End Sub
+
+    Public Sub TestSplitManufacturingPathCircleConnectivity()
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Const tolerance As Double = 0.000000001R
+
+        Debug.WriteLine("")
+        Debug.WriteLine(
+            "SPLIT MANUFACTURING PATH - GROUP C2")
+
+        For Each isClockwise As Boolean In {False, True}
+
+            For Each radius As Double In {0.5R, 5.0R, 25.0R}
+
+                For Each precedingMode As Integer In {0, 1, 2, 3}
+
+                    For Each followingMode As Integer In {0, 1, 2, 3}
+
+                        '--------------------------------
+                        ' Mode 0 = No adjacent segment.
+                        ' Mode 1 = Disconnected segment.
+                        ' Mode 2 = Connected to old seam.
+                        ' Mode 3 = Connected to new seam.
+                        '--------------------------------
+
+                        If precedingMode = 0 AndAlso
+                           followingMode = 0 Then
+
+                            Continue For
+
+                        End If
+
+                        Dim center As New PointD(
+                            20.0R, 30.0R)
+
+                        Dim direction As Double =
+                            If(isClockwise, -1.0R, 1.0R)
+
+                        Dim target As New ArcSegment2D(
+                            center,
+                            radius,
+                            0.0R,
+                            direction * 2.0R * Math.PI,
+                            isClockwise)
+
+                        Dim oldSeam As PointD =
+                            target.StartPointD
+
+                        Dim splitLocations As New List(
+                            Of (X As Double, Y As Double)) From {
+                                (center.X, center.Y + radius),
+                                (center.X, center.Y - radius)
+                            }
+
+                        Dim preparedLocations As List(
+                            Of (X As Double, Y As Double)) = Nothing
+
+                        Dim prepared As Boolean =
+                            Geometry2D.TryPrepareCircleSplitLocations(
+                                center.X,
+                                center.Y,
+                                radius,
+                                isClockwise,
+                                splitLocations,
+                                preparedLocations)
+
+                        Dim checks As New List(
+                            Of (Description As String,
+                                Success As Boolean))
+
+                        checks.Add((
+                            "Circle locations prepared",
+                            prepared AndAlso
+                            preparedLocations IsNot Nothing))
+
+                        If prepared AndAlso
+                           preparedLocations IsNot Nothing Then
+
+                            Dim builtSegments As List(
+                                Of ArcSegment2D) = Nothing
+
+                            Dim built As Boolean =
+                                Geometry2D.TryBuildCircleSplitSegments(
+                                    center.X,
+                                    center.Y,
+                                    radius,
+                                    isClockwise,
+                                    preparedLocations,
+                                    builtSegments)
+
+                            checks.Add((
+                                "Circle replacement constructed",
+                                built AndAlso
+                                builtSegments IsNot Nothing AndAlso
+                                builtSegments.Count = 2))
+
+                            If built AndAlso
+                               builtSegments IsNot Nothing AndAlso
+                               builtSegments.Count = 2 Then
+
+                                Dim newSeam As PointD =
+                                    builtSegments(0).StartPointD
+
+                                checks.Add((
+                                    "Replacement seam differs from original",
+                                    Not Path2D.PointsEqual(
+                                        oldSeam,
+                                        newSeam)))
+
+                                Dim source As New Path2D()
+
+                                Dim precedingLine As LineSegment2D =
+                                    Nothing
+
+                                Dim followingLine As LineSegment2D =
+                                    Nothing
+
+                                '------------------------
+                                ' Preceding segment.
+                                '------------------------
+
+                                If precedingMode <> 0 Then
+
+                                    Dim precedingEnd As PointD
+
+                                    Select Case precedingMode
+
+                                        Case 1
+
+                                            precedingEnd =
+                                                New PointD(
+                                                    center.X + radius + 10.0R,
+                                                    center.Y - 10.0R)
+
+                                        Case 2
+
+                                            precedingEnd = oldSeam
+
+                                        Case 3
+
+                                            precedingEnd = newSeam
+
+                                    End Select
+
+                                    precedingLine =
+                                        New LineSegment2D(
+                                            New PointD(
+                                                precedingEnd.X + 5.0R,
+                                                precedingEnd.Y - 5.0R),
+                                            precedingEnd)
+
+                                    source.Add(precedingLine)
+
+                                End If
+
+                                Dim targetIndex As Integer =
+                                    If(precedingMode = 0, 0, 1)
+
+                                source.Add(target)
+
+                                '------------------------
+                                ' Following segment.
+                                '------------------------
+
+                                If followingMode <> 0 Then
+
+                                    Dim followingStart As PointD
+
+                                    Select Case followingMode
+
+                                        Case 1
+
+                                            followingStart =
+                                                New PointD(
+                                                    center.X + radius + 10.0R,
+                                                    center.Y + 10.0R)
+
+                                        Case 2
+
+                                            followingStart = oldSeam
+
+                                        Case 3
+
+                                            followingStart = newSeam
+
+                                    End Select
+
+                                    followingLine =
+                                        New LineSegment2D(
+                                            followingStart,
+                                            New PointD(
+                                                followingStart.X + 5.0R,
+                                                followingStart.Y + 5.0R))
+
+                                    source.Add(followingLine)
+
+                                End If
+
+                                Dim originalSegments =
+                                    source.Segments.ToList()
+
+                                Dim originalClosure As Boolean =
+                                    source.IsClosed
+
+                                Dim replacements As New List(
+                                    Of IPathSegment)
+
+                                For Each segment As ArcSegment2D In builtSegments
+
+                                    replacements.Add(segment)
+
+                                Next
+
+                                '------------------------
+                                ' Determine expected result.
+                                '------------------------
+
+                                Dim expectedSuccess As Boolean =
+                                    precedingMode <= 1 AndAlso
+                                    followingMode <= 1
+
+                                Dim result As Path2D =
+                                    PrepareSplitManufacturingPath(
+                                        source,
+                                        targetIndex,
+                                        replacements)
+
+                                checks.Add((
+                                    "Expected acceptance or rejection",
+                                    (result IsNot Nothing) =
+                                    expectedSuccess))
+
+                                '------------------------
+                                ' Source must remain unchanged
+                                ' for acceptance and rejection.
+                                '------------------------
+
+                                Dim currentOriginal =
+                                    source.Segments.ToList()
+
+                                checks.Add((
+                                    "Original segment count preserved",
+                                    currentOriginal.Count =
+                                    originalSegments.Count))
+
+                                Dim originalUnchanged As Boolean =
+                                    currentOriginal.Count =
+                                    originalSegments.Count
+
+                                If originalUnchanged Then
+
+                                    For i As Integer = 0 To originalSegments.Count - 1
+
+                                        If Not Object.ReferenceEquals(
+                                            originalSegments(i),
+                                            currentOriginal(i)) Then
+
+                                            originalUnchanged = False
+
+                                        End If
+
+                                    Next
+
+                                End If
+
+                                checks.Add((
+                                    "Original segment references preserved",
+                                    originalUnchanged))
+
+                                checks.Add((
+                                    "Original closure preserved",
+                                    source.IsClosed =
+                                    originalClosure))
+
+                                checks.Add((
+                                    "Original circle geometry preserved",
+                                    target.CenterD.X = center.X AndAlso
+                                    target.CenterD.Y = center.Y AndAlso
+                                    target.Radius = radius AndAlso
+                                    target.StartAngle = 0.0R AndAlso
+                                    target.EndAngle =
+                                    direction * 2.0R * Math.PI AndAlso
+                                    target.IsClockwise = isClockwise))
+
+                                '------------------------
+                                ' Validate accepted result.
+                                '------------------------
+
+                                If result IsNot Nothing Then
+
+                                    Dim resultSegments =
+                                        result.Segments.ToList()
+
+                                    checks.Add((
+                                        "New path reference",
+                                        Not Object.ReferenceEquals(
+                                            source,
+                                            result)))
+
+                                    checks.Add((
+                                        "Correct replacement segment count",
+                                        resultSegments.Count =
+                                        originalSegments.Count + 1))
+
+                                    checks.Add((
+                                        "Path closure preserved",
+                                        result.IsClosed =
+                                        originalClosure))
+
+                                    If resultSegments.Count =
+                                       originalSegments.Count + 1 Then
+
+                                        checks.Add((
+                                            "First replacement reference",
+                                            Object.ReferenceEquals(
+                                                resultSegments(targetIndex),
+                                                replacements(0))))
+
+                                        checks.Add((
+                                            "Second replacement reference",
+                                            Object.ReferenceEquals(
+                                                resultSegments(targetIndex + 1),
+                                                replacements(1))))
+
+                                        If precedingLine IsNot Nothing Then
+
+                                            checks.Add((
+                                                "Preceding segment preserved",
+                                                Object.ReferenceEquals(
+                                                    resultSegments(0),
+                                                    precedingLine)))
+
+                                            checks.Add((
+                                                "Preceding contour boundary preserved",
+                                                Not Path2D.PointsEqual(
+                                                    precedingLine.EndPointD,
+                                                    replacements(0).StartPointD)))
+
+                                        End If
+
+                                        If followingLine IsNot Nothing Then
+
+                                            checks.Add((
+                                                "Following segment preserved",
+                                                Object.ReferenceEquals(
+                                                    resultSegments(
+                                                        resultSegments.Count - 1),
+                                                    followingLine)))
+
+                                            checks.Add((
+                                                "Following contour boundary preserved",
+                                                Not Path2D.PointsEqual(
+                                                    replacements(1).EndPointD,
+                                                    followingLine.StartPointD)))
+
+                                        End If
+
+                                    End If
+
+                                    checks.Add((
+                                        "Replacement circle internally connected",
+                                        Path2D.PointsEqual(
+                                            replacements(0).EndPointD,
+                                            replacements(1).StartPointD)))
+
+                                    checks.Add((
+                                        "Replacement circle closed",
+                                        Path2D.PointsEqual(
+                                            replacements(1).EndPointD,
+                                            replacements(0).StartPointD)))
+
+                                    checks.Add((
+                                        "Circumference preserved",
+                                        Math.Abs(
+                                            replacements(0).Length +
+                                            replacements(1).Length -
+                                            target.Length) <= tolerance))
+
+                                End If
+
+                            End If
+
+                        End If
+
+                        Dim caseDescription As String =
+                            $"CW={isClockwise}, " &
+                            $"Radius={radius}, " &
+                            $"Preceding={precedingMode}, " &
+                            $"Following={followingMode}"
+
+                        For Each check In checks
+
+                            If check.Success Then
+
+                                passed += 1
+
+                                Debug.WriteLine(
+                                    $"PASS: {caseDescription} - " &
+                                    check.Description)
+
+                            Else
+
+                                failed += 1
+
+                                Debug.WriteLine(
+                                    $"FAIL: {caseDescription} - " &
+                                    check.Description)
+
+                            End If
+
+                        Next
+
+                    Next
+
+                Next
+
+            Next
+
+        Next
+
+        Debug.WriteLine("")
+        Debug.WriteLine(
+            "SPLIT MANUFACTURING PATH - GROUP C2 SUMMARY")
+
+        Debug.WriteLine($"Passed: {passed}")
+        Debug.WriteLine($"Failed: {failed}")
+        Debug.WriteLine("")
+
+    End Sub
+
+    Public Sub TestSplitManufacturingPathCircleClosure()
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Const tolerance As Double = 0.000000001R
+
+        Debug.WriteLine("")
+        Debug.WriteLine(
+            "SPLIT MANUFACTURING PATH - GROUP C3")
+
+        For Each isClockwise As Boolean In {False, True}
+
+            For Each radius As Double In {0.5R, 5.0R, 25.0R}
+
+                For Each seamDegrees As Double In {0.0R, 45.0R, 90.0R, 180.0R, 270.0R}
+
+                    For Each targetPosition As Integer In {0, 1, 2}
+
+                        Dim center As New PointD(
+                            20.0R, 30.0R)
+
+                        Dim direction As Double =
+                            If(isClockwise, -1.0R, 1.0R)
+
+                        Dim startAngle As Double =
+                            seamDegrees * Math.PI / 180.0R
+
+                        Dim endAngle As Double =
+                            startAngle +
+                            direction * 2.0R * Math.PI
+
+                        Dim target As New ArcSegment2D(
+                            center,
+                            radius,
+                            startAngle,
+                            endAngle,
+                            isClockwise)
+
+                        '--------------------------------
+                        ' Independent closed contours.
+                        '--------------------------------
+
+                        Dim contourA As New ArcSegment2D(
+                            New PointD(-100.0R, -100.0R),
+                            10.0R,
+                            0.0R,
+                            2.0R * Math.PI,
+                            False)
+
+                        Dim contourB As New ArcSegment2D(
+                            New PointD(100.0R, 100.0R),
+                            15.0R,
+                            0.0R,
+                            -2.0R * Math.PI,
+                            True)
+
+                        Dim source As New Path2D()
+
+                        Select Case targetPosition
+
+                            Case 0
+
+                                source.Add(target)
+                                source.Add(contourA)
+                                source.Add(contourB)
+
+                            Case 1
+
+                                source.Add(contourA)
+                                source.Add(target)
+                                source.Add(contourB)
+
+                            Case 2
+
+                                source.Add(contourA)
+                                source.Add(contourB)
+                                source.Add(target)
+
+                        End Select
+
+                        Dim originalSegments =
+                            source.Segments.ToList()
+
+                        Dim checks As New List(
+                            Of (Description As String,
+                                Success As Boolean))
+
+                        checks.Add((
+                            "Original path closed",
+                            source.IsClosed))
+
+                        '--------------------------------
+                        ' Split at two noncanonical
+                        ' circle locations.
+                        '--------------------------------
+
+                        Dim splitLocations As New List(
+                            Of (X As Double, Y As Double)) From {
+                                (center.X, center.Y + radius),
+                                (center.X, center.Y - radius)
+                            }
+
+                        Dim preparedLocations As List(
+                            Of (X As Double, Y As Double)) = Nothing
+
+                        Dim prepared As Boolean =
+                            Geometry2D.TryPrepareCircleSplitLocations(
+                                center.X,
+                                center.Y,
+                                radius,
+                                isClockwise,
+                                splitLocations,
+                                preparedLocations)
+
+                        checks.Add((
+                            "Split locations prepared",
+                            prepared AndAlso
+                            preparedLocations IsNot Nothing))
+
+                        If prepared AndAlso
+                           preparedLocations IsNot Nothing Then
+
+                            Dim builtSegments As List(
+                                Of ArcSegment2D) = Nothing
+
+                            Dim built As Boolean =
+                                Geometry2D.TryBuildCircleSplitSegments(
+                                    center.X,
+                                    center.Y,
+                                    radius,
+                                    isClockwise,
+                                    preparedLocations,
+                                    builtSegments)
+
+                            checks.Add((
+                                "Replacement arcs constructed",
+                                built AndAlso
+                                builtSegments IsNot Nothing AndAlso
+                                builtSegments.Count = 2))
+
+                            If built AndAlso
+                               builtSegments IsNot Nothing AndAlso
+                               builtSegments.Count = 2 Then
+
+                                Dim replacements As New List(
+                                    Of IPathSegment)
+
+                                replacements.Add(builtSegments(0))
+                                replacements.Add(builtSegments(1))
+
+                                Dim result As Path2D =
+                                    PrepareSplitManufacturingPath(
+                                        source,
+                                        targetPosition,
+                                        replacements)
+
+                                checks.Add((
+                                    "Replacement accepted",
+                                    result IsNot Nothing))
+
+                                If result IsNot Nothing Then
+
+                                    Dim resultSegments =
+                                        result.Segments.ToList()
+
+                                    checks.Add((
+                                        "New path reference",
+                                        Not Object.ReferenceEquals(
+                                            source,
+                                            result)))
+
+                                    checks.Add((
+                                        "Result contains four segments",
+                                        resultSegments.Count = 4))
+
+                                    checks.Add((
+                                        "All contours remain closed",
+                                        result.IsClosed))
+
+                                    If resultSegments.Count = 4 Then
+
+                                        checks.Add((
+                                            "First replacement in correct position",
+                                            Object.ReferenceEquals(
+                                                resultSegments(targetPosition),
+                                                replacements(0))))
+
+                                        checks.Add((
+                                            "Second replacement in correct position",
+                                            Object.ReferenceEquals(
+                                                resultSegments(targetPosition + 1),
+                                                replacements(1))))
+
+                                        '----------------
+                                        ' Preserve all
+                                        ' unaffected refs.
+                                        '----------------
+
+                                        For i As Integer = 0 To originalSegments.Count - 1
+
+                                            If i = targetPosition Then
+                                                Continue For
+                                            End If
+
+                                            Dim resultIndex As Integer =
+                                                If(i < targetPosition,
+                                                   i,
+                                                   i + 1)
+
+                                            checks.Add((
+                                                $"Unaffected segment {i} preserved",
+                                                Object.ReferenceEquals(
+                                                    originalSegments(i),
+                                                    resultSegments(resultIndex))))
+
+                                        Next
+
+                                    End If
+
+                                    checks.Add((
+                                        "Replacement arcs connected",
+                                        Path2D.PointsEqual(
+                                            replacements(0).EndPointD,
+                                            replacements(1).StartPointD)))
+
+                                    checks.Add((
+                                        "Replacement circle closed",
+                                        Path2D.PointsEqual(
+                                            replacements(1).EndPointD,
+                                            replacements(0).StartPointD)))
+
+                                    checks.Add((
+                                        "Circumference preserved",
+                                        Math.Abs(
+                                            replacements(0).Length +
+                                            replacements(1).Length -
+                                            target.Length) <= tolerance))
+
+                                    Dim totalSweep As Double =
+                                        Geometry2D.GetDirectedArcSweep(
+                                            builtSegments(0).StartAngle,
+                                            builtSegments(0).EndAngle,
+                                            builtSegments(0).IsClockwise) +
+                                        Geometry2D.GetDirectedArcSweep(
+                                            builtSegments(1).StartAngle,
+                                            builtSegments(1).EndAngle,
+                                            builtSegments(1).IsClockwise)
+
+                                    checks.Add((
+                                        "Combined sweep preserved",
+                                        Math.Abs(
+                                            totalSweep -
+                                            2.0R * Math.PI) <= tolerance))
+
+                                    '--------------------
+                                    ' Verify independent
+                                    ' contour boundaries.
+                                    '--------------------
+
+                                    If resultSegments.Count = 4 Then
+
+                                        Dim connectedBoundaries As Integer = 0
+
+                                        For i As Integer = 0 To resultSegments.Count - 2
+
+                                            If Path2D.PointsEqual(
+                                                resultSegments(i).EndPointD,
+                                                resultSegments(i + 1).StartPointD) Then
+
+                                                connectedBoundaries += 1
+
+                                            End If
+
+                                        Next
+
+                                        checks.Add((
+                                            "Exactly one internal connection",
+                                            connectedBoundaries = 1))
+
+                                    End If
+
+                                End If
+
+                            End If
+
+                        End If
+
+                        '--------------------------------
+                        ' Original path remains intact.
+                        '--------------------------------
+
+                        Dim currentOriginal =
+                            source.Segments.ToList()
+
+                        checks.Add((
+                            "Original segment count preserved",
+                            currentOriginal.Count = 3))
+
+                        checks.Add((
+                            "Original path remains closed",
+                            source.IsClosed))
+
+                        Dim originalUnchanged As Boolean =
+                            currentOriginal.Count =
+                            originalSegments.Count
+
+                        If originalUnchanged Then
+
+                            For i As Integer = 0 To originalSegments.Count - 1
+
+                                If Not Object.ReferenceEquals(
+                                    originalSegments(i),
+                                    currentOriginal(i)) Then
+
+                                    originalUnchanged = False
+
+                                End If
+
+                            Next
+
+                        End If
+
+                        checks.Add((
+                            "Original references preserved",
+                            originalUnchanged))
+
+                        checks.Add((
+                            "Original circle geometry preserved",
+                            target.CenterD.X = center.X AndAlso
+                            target.CenterD.Y = center.Y AndAlso
+                            target.Radius = radius AndAlso
+                            target.StartAngle = startAngle AndAlso
+                            target.EndAngle = endAngle AndAlso
+                            target.IsClockwise = isClockwise))
+
+                        Dim caseDescription As String =
+                            $"CW={isClockwise}, " &
+                            $"Radius={radius}, " &
+                            $"Seam={seamDegrees}, " &
+                            $"Position={targetPosition}"
+
+                        For Each check In checks
+
+                            If check.Success Then
+
+                                passed += 1
+
+                                Debug.WriteLine(
+                                    $"PASS: {caseDescription} - " &
+                                    check.Description)
+
+                            Else
+
+                                failed += 1
+
+                                Debug.WriteLine(
+                                    $"FAIL: {caseDescription} - " &
+                                    check.Description)
+
+                            End If
+
+                        Next
+
+                    Next
+
+                Next
+
+            Next
+
+        Next
+
+        Debug.WriteLine("")
+        Debug.WriteLine(
+            "SPLIT MANUFACTURING PATH - GROUP C3 SUMMARY")
+
+        Debug.WriteLine($"Passed: {passed}")
+        Debug.WriteLine($"Failed: {failed}")
+        Debug.WriteLine("")
+
+    End Sub
+
+    Public Sub TestSplitManufacturingContourPath()
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Debug.WriteLine("")
+        Debug.WriteLine(
+            "SPLIT MANUFACTURING PATH - GROUP D")
+
+        For Each isClosed As Boolean In {False, True}
+
+            For Each isLogicallyClosed As Boolean In {False, True}
+
+                For Each isSelected As Boolean In {False, True}
+
+                    For Each isHovered As Boolean In {False, True}
+
+                        For Each indexAngle As Double? In New Double?() {Nothing, 0.0R, 45.0R, 90.0R, 270.0R}
+
+                            For Each targetIndex As Integer In {0, 1, 2}
+
+                                '--------------------------------
+                                ' Construct original path.
+                                '--------------------------------
+
+                                Dim source As New Path2D()
+
+                                source.Add(
+                                    New LineSegment2D(
+                                        New PointD(0.0R, 0.0R),
+                                        New PointD(10.0R, 0.0R)))
+
+                                source.Add(
+                                    New LineSegment2D(
+                                        New PointD(10.0R, 0.0R),
+                                        New PointD(10.0R, 10.0R)))
+
+                                source.Add(
+                                    New LineSegment2D(
+                                        New PointD(10.0R, 10.0R),
+                                        New PointD(0.0R, 10.0R)))
+
+                                If isClosed Then
+
+                                    source.Add(
+                                        New LineSegment2D(
+                                            New PointD(0.0R, 10.0R),
+                                            New PointD(0.0R, 0.0R)))
+
+                                End If
+
+                                '--------------------------------
+                                ' Construct manufacturing contour.
+                                '--------------------------------
+
+                                Dim contour As New ContourFeature With {
+                                    .ID = 125,
+                                    .Description = "Split Group D",
+                                    .ToolSetupMemberID = 37,
+                                    .OverLap = 0.125R,
+                                    .DOff = 2,
+                                    .ToolIndexAngle = indexAngle,
+                                    .IsLogicallyClosed = isLogicallyClosed,
+                                    .IsSelected = isSelected,
+                                    .IsHovered = isHovered,
+                                    .Path = source
+                                }
+
+                                Dim originalFeatureType =
+                                    contour.FeatureType
+
+                                Dim originalSegments =
+                                    source.Segments.ToList()
+
+                                Dim target As LineSegment2D =
+                                    DirectCast(
+                                        originalSegments(targetIndex),
+                                        LineSegment2D)
+
+                                Dim originalStart As PointD =
+                                    target.StartPointD
+
+                                Dim originalEnd As PointD =
+                                    target.EndPointD
+
+                                Dim midpoint As New PointD(
+                                    (originalStart.X + originalEnd.X) / 2.0R,
+                                    (originalStart.Y + originalEnd.Y) / 2.0R)
+
+                                Dim replacements As New List(
+                                    Of IPathSegment) From {
+                                        New LineSegment2D(
+                                            originalStart,
+                                            midpoint),
+                                        New LineSegment2D(
+                                            midpoint,
+                                            originalEnd)
+                                    }
+
+                                Dim checks As New List(
+                                    Of (Description As String,
+                                        Success As Boolean))
+
+                                checks.Add((
+                                    "Original geometric closure",
+                                    source.IsClosed = isClosed))
+
+                                '--------------------------------
+                                ' Prepare replacement path.
+                                '--------------------------------
+
+                                Dim result As Path2D =
+                                    PrepareSplitManufacturingContourPath(
+                                        contour,
+                                        targetIndex,
+                                        replacements)
+
+                                checks.Add((
+                                    "Replacement path prepared",
+                                    result IsNot Nothing))
+
+                                '--------------------------------
+                                ' Verify contour metadata.
+                                '--------------------------------
+
+                                checks.Add((
+                                    "Feature ID preserved",
+                                    contour.ID = 125))
+
+                                checks.Add((
+                                    "Description preserved",
+                                    contour.Description =
+                                    "Split Group D"))
+
+                                checks.Add((
+                                    "Feature type preserved",
+                                    contour.FeatureType =
+                                    originalFeatureType))
+
+                                checks.Add((
+                                    "Tool setup member preserved",
+                                    contour.ToolSetupMemberID = 37))
+
+                                checks.Add((
+                                    "Overlap preserved",
+                                    contour.OverLap = 0.125R))
+
+                                checks.Add((
+                                    "DOff preserved",
+                                    contour.DOff = 2))
+
+                                checks.Add((
+                                    "Tool index angle preserved",
+                                    Nullable.Equals(
+                                        contour.ToolIndexAngle,
+                                        indexAngle)))
+
+                                checks.Add((
+                                    "Logical closure preserved",
+                                    contour.IsLogicallyClosed =
+                                    isLogicallyClosed))
+
+                                checks.Add((
+                                    "Selection state preserved",
+                                    contour.IsSelected =
+                                    isSelected))
+
+                                checks.Add((
+                                    "Hover state preserved",
+                                    contour.IsHovered =
+                                    isHovered))
+
+                                checks.Add((
+                                    "Original path reference preserved",
+                                    Object.ReferenceEquals(
+                                        contour.Path,
+                                        source)))
+
+                                '--------------------------------
+                                ' Verify original path integrity.
+                                '--------------------------------
+
+                                Dim currentOriginal =
+                                    source.Segments.ToList()
+
+                                checks.Add((
+                                    "Original segment count preserved",
+                                    currentOriginal.Count =
+                                    originalSegments.Count))
+
+                                checks.Add((
+                                    "Original geometric closure preserved",
+                                    source.IsClosed = isClosed))
+
+                                Dim originalUnchanged As Boolean =
+                                    currentOriginal.Count =
+                                    originalSegments.Count
+
+                                If originalUnchanged Then
+
+                                    For i As Integer = 0 To originalSegments.Count - 1
+
+                                        If Not Object.ReferenceEquals(
+                                            originalSegments(i),
+                                            currentOriginal(i)) Then
+
+                                            originalUnchanged = False
+
+                                        End If
+
+                                    Next
+
+                                End If
+
+                                checks.Add((
+                                    "Original segment references preserved",
+                                    originalUnchanged))
+
+                                checks.Add((
+                                    "Original target start preserved",
+                                    target.StartPointD.X = originalStart.X AndAlso
+                                    target.StartPointD.Y = originalStart.Y))
+
+                                checks.Add((
+                                    "Original target end preserved",
+                                    target.EndPointD.X = originalEnd.X AndAlso
+                                    target.EndPointD.Y = originalEnd.Y))
+
+                                '--------------------------------
+                                ' Verify prepared replacement.
+                                '--------------------------------
+
+                                If result IsNot Nothing Then
+
+                                    Dim resultSegments =
+                                        result.Segments.ToList()
+
+                                    checks.Add((
+                                        "Replacement path is independent",
+                                        Not Object.ReferenceEquals(
+                                            source,
+                                            result)))
+
+                                    checks.Add((
+                                        "Replacement segment count",
+                                        resultSegments.Count =
+                                        originalSegments.Count + 1))
+
+                                    checks.Add((
+                                        "Replacement geometric closure",
+                                        result.IsClosed = isClosed))
+
+                                    If resultSegments.Count =
+                                       originalSegments.Count + 1 Then
+
+                                        checks.Add((
+                                            "First replacement reference",
+                                            Object.ReferenceEquals(
+                                                resultSegments(targetIndex),
+                                                replacements(0))))
+
+                                        checks.Add((
+                                            "Second replacement reference",
+                                            Object.ReferenceEquals(
+                                                resultSegments(targetIndex + 1),
+                                                replacements(1))))
+
+                                        Dim unaffectedPreserved As Boolean =
+                                            True
+
+                                        For i As Integer = 0 To originalSegments.Count - 1
+
+                                            If i = targetIndex Then
+                                                Continue For
+                                            End If
+
+                                            Dim resultIndex As Integer =
+                                                If(i < targetIndex,
+                                                   i,
+                                                   i + 1)
+
+                                            If Not Object.ReferenceEquals(
+                                                originalSegments(i),
+                                                resultSegments(resultIndex)) Then
+
+                                                unaffectedPreserved = False
+
+                                            End If
+
+                                        Next
+
+                                        checks.Add((
+                                            "Unaffected segment references preserved",
+                                            unaffectedPreserved))
+
+                                    End If
+
+                                    checks.Add((
+                                        "Replacement combined length preserved",
+                                        Math.Abs(
+                                            replacements(0).Length +
+                                            replacements(1).Length -
+                                            target.Length) <= 0.000000001R))
+
+                                End If
+
+                                Dim angleDescription As String =
+                                    If(indexAngle.HasValue,
+                                       indexAngle.GetValueOrDefault().ToString(),
+                                       "Nothing")
+
+                                Dim caseDescription As String =
+                                    $"Closed={isClosed}, " &
+                                    $"Logical={isLogicallyClosed}, " &
+                                    $"Selected={isSelected}, " &
+                                    $"Hovered={isHovered}, " &
+                                    $"Angle={angleDescription}, " &
+                                    $"Target={targetIndex}"
+
+                                For Each check In checks
+
+                                    If check.Success Then
+
+                                        passed += 1
+
+                                        Debug.WriteLine(
+                                            $"PASS: {caseDescription} - " &
+                                            check.Description)
+
+                                    Else
+
+                                        failed += 1
+
+                                        Debug.WriteLine(
+                                            $"FAIL: {caseDescription} - " &
+                                            check.Description)
+
+                                    End If
+
+                                Next
+
+                            Next
+
+                        Next
+
+                    Next
+
+                Next
+
+            Next
+
+        Next
+
+        Debug.WriteLine("")
+        Debug.WriteLine(
+            "SPLIT MANUFACTURING PATH - GROUP D SUMMARY")
+
+        Debug.WriteLine($"Passed: {passed}")
+        Debug.WriteLine($"Failed: {failed}")
+        Debug.WriteLine("")
+
+    End Sub
 
 
 End Module

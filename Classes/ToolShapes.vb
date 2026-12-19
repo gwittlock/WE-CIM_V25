@@ -220,6 +220,8 @@ Namespace ToolShapes
 
         Private ReadOnly _segments As New List(Of IPathSegment)
 
+        Public Const ConnectivityTolerance As Double = 0.000001R
+
         Public Sub Add(segment As IPathSegment)
             _segments.Add(segment)
         End Sub
@@ -248,7 +250,7 @@ Namespace ToolShapes
                     Return False
                 End If
 
-                Const tolerance As Double = 0.000001
+                Const tolerance As Double = ConnectivityTolerance
 
                 ' Start of the current contour.
                 Dim contourStart As PointD =
@@ -314,20 +316,20 @@ Namespace ToolShapes
             End Get
         End Property
 
-        Private Shared Function PointsEqual(
+        Public Shared Function PointsEqual(
     p1 As PointD,
     p2 As PointD,
-    tolerance As Double) As Boolean
+    Optional tolerance As Double = ConnectivityTolerance) As Boolean
 
             Dim dx As Double =
-                CDbl(p1.X) - CDbl(p2.X)
+        CDbl(p1.X) - CDbl(p2.X)
 
             Dim dy As Double =
-                CDbl(p1.Y) - CDbl(p2.Y)
+        CDbl(p1.Y) - CDbl(p2.Y)
 
             Return Math.Sqrt(
-                dx * dx +
-                dy * dy) <= tolerance
+        dx * dx +
+        dy * dy) <= tolerance
 
         End Function
     End Class

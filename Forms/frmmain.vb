@@ -7651,6 +7651,12 @@ Public Class frmMain
         modEdit.TestSplitManufacturingArcConstruction()
         modEdit.TestSplitManufacturingCircleConstruction()
         modEdit.TestSplitManufacturingInvalidConstruction()
+        modEdit.TestSplitManufacturingPathLines()
+        modEdit.TestSplitManufacturingPathArcs()
+        modEdit.TestSplitManufacturingPathCircles()
+        modEdit.TestSplitManufacturingPathCircleConnectivity()
+        modEdit.TestSplitManufacturingPathCircleClosure()
+        modEdit.TestSplitManufacturingContourPath()
 
 
 
