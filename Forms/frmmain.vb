@@ -7641,10 +7641,22 @@ Public Class frmMain
         modEdit.TestSplitPartArcConstruction()
         modEdit.TestSplitPartCircleConstruction()
         modEdit.TestSplitPartConstructionInvalidInputs()
+        modEdit.TestSplitProfileLineArcTraversal()
+        modEdit.TestSplitProfileCircleTraversal()
+        modEdit.TestSplitProfileLineMembership()
+        modEdit.TestSplitProfileArcMembership()
+        modEdit.TestSplitProfileCircleMembership()
+        modEdit.TestSplitProfileInvalidMembership()
+        modEdit.TestSplitManufacturingLineConstruction()
+        modEdit.TestSplitManufacturingArcConstruction()
+        modEdit.TestSplitManufacturingCircleConstruction()
+        modEdit.TestSplitManufacturingInvalidConstruction()
+
 
 
 
     End Sub
+
 
     Private Sub TestHoleArrangementDefinitions()
 

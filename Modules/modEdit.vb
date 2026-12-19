@@ -11904,6 +11904,3297 @@ Public Module modEdit
 
     End Function
 
+    Private Function PrepareSplitProfileSegments(
+    originalSegment As GeoProfileSegment,
+    replacementEntities As IReadOnlyList(Of GeoEntity)
+) As List(Of GeoProfileSegment)
+
+        If originalSegment Is Nothing OrElse
+        originalSegment.Entity Is Nothing OrElse
+        replacementEntities Is Nothing OrElse
+        replacementEntities.Count < 2 Then
+
+            Return Nothing
+
+        End If
+
+        Dim originalEntity As GeoEntity =
+        originalSegment.Entity
+
+        Dim reverseTraversal As Boolean
+
+        '====================================================
+        ' Determine the required traversal direction.
+        '====================================================
+
+        If TypeOf originalEntity Is GeoLine Then
+
+            For Each entity As GeoEntity In replacementEntities
+
+                If Not TypeOf entity Is GeoLine Then
+                    Return Nothing
+                End If
+
+            Next
+
+            reverseTraversal = originalSegment.Reversed
+
+        ElseIf TypeOf originalEntity Is GeoArc Then
+
+            Dim originalArc As GeoArc =
+            DirectCast(originalEntity, GeoArc)
+
+            For Each entity As GeoEntity In replacementEntities
+
+                Dim arc As GeoArc = TryCast(entity, GeoArc)
+
+                If arc Is Nothing OrElse
+                arc.IsClockwise <> originalArc.IsClockwise Then
+
+                    Return Nothing
+
+                End If
+
+            Next
+
+            reverseTraversal = originalSegment.Reversed
+
+        ElseIf TypeOf originalEntity Is GeoCircle Then
+
+            Dim originalCircle As GeoCircle =
+            DirectCast(originalEntity, GeoCircle)
+
+            If replacementEntities.Count <> 2 Then
+                Return Nothing
+            End If
+
+            For Each entity As GeoEntity In replacementEntities
+
+                Dim arc As GeoArc = TryCast(entity, GeoArc)
+
+                If arc Is Nothing OrElse
+                arc.IsClockwise <> originalCircle.IsClockwise Then
+
+                    Return Nothing
+
+                End If
+
+            Next
+
+            ' For a complete GeoCircle:
+            ' Reversed = False means CCW.
+            ' Reversed = True means CW.
+            '
+            ' For a GeoArc:
+            ' Reversed is relative to its native direction.
+
+            reverseTraversal =
+            originalSegment.Reversed Xor
+            originalCircle.IsClockwise
+
+        Else
+
+            Return Nothing
+
+        End If
+
+        '====================================================
+        ' Prepare replacement profile segments.
+        '====================================================
+
+        Dim results As New List(Of GeoProfileSegment)
+
+        If reverseTraversal Then
+
+            For i As Integer =
+            replacementEntities.Count - 1 To 0 Step -1
+
+                results.Add(
+                New GeoProfileSegment With {
+                    .Entity = replacementEntities(i),
+                    .Reversed = True
+                })
+
+            Next
+
+        Else
+
+            For i As Integer =
+            0 To replacementEntities.Count - 1
+
+                results.Add(
+                New GeoProfileSegment With {
+                    .Entity = replacementEntities(i),
+                    .Reversed = False
+                })
+
+            Next
+
+        End If
+
+        Return results
+
+    End Function
+
+    Private Function TryPrepareSplitProfileMembership(
+    profile As GeoProfile,
+    original As GeoEntity,
+    replacementEntities As IReadOnlyList(Of GeoEntity),
+    ByRef preparedEntities As List(Of GeoEntity),
+    ByRef preparedSegments As List(Of GeoProfileSegment)
+) As Boolean
+
+        preparedEntities = Nothing
+        preparedSegments = Nothing
+
+        If original Is Nothing OrElse
+        replacementEntities Is Nothing OrElse
+        replacementEntities.Count < 2 Then
+
+            Return False
+
+        End If
+
+        If Not IsSplitProfileMembershipValid(profile) Then
+            Return False
+        End If
+
+        '====================================================
+        ' Locate the original entity and profile segment.
+        '====================================================
+
+        Dim entityIndex As Integer = -1
+        Dim segmentIndex As Integer = -1
+
+        For i As Integer = 0 To profile.Entities.Count - 1
+
+            If profile.Entities(i) Is Nothing Then
+                Return False
+            End If
+
+            If Object.ReferenceEquals(
+            profile.Entities(i), original) Then
+
+                ' Reject duplicate membership.
+
+                If entityIndex >= 0 Then
+                    Return False
+                End If
+
+                entityIndex = i
+
+            End If
+
+        Next
+
+        For i As Integer = 0 To profile.Segments.Count - 1
+
+            Dim segment As GeoProfileSegment =
+            profile.Segments(i)
+
+            If segment Is Nothing OrElse
+            segment.Entity Is Nothing Then
+
+                Return False
+
+            End If
+
+            If Object.ReferenceEquals(
+            segment.Entity, original) Then
+
+                ' Reject duplicate traversal membership.
+
+                If segmentIndex >= 0 Then
+                    Return False
+                End If
+
+                segmentIndex = i
+
+            End If
+
+        Next
+
+        If entityIndex < 0 OrElse segmentIndex < 0 Then
+            Return False
+        End If
+
+        '====================================================
+        ' Validate replacement entity references.
+        '====================================================
+
+        Dim uniqueReplacements As New List(Of GeoEntity)
+
+        For Each entity As GeoEntity In replacementEntities
+
+            If entity Is Nothing OrElse
+            Object.ReferenceEquals(entity, original) Then
+
+                Return False
+
+            End If
+
+            If uniqueReplacements.Any(
+            Function(existing)
+                Return Object.ReferenceEquals(existing, entity)
+            End Function) Then
+
+                Return False
+
+            End If
+
+            If profile.Entities.Any(
+            Function(existing)
+                Return Object.ReferenceEquals(existing, entity)
+            End Function) Then
+
+                Return False
+
+            End If
+
+            uniqueReplacements.Add(entity)
+
+        Next
+
+        '====================================================
+        ' Prepare replacement traversal segments.
+        '====================================================
+
+        Dim replacementSegments As List(Of GeoProfileSegment) =
+        PrepareSplitProfileSegments(
+            profile.Segments(segmentIndex),
+            replacementEntities)
+
+        If replacementSegments Is Nothing Then
+            Return False
+        End If
+
+        '====================================================
+        ' Prepare new collection contents.
+        '
+        ' Do not modify the original collections.
+        '====================================================
+
+        Dim newEntities As New List(Of GeoEntity)(
+        profile.Entities)
+
+        newEntities.RemoveAt(entityIndex)
+
+        newEntities.InsertRange(
+        entityIndex,
+        replacementEntities)
+
+        Dim newSegments As New List(Of GeoProfileSegment)(
+        profile.Segments)
+
+        newSegments.RemoveAt(segmentIndex)
+
+        newSegments.InsertRange(
+        segmentIndex,
+        replacementSegments)
+
+        '====================================================
+        ' Publish the prepared results.
+        '====================================================
+
+        preparedEntities = newEntities
+        preparedSegments = newSegments
+
+        Return True
+
+    End Function
+
+    Private Function TryFindSplitPartProfile(
+    profiles As IEnumerable(Of GeoProfile),
+    original As GeoEntity,
+    ByRef affectedProfile As GeoProfile
+) As Boolean
+
+        affectedProfile = Nothing
+
+        If profiles Is Nothing OrElse
+        original Is Nothing Then
+
+            Return False
+
+        End If
+
+        Dim foundProfile As GeoProfile = Nothing
+
+        For Each profile As GeoProfile In profiles
+
+            If profile Is Nothing OrElse
+            profile.Entities Is Nothing OrElse
+            profile.Segments Is Nothing Then
+
+                Return False
+
+            End If
+
+            Dim entityCount As Integer = 0
+            Dim segmentCount As Integer = 0
+
+            '================================================
+            ' Check entity membership.
+            '================================================
+
+            For Each entity As GeoEntity In profile.Entities
+
+                If Object.ReferenceEquals(entity, original) Then
+
+                    entityCount += 1
+
+                End If
+
+            Next
+
+            '================================================
+            ' Check traversal membership.
+            '================================================
+
+            For Each segment As GeoProfileSegment In profile.Segments
+
+                If segment IsNot Nothing AndAlso
+                Object.ReferenceEquals(
+                    segment.Entity, original) Then
+
+                    segmentCount += 1
+
+                End If
+
+            Next
+
+            '================================================
+            ' Unrelated profile.
+            '================================================
+
+            If entityCount = 0 AndAlso segmentCount = 0 Then
+                Continue For
+            End If
+
+            '================================================
+            ' Reject inconsistent or duplicate membership.
+            '================================================
+
+            If entityCount <> 1 OrElse segmentCount <> 1 Then
+                Return False
+            End If
+
+            '================================================
+            ' Reject multiple-profile ownership.
+            '================================================
+
+            If foundProfile IsNot Nothing Then
+                Return False
+            End If
+
+            foundProfile = profile
+
+        Next
+
+        '====================================================
+        ' Publish the result only after successful validation.
+        '
+        ' Nothing is valid for standalone PartGeo.
+        '====================================================
+
+        affectedProfile = foundProfile
+
+        Return True
+
+    End Function
+
+    Private Function IsSplitProfileMembershipValid(
+    profile As GeoProfile
+) As Boolean
+
+        If profile Is Nothing OrElse
+        profile.Entities Is Nothing OrElse
+        profile.Segments Is Nothing Then
+
+            Return False
+
+        End If
+
+        If profile.Entities.Count = 0 OrElse
+        profile.Entities.Count <> profile.Segments.Count Then
+
+            Return False
+
+        End If
+
+        Dim entityReferences As New List(Of GeoEntity)
+        Dim segmentReferences As New List(Of GeoEntity)
+
+        '====================================================
+        ' Validate entity membership.
+        '====================================================
+
+        For Each entity As GeoEntity In profile.Entities
+
+            If entity Is Nothing Then
+                Return False
+            End If
+
+            If entityReferences.Any(
+            Function(existing)
+                Return Object.ReferenceEquals(existing, entity)
+            End Function) Then
+
+                Return False
+
+            End If
+
+            entityReferences.Add(entity)
+
+        Next
+
+        '====================================================
+        ' Validate traversal membership.
+        '====================================================
+
+        For Each segment As GeoProfileSegment In profile.Segments
+
+            If segment Is Nothing OrElse
+            segment.Entity Is Nothing Then
+
+                Return False
+
+            End If
+
+            Dim entity As GeoEntity = segment.Entity
+
+            ' Every traversal entity must belong to the profile.
+
+            If Not entityReferences.Any(
+            Function(existing)
+                Return Object.ReferenceEquals(existing, entity)
+            End Function) Then
+
+                Return False
+
+            End If
+
+            ' Reject duplicate traversal membership.
+
+            If segmentReferences.Any(
+            Function(existing)
+                Return Object.ReferenceEquals(existing, entity)
+            End Function) Then
+
+                Return False
+
+            End If
+
+            segmentReferences.Add(entity)
+
+        Next
+
+        Return True
+
+    End Function
+
+    Private Function TryPrepareSplitPartProfile(
+    profiles As IEnumerable(Of GeoProfile),
+    original As GeoEntity,
+    replacementEntities As IReadOnlyList(Of GeoEntity),
+    ByRef affectedProfile As GeoProfile,
+    ByRef preparedEntities As List(Of GeoEntity),
+    ByRef preparedSegments As List(Of GeoProfileSegment)
+) As Boolean
+
+        affectedProfile = Nothing
+        preparedEntities = Nothing
+        preparedSegments = Nothing
+
+        If original Is Nothing OrElse
+        replacementEntities Is Nothing OrElse
+        replacementEntities.Count < 2 Then
+
+            Return False
+
+        End If
+
+        '====================================================
+        ' Identify the affected profile, if any.
+        '====================================================
+
+        Dim foundProfile As GeoProfile = Nothing
+
+        If Not TryFindSplitPartProfile(
+        profiles,
+        original,
+        foundProfile) Then
+
+            Return False
+
+        End If
+
+        '====================================================
+        ' Standalone PartGeo.
+        '
+        ' No profile membership changes are required.
+        '====================================================
+
+        If foundProfile Is Nothing Then
+            Return True
+        End If
+
+        '====================================================
+        ' Prepare replacement profile membership.
+        '====================================================
+
+        Dim newEntities As List(Of GeoEntity) = Nothing
+        Dim newSegments As List(Of GeoProfileSegment) = Nothing
+
+        If Not TryPrepareSplitProfileMembership(
+        foundProfile,
+        original,
+        replacementEntities,
+        newEntities,
+        newSegments) Then
+
+            Return False
+
+        End If
+
+        '====================================================
+        ' Publish the successfully prepared results.
+        '====================================================
+
+        affectedProfile = foundProfile
+        preparedEntities = newEntities
+        preparedSegments = newSegments
+
+        Return True
+
+    End Function
+
+    Private Function CreateSplitManufacturingContour(
+    original As ContourFeature,
+    splitSegment As IPathSegment,
+    featureID As Integer
+) As ContourFeature
+
+        If original Is Nothing OrElse
+        splitSegment Is Nothing OrElse
+        featureID <= 0 Then
+
+            Return Nothing
+
+        End If
+
+        If Not TypeOf splitSegment Is LineSegment2D AndAlso
+        Not TypeOf splitSegment Is ArcSegment2D Then
+
+            Return Nothing
+
+        End If
+
+        If Not IsFinite(splitSegment.Length) OrElse
+        splitSegment.Length <= 0.0R Then
+
+            Return Nothing
+
+        End If
+
+        Dim replacementPath As New Path2D()
+
+        replacementPath.Add(splitSegment)
+
+        Dim replacement As New ContourFeature With {
+        .ID = featureID,
+        .Description = original.Description,
+        .FeatureType = original.FeatureType,
+        .ToolSetupMemberID = original.ToolSetupMemberID,
+        .OverLap = original.OverLap,
+        .DOff = original.DOff,
+        .ToolIndexAngle = original.ToolIndexAngle,
+        .Path = replacementPath,
+        .IsLogicallyClosed = False,
+        .IsSelected = False,
+        .IsHovered = False
+    }
+
+        Return replacement
+
+    End Function
+
+
+    Public Sub TestSplitProfileLineArcTraversal()
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Dim check As Action(Of String, Boolean) =
+        Sub(description As String, condition As Boolean)
+
+            If condition Then
+                passed += 1
+                Debug.WriteLine("PASS | " & description)
+            Else
+                failed += 1
+                Debug.WriteLine("FAIL | " & description)
+            End If
+
+        End Sub
+
+        Debug.WriteLine(
+        "===== SPLIT PROFILE LINE/ARC TRAVERSAL TEST =====")
+
+        '====================================================
+        ' Create original Line and Arc.
+        '====================================================
+
+        Dim originalLine As New GeoLine With {
+        .StartPoint = New GeoPoint With {.X = 0, .Y = 0},
+        .EndPoint = New GeoPoint With {.X = 10, .Y = 0}
+    }
+
+        Dim originalCCWArc As New GeoArc With {
+        .Center = New GeoPoint With {.X = 0, .Y = 0},
+        .StartPoint = New GeoPoint With {.X = 5, .Y = 0},
+        .EndPoint = New GeoPoint With {.X = 0, .Y = 5},
+        .Radius = 5,
+        .StartAngle = 0,
+        .EndAngle = 90,
+        .IsClockwise = False
+    }
+
+        Dim originalCWArc As New GeoArc With {
+        .Center = New GeoPoint With {.X = 0, .Y = 0},
+        .StartPoint = New GeoPoint With {.X = 0, .Y = 5},
+        .EndPoint = New GeoPoint With {.X = 5, .Y = 0},
+        .Radius = 5,
+        .StartAngle = 90,
+        .EndAngle = 0,
+        .IsClockwise = True
+    }
+
+        '====================================================
+        ' Prepare three replacement segments for each entity.
+        '====================================================
+
+        Dim lineSegments As New List(Of IPathSegment) From {
+        New LineSegment2D(
+            New PointD(0, 0), New PointD(2, 0)),
+        New LineSegment2D(
+            New PointD(2, 0), New PointD(7, 0)),
+        New LineSegment2D(
+            New PointD(7, 0), New PointD(10, 0))
+    }
+
+        Dim ccwSegments As New List(Of IPathSegment) From {
+        New ArcSegment2D(
+            New PointD(0, 0), 5,
+            0, Math.PI / 6, False),
+        New ArcSegment2D(
+            New PointD(0, 0), 5,
+            Math.PI / 6, Math.PI / 3, False),
+        New ArcSegment2D(
+            New PointD(0, 0), 5,
+            Math.PI / 3, Math.PI / 2, False)
+    }
+
+        Dim cwSegments As New List(Of IPathSegment) From {
+        New ArcSegment2D(
+            New PointD(0, 0), 5,
+            Math.PI / 2, Math.PI / 3, True),
+        New ArcSegment2D(
+            New PointD(0, 0), 5,
+            Math.PI / 3, Math.PI / 6, True),
+        New ArcSegment2D(
+            New PointD(0, 0), 5,
+            Math.PI / 6, 0, True)
+    }
+
+        Dim originals As GeoEntity() = {
+        originalLine,
+        originalCCWArc,
+        originalCWArc
+    }
+
+        Dim segmentSets As List(Of IPathSegment)() = {
+        lineSegments,
+        ccwSegments,
+        cwSegments
+    }
+
+        Dim descriptions As String() = {
+        "Line",
+        "CCW Arc",
+        "CW Arc"
+    }
+
+        '====================================================
+        ' Test forward and reversed traversal.
+        '====================================================
+
+        For entityIndex As Integer = 0 To originals.Length - 1
+
+            Dim original As GeoEntity =
+            originals(entityIndex)
+
+            Dim replacements As List(Of GeoEntity) =
+            PrepareSplitPartGeometry(
+                original,
+                segmentSets(entityIndex))
+
+            check(descriptions(entityIndex) &
+              " replacement construction",
+              replacements IsNot Nothing AndAlso
+              replacements.Count = 3)
+
+            If replacements Is Nothing OrElse
+            replacements.Count <> 3 Then
+
+                Continue For
+
+            End If
+
+            For Each reversed As Boolean In {False, True}
+
+                Dim description As String =
+                descriptions(entityIndex) &
+                If(reversed, " Reversed", " Forward")
+
+                Debug.WriteLine("--- " & description & " ---")
+
+                Dim originalSegment As New GeoProfileSegment With {
+                .Entity = original,
+                .Reversed = reversed
+            }
+
+                Dim originalID As Integer = original.ID
+
+                Dim results As List(Of GeoProfileSegment) =
+                PrepareSplitProfileSegments(
+                    originalSegment,
+                    replacements)
+
+                check(description & " preparation accepted",
+                  results IsNot Nothing)
+
+                If results Is Nothing Then
+                    Continue For
+                End If
+
+                check(description & " segment count",
+                  results.Count = 3)
+
+                If results.Count <> 3 Then
+                    Continue For
+                End If
+
+                For i As Integer = 0 To 2
+
+                    Dim expectedIndex As Integer =
+                    If(reversed, 2 - i, i)
+
+                    check(description &
+                      $" segment {i + 1} entity reference",
+                      Object.ReferenceEquals(
+                          results(i).Entity,
+                          replacements(expectedIndex)))
+
+                    check(description &
+                      $" segment {i + 1} reversal",
+                      results(i).Reversed = reversed)
+
+                    check(description &
+                      $" segment {i + 1} independent object",
+                      Not Object.ReferenceEquals(
+                          results(i), originalSegment))
+
+                Next
+
+                check(description & " original entity retained",
+                  Object.ReferenceEquals(
+                      originalSegment.Entity, original))
+
+                check(description & " original reversal retained",
+                  originalSegment.Reversed = reversed)
+
+                check(description & " original ID unchanged",
+                  original.ID = originalID)
+
+                check(description & " replacement order unchanged",
+                  Object.ReferenceEquals(
+                      replacements(0), results(
+                          If(reversed, 2, 0)).Entity) AndAlso
+                  Object.ReferenceEquals(
+                      replacements(1), results(1).Entity) AndAlso
+                  Object.ReferenceEquals(
+                      replacements(2), results(
+                          If(reversed, 0, 2)).Entity))
+
+            Next
+
+        Next
+
+        Debug.WriteLine("Passed: " & passed.ToString())
+        Debug.WriteLine("Failed: " & failed.ToString())
+        Debug.WriteLine("====================================")
+
+    End Sub
+
+    Public Sub TestSplitProfileCircleTraversal()
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Dim check As Action(Of String, Boolean) =
+        Sub(description As String, condition As Boolean)
+
+            If condition Then
+                passed += 1
+                Debug.WriteLine("PASS | " & description)
+            Else
+                failed += 1
+                Debug.WriteLine("FAIL | " & description)
+            End If
+
+        End Sub
+
+        Const tolerance As Double = 0.000001R
+
+        Debug.WriteLine(
+        "===== SPLIT PROFILE CIRCLE TRAVERSAL TEST =====")
+
+        Dim configurations As (
+        Description As String,
+        FirstParameter As Double,
+        SecondParameter As Double)() = {
+            ("Midpoint", 0.0R, 0.5R),
+            ("Unequal", 0.0R, 0.25R),
+            ("Two Intersections", 0.2R, 0.65R)
+        }
+
+        For Each clockwise As Boolean In {False, True}
+
+            For Each testCase In configurations
+
+                Dim original As New GeoCircle With {
+                .Center = New GeoPoint With {
+                    .X = 10,
+                    .Y = 20
+                },
+                .Radius = 5,
+                .IsClockwise = clockwise
+            }
+
+                Dim originalID As Integer = original.ID
+                Dim originalCenter As GeoPoint = original.Center
+
+                Dim direction As Double =
+                If(clockwise, -1.0R, 1.0R)
+
+                Dim firstAngle As Double =
+                direction *
+                testCase.FirstParameter *
+                2.0R * Math.PI
+
+                Dim secondAngle As Double =
+                direction *
+                testCase.SecondParameter *
+                2.0R * Math.PI
+
+                Dim locations As New List(Of (
+                X As Double,
+                Y As Double)) From {
+                    (
+                        original.Center.X +
+                        original.Radius * Math.Cos(firstAngle),
+                        original.Center.Y +
+                        original.Radius * Math.Sin(firstAngle)
+                    ),
+                    (
+                        original.Center.X +
+                        original.Radius * Math.Cos(secondAngle),
+                        original.Center.Y +
+                        original.Radius * Math.Sin(secondAngle)
+                    )
+                }
+
+                Dim description As String =
+                If(clockwise, "CW", "CCW") &
+                " Circle - " &
+                testCase.Description
+
+                '============================================
+                ' Construct actual Split geometry.
+                '============================================
+
+                Dim arcSegments As List(Of ArcSegment2D) =
+                Nothing
+
+                Dim built As Boolean =
+                Geometry2D.TryBuildCircleSplitSegments(
+                    original.Center.X,
+                    original.Center.Y,
+                    original.Radius,
+                    original.IsClockwise,
+                    locations,
+                    arcSegments)
+
+                check(description & " segment construction",
+                  built AndAlso
+                  arcSegments IsNot Nothing AndAlso
+                  arcSegments.Count = 2)
+
+                If Not built OrElse
+                arcSegments Is Nothing OrElse
+                arcSegments.Count <> 2 Then
+
+                    Continue For
+
+                End If
+
+                Dim splitSegments As New List(Of IPathSegment)
+
+                For Each arc As ArcSegment2D In arcSegments
+                    splitSegments.Add(arc)
+                Next
+
+                Dim replacements As List(Of GeoEntity) =
+                PrepareSplitPartGeometry(
+                    original,
+                    splitSegments)
+
+                check(description & " replacement construction",
+                  replacements IsNot Nothing AndAlso
+                  replacements.Count = 2)
+
+                If replacements Is Nothing OrElse
+                replacements.Count <> 2 Then
+
+                    Continue For
+
+                End If
+
+                '============================================
+                ' Test both profile traversal directions.
+                '============================================
+
+                For Each profileClockwise As Boolean In {
+                False, True}
+
+                    Dim caseDescription As String =
+                    description &
+                    If(profileClockwise,
+                       " - Profile CW",
+                       " - Profile CCW")
+
+                    Debug.WriteLine(
+                    "--- " & caseDescription & " ---")
+
+                    Dim originalSegment As New GeoProfileSegment With {
+                    .Entity = original,
+                    .Reversed = profileClockwise
+                }
+
+                    Dim results As List(Of GeoProfileSegment) =
+                    PrepareSplitProfileSegments(
+                        originalSegment,
+                        replacements)
+
+                    check(caseDescription & " preparation accepted",
+                      results IsNot Nothing)
+
+                    If results Is Nothing Then
+                        Continue For
+                    End If
+
+                    check(caseDescription & " segment count",
+                      results.Count = 2)
+
+                    If results.Count <> 2 Then
+                        Continue For
+                    End If
+
+                    Dim expectedReverse As Boolean =
+                    profileClockwise <> clockwise
+
+                    Dim expectedFirstIndex As Integer =
+                    If(expectedReverse, 1, 0)
+
+                    Dim expectedSecondIndex As Integer =
+                    If(expectedReverse, 0, 1)
+
+                    check(caseDescription & " first entity reference",
+                      Object.ReferenceEquals(
+                          results(0).Entity,
+                          replacements(expectedFirstIndex)))
+
+                    check(caseDescription & " second entity reference",
+                      Object.ReferenceEquals(
+                          results(1).Entity,
+                          replacements(expectedSecondIndex)))
+
+                    check(caseDescription & " first reversal",
+                      results(0).Reversed = expectedReverse)
+
+                    check(caseDescription & " second reversal",
+                      results(1).Reversed = expectedReverse)
+
+                    Dim firstArc As GeoArc =
+                    DirectCast(results(0).Entity, GeoArc)
+
+                    Dim secondArc As GeoArc =
+                    DirectCast(results(1).Entity, GeoArc)
+
+                    Dim firstStart As GeoPoint =
+                    If(results(0).Reversed,
+                       firstArc.EndPoint,
+                       firstArc.StartPoint)
+
+                    Dim firstEnd As GeoPoint =
+                    If(results(0).Reversed,
+                       firstArc.StartPoint,
+                       firstArc.EndPoint)
+
+                    Dim secondStart As GeoPoint =
+                    If(results(1).Reversed,
+                       secondArc.EndPoint,
+                       secondArc.StartPoint)
+
+                    Dim secondEnd As GeoPoint =
+                    If(results(1).Reversed,
+                       secondArc.StartPoint,
+                       secondArc.EndPoint)
+
+                    check(caseDescription & " internal connection",
+                      Object.ReferenceEquals(
+                          firstEnd, secondStart))
+
+                    check(caseDescription & " closing connection",
+                      Object.ReferenceEquals(
+                          secondEnd, firstStart))
+
+                    check(caseDescription & " first traversal direction",
+                      (firstArc.IsClockwise Xor
+                       results(0).Reversed) = profileClockwise)
+
+                    check(caseDescription & " second traversal direction",
+                      (secondArc.IsClockwise Xor
+                       results(1).Reversed) = profileClockwise)
+
+                    check(caseDescription & " circumference preserved",
+                      Math.Abs(
+                          firstArc.ArcLength +
+                          secondArc.ArcLength -
+                          2.0R * Math.PI * original.Radius
+                      ) <= tolerance)
+
+                    check(caseDescription & " center references preserved",
+                      Object.ReferenceEquals(
+                          firstArc.Center, originalCenter) AndAlso
+                      Object.ReferenceEquals(
+                          secondArc.Center, originalCenter))
+
+                    check(caseDescription & " radii preserved",
+                      firstArc.Radius = original.Radius AndAlso
+                      secondArc.Radius = original.Radius)
+
+                    check(caseDescription & " native directions preserved",
+                      firstArc.IsClockwise = clockwise AndAlso
+                      secondArc.IsClockwise = clockwise)
+
+                    check(caseDescription & " original segment unchanged",
+                      Object.ReferenceEquals(
+                          originalSegment.Entity, original) AndAlso
+                      originalSegment.Reversed = profileClockwise)
+
+                    check(caseDescription & " original circle unchanged",
+                      original.ID = originalID AndAlso
+                      Object.ReferenceEquals(
+                          original.Center, originalCenter) AndAlso
+                      original.Center.X = 10 AndAlso
+                      original.Center.Y = 20 AndAlso
+                      original.Radius = 5 AndAlso
+                      original.IsClockwise = clockwise)
+
+                    check(caseDescription & " independent profile segments",
+                      Not Object.ReferenceEquals(
+                          results(0), originalSegment) AndAlso
+                      Not Object.ReferenceEquals(
+                          results(1), originalSegment) AndAlso
+                      Not Object.ReferenceEquals(
+                          results(0), results(1)))
+
+                Next
+
+            Next
+
+        Next
+
+        Debug.WriteLine("Passed: " & passed.ToString())
+        Debug.WriteLine("Failed: " & failed.ToString())
+        Debug.WriteLine("====================================")
+
+    End Sub
+
+    Public Sub TestSplitProfileLineMembership()
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Dim check As Action(Of String, Boolean) =
+        Sub(description As String, condition As Boolean)
+
+            If condition Then
+                passed += 1
+                Debug.WriteLine("PASS | " & description)
+            Else
+                failed += 1
+                Debug.WriteLine("FAIL | " & description)
+            End If
+
+        End Sub
+
+        Debug.WriteLine(
+        "===== SPLIT PROFILE LINE MEMBERSHIP TEST =====")
+
+        For Each reversed As Boolean In {False, True}
+
+            Dim description As String =
+            If(reversed,
+               "Reversed Line",
+               "Forward Line")
+
+            Debug.WriteLine("--- " & description & " ---")
+
+            '============================================
+            ' Construct a rectangular profile.
+            '============================================
+
+            Dim pointA As New GeoPoint With {
+            .X = 0, .Y = 0
+        }
+
+            Dim pointB As New GeoPoint With {
+            .X = 10, .Y = 0
+        }
+
+            Dim pointC As New GeoPoint With {
+            .X = 10, .Y = 5
+        }
+
+            Dim pointD As New GeoPoint With {
+            .X = 0, .Y = 5
+        }
+
+            Dim lineAB As New GeoLine With {
+            .StartPoint = pointA,
+            .EndPoint = pointB
+        }
+
+            Dim target As New GeoLine With {
+            .StartPoint = If(reversed, pointC, pointB),
+            .EndPoint = If(reversed, pointB, pointC)
+        }
+
+            Dim lineCD As New GeoLine With {
+            .StartPoint = pointC,
+            .EndPoint = pointD
+        }
+
+            Dim lineDA As New GeoLine With {
+            .StartPoint = pointD,
+            .EndPoint = pointA
+        }
+
+            Dim segmentAB As New GeoProfileSegment With {
+            .Entity = lineAB,
+            .Reversed = False
+        }
+
+            Dim targetSegment As New GeoProfileSegment With {
+            .Entity = target,
+            .Reversed = reversed
+        }
+
+            Dim segmentCD As New GeoProfileSegment With {
+            .Entity = lineCD,
+            .Reversed = False
+        }
+
+            Dim segmentDA As New GeoProfileSegment With {
+            .Entity = lineDA,
+            .Reversed = False
+        }
+
+            Dim profile As New GeoProfile With {
+            .ID = 100,
+            .IsClosed = True,
+            .SignedArea = 50
+        }
+
+            ' Intentionally different collection ordering.
+
+            profile.Entities.AddRange(
+            New GeoEntity() {
+                lineCD,
+                lineDA,
+                target,
+                lineAB
+            })
+
+            profile.Segments.AddRange(
+            New GeoProfileSegment() {
+                segmentAB,
+                targetSegment,
+                segmentCD,
+                segmentDA
+            })
+
+            Dim originalEntities As List(Of GeoEntity) =
+            profile.Entities
+
+            Dim originalSegments As List(Of GeoProfileSegment) =
+            profile.Segments
+
+            Dim originalID As Integer = profile.ID
+
+            Dim originalArea As Double = profile.SignedArea
+
+            Dim originalClosed As Boolean = profile.IsClosed
+
+            check(description & " original membership valid",
+              IsSplitProfileMembershipValid(profile))
+
+            '============================================
+            ' Construct three replacement lines.
+            '============================================
+
+            Dim startY As Double = target.StartPoint.Y
+            Dim endY As Double = target.EndPoint.Y
+
+            Dim firstY As Double =
+            startY + (endY - startY) * 0.25R
+
+            Dim secondY As Double =
+            startY + (endY - startY) * 0.75R
+
+            Dim splitSegments As New List(Of IPathSegment) From {
+            New LineSegment2D(
+                New PointD(10, startY),
+                New PointD(10, firstY)),
+            New LineSegment2D(
+                New PointD(10, firstY),
+                New PointD(10, secondY)),
+            New LineSegment2D(
+                New PointD(10, secondY),
+                New PointD(10, endY))
+        }
+
+            Dim replacements As List(Of GeoEntity) =
+            PrepareSplitPartGeometry(
+                target,
+                splitSegments)
+
+            check(description & " replacement construction",
+              replacements IsNot Nothing AndAlso
+              replacements.Count = 3)
+
+            If replacements Is Nothing OrElse
+            replacements.Count <> 3 Then
+
+                Continue For
+
+            End If
+
+            '============================================
+            ' Prepare profile membership.
+            '============================================
+
+            Dim profiles As New List(Of GeoProfile) From {
+            profile
+        }
+
+            Dim affectedProfile As GeoProfile = Nothing
+
+            Dim preparedEntities As List(Of GeoEntity) =
+            Nothing
+
+            Dim preparedSegments As List(Of GeoProfileSegment) =
+            Nothing
+
+            Dim prepared As Boolean =
+            TryPrepareSplitPartProfile(
+                profiles,
+                target,
+                replacements,
+                affectedProfile,
+                preparedEntities,
+                preparedSegments)
+
+            check(description & " preparation accepted",
+              prepared)
+
+            check(description & " affected profile reference",
+              Object.ReferenceEquals(
+                  affectedProfile, profile))
+
+            check(description & " prepared entities available",
+              preparedEntities IsNot Nothing)
+
+            check(description & " prepared segments available",
+              preparedSegments IsNot Nothing)
+
+            If Not prepared OrElse
+            preparedEntities Is Nothing OrElse
+            preparedSegments Is Nothing Then
+
+                Continue For
+
+            End If
+
+            check(description & " prepared entity count",
+              preparedEntities.Count = 6)
+
+            check(description & " prepared segment count",
+              preparedSegments.Count = 6)
+
+            If preparedEntities.Count <> 6 OrElse
+            preparedSegments.Count <> 6 Then
+
+                Continue For
+
+            End If
+
+            '============================================
+            ' Verify Entities collection ordering.
+            '============================================
+
+            Dim expectedEntities As GeoEntity() = {
+            lineCD,
+            lineDA,
+            replacements(0),
+            replacements(1),
+            replacements(2),
+            lineAB
+        }
+
+            For i As Integer = 0 To 5
+
+                check(description &
+                  $" prepared entity {i + 1}",
+                  Object.ReferenceEquals(
+                      preparedEntities(i),
+                      expectedEntities(i)))
+
+            Next
+
+            '============================================
+            ' Verify Segments collection ordering.
+            '============================================
+
+            check(description & " preceding segment retained",
+              Object.ReferenceEquals(
+                  preparedSegments(0), segmentAB))
+
+            check(description & " following segment retained",
+              Object.ReferenceEquals(
+                  preparedSegments(4), segmentCD))
+
+            check(description & " final segment retained",
+              Object.ReferenceEquals(
+                  preparedSegments(5), segmentDA))
+
+            For i As Integer = 0 To 2
+
+                Dim expectedIndex As Integer =
+                If(reversed, 2 - i, i)
+
+                check(description &
+                  $" replacement segment {i + 1} reference",
+                  Object.ReferenceEquals(
+                      preparedSegments(i + 1).Entity,
+                      replacements(expectedIndex)))
+
+                check(description &
+                  $" replacement segment {i + 1} reversal",
+                  preparedSegments(i + 1).Reversed =
+                  reversed)
+
+                check(description &
+                  $" replacement segment {i + 1} independent",
+                  Not Object.ReferenceEquals(
+                      preparedSegments(i + 1),
+                      targetSegment))
+
+            Next
+
+            '============================================
+            ' Verify complete traversal connectivity.
+            '============================================
+
+            For i As Integer = 0 To 5
+
+                Dim currentSegment As GeoProfileSegment =
+                preparedSegments(i)
+
+                Dim nextSegment As GeoProfileSegment =
+                preparedSegments((i + 1) Mod 6)
+
+                Dim currentLine As GeoLine =
+                DirectCast(currentSegment.Entity, GeoLine)
+
+                Dim nextLine As GeoLine =
+                DirectCast(nextSegment.Entity, GeoLine)
+
+                Dim currentEnd As GeoPoint =
+                If(currentSegment.Reversed,
+                   currentLine.StartPoint,
+                   currentLine.EndPoint)
+
+                Dim nextStart As GeoPoint =
+                If(nextSegment.Reversed,
+                   nextLine.EndPoint,
+                   nextLine.StartPoint)
+
+                check(description &
+                  $" traversal connection {i + 1}",
+                  Object.ReferenceEquals(
+                      currentEnd, nextStart))
+
+            Next
+
+            '============================================
+            ' Verify prepared membership consistency.
+            '============================================
+
+            Dim verificationProfile As New GeoProfile
+
+            verificationProfile.Entities.AddRange(
+            preparedEntities)
+
+            verificationProfile.Segments.AddRange(
+            preparedSegments)
+
+            check(description & " prepared membership valid",
+              IsSplitProfileMembershipValid(
+                  verificationProfile))
+
+            check(description & " original target removed from entities",
+              Not preparedEntities.Any(
+                  Function(entity)
+                      Return Object.ReferenceEquals(
+                          entity, target)
+                  End Function))
+
+            check(description & " original target removed from segments",
+              Not preparedSegments.Any(
+                  Function(segment)
+                      Return Object.ReferenceEquals(
+                          segment.Entity, target)
+                  End Function))
+
+            '============================================
+            ' Verify original profile remains untouched.
+            '============================================
+
+            check(description & " original entity collection retained",
+              Object.ReferenceEquals(
+                  profile.Entities, originalEntities))
+
+            check(description & " original segment collection retained",
+              Object.ReferenceEquals(
+                  profile.Segments, originalSegments))
+
+            check(description & " prepared entity collection independent",
+              Not Object.ReferenceEquals(
+                  preparedEntities, originalEntities))
+
+            check(description & " prepared segment collection independent",
+              Not Object.ReferenceEquals(
+                  preparedSegments, originalSegments))
+
+            check(description & " original entity count unchanged",
+              profile.Entities.Count = 4)
+
+            check(description & " original segment count unchanged",
+              profile.Segments.Count = 4)
+
+            Dim expectedOriginalEntities As GeoEntity() = {
+            lineCD,
+            lineDA,
+            target,
+            lineAB
+        }
+
+            Dim expectedOriginalSegments As GeoProfileSegment() = {
+            segmentAB,
+            targetSegment,
+            segmentCD,
+            segmentDA
+        }
+
+            For i As Integer = 0 To 3
+
+                check(description &
+                  $" original entity {i + 1} unchanged",
+                  Object.ReferenceEquals(
+                      profile.Entities(i),
+                      expectedOriginalEntities(i)))
+
+                check(description &
+                  $" original segment {i + 1} unchanged",
+                  Object.ReferenceEquals(
+                      profile.Segments(i),
+                      expectedOriginalSegments(i)))
+
+            Next
+
+            check(description & " original profile ID unchanged",
+              profile.ID = originalID)
+
+            check(description & " original signed area unchanged",
+              profile.SignedArea = originalArea)
+
+            check(description & " original closure unchanged",
+              profile.IsClosed = originalClosed)
+
+            check(description & " original target segment unchanged",
+              Object.ReferenceEquals(
+                  targetSegment.Entity, target) AndAlso
+              targetSegment.Reversed = reversed)
+
+            check(description & " original membership still valid",
+              IsSplitProfileMembershipValid(profile))
+
+            check(description & " profile collection unchanged",
+              profiles.Count = 1 AndAlso
+              Object.ReferenceEquals(profiles(0), profile))
+
+        Next
+
+        Debug.WriteLine("Passed: " & passed.ToString())
+        Debug.WriteLine("Failed: " & failed.ToString())
+        Debug.WriteLine("====================================")
+
+    End Sub
+
+    Public Sub TestSplitProfileArcMembership()
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Const tolerance As Double = 0.000001R
+
+        Dim check As Action(Of String, Boolean) =
+        Sub(description As String, condition As Boolean)
+
+            If condition Then
+                passed += 1
+                Debug.WriteLine("PASS | " & description)
+            Else
+                failed += 1
+                Debug.WriteLine("FAIL | " & description)
+            End If
+
+        End Sub
+
+        Debug.WriteLine(
+        "===== SPLIT PROFILE ARC MEMBERSHIP TEST =====")
+
+        For Each clockwise As Boolean In {False, True}
+
+            For Each reversed As Boolean In {False, True}
+
+                For Each closed As Boolean In {False, True}
+
+                    Dim description As String =
+                    If(clockwise, "CW", "CCW") & " / " &
+                    If(reversed, "Reversed", "Forward") & " / " &
+                    If(closed, "Closed", "Open")
+
+                    Debug.WriteLine("--- " & description & " ---")
+
+                    '============================================
+                    ' Construct the original arc.
+                    '============================================
+
+                    Dim center As New GeoPoint With {
+                    .X = 10,
+                    .Y = 10
+                }
+
+                    Const radius As Double = 5.0R
+
+                    Dim direction As Double =
+                    If(clockwise, -1.0R, 1.0R)
+
+                    Dim startAngle As Double = 0.0R
+
+                    Dim endAngle As Double =
+                    direction * Math.PI / 2.0R
+
+                    Dim arcStart As New GeoPoint With {
+                    .X = center.X + radius,
+                    .Y = center.Y
+                }
+
+                    Dim arcEnd As New GeoPoint With {
+                    .X = center.X +
+                         radius * Math.Cos(endAngle),
+                    .Y = center.Y +
+                         radius * Math.Sin(endAngle)
+                }
+
+                    Dim target As New GeoArc With {
+                    .StartPoint = arcStart,
+                    .EndPoint = arcEnd,
+                    .Center = center,
+                    .Radius = radius,
+                    .StartAngle = 0.0R,
+                    .EndAngle = endAngle * 180.0R / Math.PI,
+                    .IsClockwise = clockwise
+                }
+
+                    Dim originalArcID As Integer = target.ID
+
+                    Dim originalArcLength As Double =
+                    target.ArcLength
+
+                    '============================================
+                    ' Construct adjoining geometry.
+                    '============================================
+
+                    Dim traversalStart As GeoPoint =
+                    If(reversed, arcEnd, arcStart)
+
+                    Dim traversalEnd As GeoPoint =
+                    If(reversed, arcStart, arcEnd)
+
+                    Dim precedingLine As New GeoLine With {
+                    .StartPoint = center,
+                    .EndPoint = traversalStart
+                }
+
+                    Dim followingEnd As GeoPoint =
+                    If(closed,
+                       center,
+                       New GeoPoint With {
+                           .X = traversalEnd.X + 2.0R,
+                           .Y = traversalEnd.Y + 3.0R
+                       })
+
+                    Dim followingLine As New GeoLine With {
+                    .StartPoint = traversalEnd,
+                    .EndPoint = followingEnd
+                }
+
+                    Dim precedingSegment As New GeoProfileSegment With {
+                    .Entity = precedingLine,
+                    .Reversed = False
+                }
+
+                    Dim targetSegment As New GeoProfileSegment With {
+                    .Entity = target,
+                    .Reversed = reversed
+                }
+
+                    Dim followingSegment As New GeoProfileSegment With {
+                    .Entity = followingLine,
+                    .Reversed = False
+                }
+
+                    '============================================
+                    ' Construct the original profile.
+                    '============================================
+
+                    Dim signedArea As Double =
+                    If(closed,
+                       direction *
+                       If(reversed, -1.0R, 1.0R) *
+                       Math.PI * radius * radius / 4.0R,
+                       0.0R)
+
+                    Dim profile As New GeoProfile With {
+                    .ID = 200,
+                    .IsClosed = closed,
+                    .SignedArea = signedArea
+                }
+
+                    ' Intentionally different collection ordering.
+
+                    profile.Entities.AddRange(
+                    New GeoEntity() {
+                        followingLine,
+                        target,
+                        precedingLine
+                    })
+
+                    profile.Segments.AddRange(
+                    New GeoProfileSegment() {
+                        precedingSegment,
+                        targetSegment,
+                        followingSegment
+                    })
+
+                    Dim originalEntities As List(Of GeoEntity) =
+                    profile.Entities
+
+                    Dim originalSegments As List(Of GeoProfileSegment) =
+                    profile.Segments
+
+                    check(description & " original membership valid",
+                      IsSplitProfileMembershipValid(profile))
+
+                    '============================================
+                    ' Construct three replacement arc segments.
+                    '============================================
+
+                    Dim firstAngle As Double =
+                    endAngle * 0.25R
+
+                    Dim secondAngle As Double =
+                    endAngle * 0.75R
+
+                    Dim centerD As New PointD(
+                    center.X, center.Y)
+
+                    Dim splitSegments As New List(Of IPathSegment) From {
+                    New ArcSegment2D(
+                        centerD,
+                        radius,
+                        startAngle,
+                        firstAngle,
+                        clockwise),
+                    New ArcSegment2D(
+                        centerD,
+                        radius,
+                        firstAngle,
+                        secondAngle,
+                        clockwise),
+                    New ArcSegment2D(
+                        centerD,
+                        radius,
+                        secondAngle,
+                        endAngle,
+                        clockwise)
+                }
+
+                    Dim replacements As List(Of GeoEntity) =
+                    PrepareSplitPartGeometry(
+                        target,
+                        splitSegments)
+
+                    check(description & " replacement construction",
+                      replacements IsNot Nothing AndAlso
+                      replacements.Count = 3)
+
+                    If replacements Is Nothing OrElse
+                    replacements.Count <> 3 Then
+
+                        Continue For
+
+                    End If
+
+                    '============================================
+                    ' Prepare profile membership.
+                    '============================================
+
+                    Dim profiles As New List(Of GeoProfile) From {
+                    profile
+                }
+
+                    Dim affectedProfile As GeoProfile = Nothing
+
+                    Dim preparedEntities As List(Of GeoEntity) =
+                    Nothing
+
+                    Dim preparedSegments As List(Of GeoProfileSegment) =
+                    Nothing
+
+                    Dim prepared As Boolean =
+                    TryPrepareSplitPartProfile(
+                        profiles,
+                        target,
+                        replacements,
+                        affectedProfile,
+                        preparedEntities,
+                        preparedSegments)
+
+                    check(description & " preparation accepted",
+                      prepared)
+
+                    check(description & " affected profile retained",
+                      Object.ReferenceEquals(
+                          affectedProfile, profile))
+
+                    check(description & " prepared entities available",
+                      preparedEntities IsNot Nothing)
+
+                    check(description & " prepared segments available",
+                      preparedSegments IsNot Nothing)
+
+                    If Not prepared OrElse
+                    preparedEntities Is Nothing OrElse
+                    preparedSegments Is Nothing Then
+
+                        Continue For
+
+                    End If
+
+                    check(description & " prepared entity count",
+                      preparedEntities.Count = 5)
+
+                    check(description & " prepared segment count",
+                      preparedSegments.Count = 5)
+
+                    If preparedEntities.Count <> 5 OrElse
+                    preparedSegments.Count <> 5 Then
+
+                        Continue For
+
+                    End If
+
+                    '============================================
+                    ' Verify Entities ordering.
+                    '============================================
+
+                    Dim expectedEntities As GeoEntity() = {
+                    followingLine,
+                    replacements(0),
+                    replacements(1),
+                    replacements(2),
+                    precedingLine
+                }
+
+                    For i As Integer = 0 To 4
+
+                        check(description &
+                          $" prepared entity {i + 1}",
+                          Object.ReferenceEquals(
+                              preparedEntities(i),
+                              expectedEntities(i)))
+
+                    Next
+
+                    '============================================
+                    ' Verify Segments ordering and arc properties.
+                    '============================================
+
+                    check(description & " preceding segment retained",
+                      Object.ReferenceEquals(
+                          preparedSegments(0),
+                          precedingSegment))
+
+                    check(description & " following segment retained",
+                      Object.ReferenceEquals(
+                          preparedSegments(4),
+                          followingSegment))
+
+                    Dim combinedArcLength As Double = 0.0R
+
+                    Dim effectiveStarts As New List(Of GeoPoint)
+
+                    Dim effectiveEnds As New List(Of GeoPoint)
+
+                    For i As Integer = 0 To 2
+
+                        Dim expectedIndex As Integer =
+                        If(reversed, 2 - i, i)
+
+                        Dim segment As GeoProfileSegment =
+                        preparedSegments(i + 1)
+
+                        check(description &
+                          $" replacement segment {i + 1} reference",
+                          Object.ReferenceEquals(
+                              segment.Entity,
+                              replacements(expectedIndex)))
+
+                        check(description &
+                          $" replacement segment {i + 1} reversal",
+                          segment.Reversed = reversed)
+
+                        check(description &
+                          $" replacement segment {i + 1} independent",
+                          Not Object.ReferenceEquals(
+                              segment, targetSegment))
+
+                        Dim replacementArc As GeoArc =
+                        DirectCast(segment.Entity, GeoArc)
+
+                        check(description &
+                          $" replacement arc {i + 1} center",
+                          Object.ReferenceEquals(
+                              replacementArc.Center,
+                              center))
+
+                        check(description &
+                          $" replacement arc {i + 1} radius",
+                          replacementArc.Radius = radius)
+
+                        check(description &
+                          $" replacement arc {i + 1} native direction",
+                          replacementArc.IsClockwise = clockwise)
+
+                        check(description &
+                          $" replacement arc {i + 1} positive length",
+                          replacementArc.ArcLength > 0.0R)
+
+                        check(description &
+                          $" replacement arc {i + 1} effective direction",
+                          (replacementArc.IsClockwise Xor
+                           segment.Reversed) =
+                          (clockwise Xor reversed))
+
+                        combinedArcLength +=
+                        replacementArc.ArcLength
+
+                        effectiveStarts.Add(
+                        If(segment.Reversed,
+                           replacementArc.EndPoint,
+                           replacementArc.StartPoint))
+
+                        effectiveEnds.Add(
+                        If(segment.Reversed,
+                           replacementArc.StartPoint,
+                           replacementArc.EndPoint))
+
+                    Next
+
+                    check(description & " combined arc length preserved",
+                      Math.Abs(combinedArcLength -
+                               originalArcLength) <= tolerance)
+
+                    check(description & " original arc ID retained",
+                      replacements(0).ID = originalArcID)
+
+                    '============================================
+                    ' Verify complete traversal connectivity.
+                    '============================================
+
+                    check(description & " preceding line connection",
+                      Object.ReferenceEquals(
+                          precedingLine.EndPoint,
+                          effectiveStarts(0)))
+
+                    check(description & " first internal arc connection",
+                      Object.ReferenceEquals(
+                          effectiveEnds(0),
+                          effectiveStarts(1)))
+
+                    check(description & " second internal arc connection",
+                      Object.ReferenceEquals(
+                          effectiveEnds(1),
+                          effectiveStarts(2)))
+
+                    check(description & " following line connection",
+                      Object.ReferenceEquals(
+                          effectiveEnds(2),
+                          followingLine.StartPoint))
+
+                    check(description & " original closure relationship",
+                      Object.ReferenceEquals(
+                          followingLine.EndPoint,
+                          precedingLine.StartPoint) = closed)
+
+                    '============================================
+                    ' Verify prepared membership consistency.
+                    '============================================
+
+                    Dim verificationProfile As New GeoProfile
+
+                    verificationProfile.Entities.AddRange(
+                    preparedEntities)
+
+                    verificationProfile.Segments.AddRange(
+                    preparedSegments)
+
+                    check(description & " prepared membership valid",
+                      IsSplitProfileMembershipValid(
+                          verificationProfile))
+
+                    check(description & " original arc removed from entities",
+                      Not preparedEntities.Any(
+                          Function(entity)
+                              Return Object.ReferenceEquals(
+                                  entity, target)
+                          End Function))
+
+                    check(description & " original arc removed from segments",
+                      Not preparedSegments.Any(
+                          Function(segment)
+                              Return Object.ReferenceEquals(
+                                  segment.Entity, target)
+                          End Function))
+
+                    '============================================
+                    ' Verify original profile remains untouched.
+                    '============================================
+
+                    check(description & " original entity collection retained",
+                      Object.ReferenceEquals(
+                          profile.Entities, originalEntities))
+
+                    check(description & " original segment collection retained",
+                      Object.ReferenceEquals(
+                          profile.Segments, originalSegments))
+
+                    check(description & " prepared entity collection independent",
+                      Not Object.ReferenceEquals(
+                          preparedEntities, originalEntities))
+
+                    check(description & " prepared segment collection independent",
+                      Not Object.ReferenceEquals(
+                          preparedSegments, originalSegments))
+
+                    check(description & " original entity count unchanged",
+                      profile.Entities.Count = 3)
+
+                    check(description & " original segment count unchanged",
+                      profile.Segments.Count = 3)
+
+                    Dim expectedOriginalEntities As GeoEntity() = {
+                    followingLine,
+                    target,
+                    precedingLine
+                }
+
+                    Dim expectedOriginalSegments As GeoProfileSegment() = {
+                    precedingSegment,
+                    targetSegment,
+                    followingSegment
+                }
+
+                    For i As Integer = 0 To 2
+
+                        check(description &
+                          $" original entity {i + 1} unchanged",
+                          Object.ReferenceEquals(
+                              profile.Entities(i),
+                              expectedOriginalEntities(i)))
+
+                        check(description &
+                          $" original segment {i + 1} unchanged",
+                          Object.ReferenceEquals(
+                              profile.Segments(i),
+                              expectedOriginalSegments(i)))
+
+                    Next
+
+                    check(description & " original profile ID unchanged",
+                      profile.ID = 200)
+
+                    check(description & " original signed area unchanged",
+                      profile.SignedArea = signedArea)
+
+                    check(description & " original closure unchanged",
+                      profile.IsClosed = closed)
+
+                    check(description & " original target segment unchanged",
+                      Object.ReferenceEquals(
+                          targetSegment.Entity, target) AndAlso
+                      targetSegment.Reversed = reversed)
+
+                    check(description & " original arc endpoints unchanged",
+                      Object.ReferenceEquals(
+                          target.StartPoint, arcStart) AndAlso
+                      Object.ReferenceEquals(
+                          target.EndPoint, arcEnd))
+
+                    check(description & " original arc geometry unchanged",
+                      Object.ReferenceEquals(
+                          target.Center, center) AndAlso
+                      target.Radius = radius AndAlso
+                      target.StartAngle = 0.0R AndAlso
+                      target.EndAngle =
+                          endAngle * 180.0R / Math.PI AndAlso
+                      target.IsClockwise = clockwise)
+
+                    check(description & " original arc ID unchanged",
+                      target.ID = originalArcID)
+
+                    check(description & " original membership still valid",
+                      IsSplitProfileMembershipValid(profile))
+
+                    check(description & " profile collection unchanged",
+                      profiles.Count = 1 AndAlso
+                      Object.ReferenceEquals(
+                          profiles(0), profile))
+
+                Next
+
+            Next
+
+        Next
+
+        Debug.WriteLine("Passed: " & passed.ToString())
+        Debug.WriteLine("Failed: " & failed.ToString())
+        Debug.WriteLine("====================================")
+
+    End Sub
+
+    Public Sub TestSplitProfileCircleMembership()
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Const tolerance As Double = 0.000001R
+
+        Dim check As Action(Of String, Boolean) =
+        Sub(description As String, condition As Boolean)
+
+            If condition Then
+                passed += 1
+                Debug.WriteLine("PASS | " & description)
+            Else
+                failed += 1
+                Debug.WriteLine("FAIL | " & description)
+            End If
+
+        End Sub
+
+        Debug.WriteLine(
+        "===== SPLIT PROFILE CIRCLE MEMBERSHIP TEST =====")
+
+        Dim configurations As (
+        Description As String,
+        FirstParameter As Double,
+        SecondParameter As Double)() = {
+            ("Midpoint", 0.0R, 0.5R),
+            ("Unequal Arcs", 0.0R, 0.25R),
+            ("Two Intersections", 0.2R, 0.65R)
+        }
+
+        For Each testCase As (
+        Description As String,
+        FirstParameter As Double,
+        SecondParameter As Double) In configurations
+
+            For Each clockwise As Boolean In {False, True}
+
+                For Each profileClockwise As Boolean In {False, True}
+
+                    Dim description As String =
+                    testCase.Description & " / " &
+                    If(clockwise, "CW Circle", "CCW Circle") &
+                    " / " &
+                    If(profileClockwise,
+                       "CW Profile",
+                       "CCW Profile")
+
+                    Debug.WriteLine("--- " & description & " ---")
+
+                    '============================================
+                    ' Construct the original circle.
+                    '============================================
+
+                    Dim center As New GeoPoint With {
+                    .X = 10.0R,
+                    .Y = 20.0R
+                }
+
+                    Const radius As Double = 5.0R
+
+                    Dim target As New GeoCircle With {
+                    .Center = center,
+                    .Radius = radius,
+                    .IsClockwise = clockwise
+                }
+
+                    Dim originalCircleID As Integer =
+                    target.ID
+
+                    Dim originalCircumference As Double =
+                    2.0R * Math.PI * radius
+
+                    '============================================
+                    ' Construct the original circle profile.
+                    '============================================
+
+                    Dim targetSegment As New GeoProfileSegment With {
+                    .Entity = target,
+                    .Reversed = profileClockwise
+                }
+
+                    Dim signedArea As Double =
+                    If(profileClockwise, -1.0R, 1.0R) *
+                    Math.PI * radius * radius
+
+                    Dim profile As New GeoProfile With {
+                    .ID = 300,
+                    .IsClosed = True,
+                    .SignedArea = signedArea
+                }
+
+                    profile.Entities.Add(target)
+                    profile.Segments.Add(targetSegment)
+
+                    Dim originalEntities As List(Of GeoEntity) =
+                    profile.Entities
+
+                    Dim originalSegments As List(Of GeoProfileSegment) =
+                    profile.Segments
+
+                    check(description & " original membership valid",
+                      IsSplitProfileMembershipValid(profile))
+
+                    '============================================
+                    ' Calculate the two split locations.
+                    '============================================
+
+                    Dim direction As Double =
+                    If(clockwise, -1.0R, 1.0R)
+
+                    Dim firstAngle As Double =
+                    direction *
+                    testCase.FirstParameter *
+                    2.0R * Math.PI
+
+                    Dim secondAngle As Double =
+                    direction *
+                    testCase.SecondParameter *
+                    2.0R * Math.PI
+
+                    Dim orderedLocations As New List(Of (
+                    X As Double,
+                    Y As Double)) From {
+                        (
+                            center.X +
+                            radius * Math.Cos(firstAngle),
+                            center.Y +
+                            radius * Math.Sin(firstAngle)
+                        ),
+                        (
+                            center.X +
+                            radius * Math.Cos(secondAngle),
+                            center.Y +
+                            radius * Math.Sin(secondAngle)
+                        )
+                    }
+
+                    '============================================
+                    ' Construct the replacement arc segments.
+                    '============================================
+
+                    Dim arcSegments As List(Of ArcSegment2D) =
+                    Nothing
+
+                    Dim built As Boolean =
+                    Geometry2D.TryBuildCircleSplitSegments(
+                        center.X,
+                        center.Y,
+                        radius,
+                        clockwise,
+                        orderedLocations,
+                        arcSegments)
+
+                    check(description & " circle split segments built",
+                      built AndAlso
+                      arcSegments IsNot Nothing AndAlso
+                      arcSegments.Count = 2)
+
+                    If Not built OrElse
+                    arcSegments Is Nothing OrElse
+                    arcSegments.Count <> 2 Then
+
+                        Continue For
+
+                    End If
+
+                    Dim splitSegments As List(Of IPathSegment) =
+                    arcSegments.Cast(Of IPathSegment)().ToList()
+
+                    Dim replacements As List(Of GeoEntity) =
+                    PrepareSplitPartGeometry(
+                        target,
+                        splitSegments)
+
+                    check(description & " replacement construction",
+                      replacements IsNot Nothing AndAlso
+                      replacements.Count = 2)
+
+                    If replacements Is Nothing OrElse
+                    replacements.Count <> 2 Then
+
+                        Continue For
+
+                    End If
+
+                    '============================================
+                    ' Prepare profile membership.
+                    '============================================
+
+                    Dim profiles As New List(Of GeoProfile) From {
+                    profile
+                }
+
+                    Dim affectedProfile As GeoProfile = Nothing
+
+                    Dim preparedEntities As List(Of GeoEntity) =
+                    Nothing
+
+                    Dim preparedSegments As List(Of GeoProfileSegment) =
+                    Nothing
+
+                    Dim prepared As Boolean =
+                    TryPrepareSplitPartProfile(
+                        profiles,
+                        target,
+                        replacements,
+                        affectedProfile,
+                        preparedEntities,
+                        preparedSegments)
+
+                    check(description & " preparation accepted",
+                      prepared)
+
+                    check(description & " affected profile retained",
+                      Object.ReferenceEquals(
+                          affectedProfile, profile))
+
+                    check(description & " prepared entities available",
+                      preparedEntities IsNot Nothing)
+
+                    check(description & " prepared segments available",
+                      preparedSegments IsNot Nothing)
+
+                    If Not prepared OrElse
+                    preparedEntities Is Nothing OrElse
+                    preparedSegments Is Nothing Then
+
+                        Continue For
+
+                    End If
+
+                    check(description & " prepared entity count",
+                      preparedEntities.Count = 2)
+
+                    check(description & " prepared segment count",
+                      preparedSegments.Count = 2)
+
+                    If preparedEntities.Count <> 2 OrElse
+                    preparedSegments.Count <> 2 Then
+
+                        Continue For
+
+                    End If
+
+                    '============================================
+                    ' Verify native entity ordering.
+                    '============================================
+
+                    check(description & " first entity reference",
+                      Object.ReferenceEquals(
+                          preparedEntities(0),
+                          replacements(0)))
+
+                    check(description & " second entity reference",
+                      Object.ReferenceEquals(
+                          preparedEntities(1),
+                          replacements(1)))
+
+                    check(description & " first entity is an arc",
+                      TypeOf preparedEntities(0) Is GeoArc)
+
+                    check(description & " second entity is an arc",
+                      TypeOf preparedEntities(1) Is GeoArc)
+
+                    If Not TypeOf preparedEntities(0) Is GeoArc OrElse
+                    Not TypeOf preparedEntities(1) Is GeoArc Then
+
+                        Continue For
+
+                    End If
+
+                    '============================================
+                    ' Verify profile traversal and arc properties.
+                    '============================================
+
+                    Dim reverseTraversal As Boolean =
+                    profileClockwise Xor clockwise
+
+                    Dim effectiveStarts As New List(Of GeoPoint)
+
+                    Dim effectiveEnds As New List(Of GeoPoint)
+
+                    Dim combinedArcLength As Double = 0.0R
+
+                    For i As Integer = 0 To 1
+
+                        Dim expectedIndex As Integer =
+                        If(reverseTraversal, 1 - i, i)
+
+                        Dim segment As GeoProfileSegment =
+                        preparedSegments(i)
+
+                        check(description &
+                          $" replacement segment {i + 1} reference",
+                          Object.ReferenceEquals(
+                              segment.Entity,
+                              replacements(expectedIndex)))
+
+                        check(description &
+                          $" replacement segment {i + 1} reversal",
+                          segment.Reversed = reverseTraversal)
+
+                        check(description &
+                          $" replacement segment {i + 1} independent",
+                          Not Object.ReferenceEquals(
+                              segment, targetSegment))
+
+                        Dim replacementArc As GeoArc =
+                        DirectCast(segment.Entity, GeoArc)
+
+                        check(description &
+                          $" replacement arc {i + 1} center",
+                          Object.ReferenceEquals(
+                              replacementArc.Center,
+                              center))
+
+                        check(description &
+                          $" replacement arc {i + 1} radius",
+                          replacementArc.Radius = radius)
+
+                        check(description &
+                          $" replacement arc {i + 1} native direction",
+                          replacementArc.IsClockwise = clockwise)
+
+                        check(description &
+                          $" replacement arc {i + 1} effective direction",
+                          (replacementArc.IsClockwise Xor
+                           segment.Reversed) = profileClockwise)
+
+                        check(description &
+                          $" replacement arc {i + 1} positive length",
+                          replacementArc.ArcLength > 0.0R)
+
+                        combinedArcLength +=
+                        replacementArc.ArcLength
+
+                        effectiveStarts.Add(
+                        If(segment.Reversed,
+                           replacementArc.EndPoint,
+                           replacementArc.StartPoint))
+
+                        effectiveEnds.Add(
+                        If(segment.Reversed,
+                           replacementArc.StartPoint,
+                           replacementArc.EndPoint))
+
+                    Next
+
+                    '============================================
+                    ' Verify complete circle connectivity.
+                    '============================================
+
+                    check(description & " first traversal connection",
+                      Object.ReferenceEquals(
+                          effectiveEnds(0),
+                          effectiveStarts(1)))
+
+                    check(description & " closing traversal connection",
+                      Object.ReferenceEquals(
+                          effectiveEnds(1),
+                          effectiveStarts(0)))
+
+                    check(description & " distinct split junctions",
+                      Not Object.ReferenceEquals(
+                          effectiveStarts(0),
+                          effectiveStarts(1)))
+
+                    check(description & " circumference preserved",
+                      Math.Abs(combinedArcLength -
+                               originalCircumference) <= tolerance)
+
+                    '============================================
+                    ' Verify entity ID retention.
+                    '============================================
+
+                    Dim expectedOriginalIDIndex As Integer =
+                    If(testCase.FirstParameter = 0.0R, 0, 1)
+
+                    check(description & " original circle ID retained",
+                      replacements(expectedOriginalIDIndex).ID =
+                      originalCircleID)
+
+                    check(description & " additional arc has new ID",
+                      replacements(1 - expectedOriginalIDIndex).ID <>
+                      originalCircleID)
+
+                    check(description & " replacement IDs distinct",
+                      replacements(0).ID <>
+                      replacements(1).ID)
+
+                    '============================================
+                    ' Verify prepared membership consistency.
+                    '============================================
+
+                    Dim verificationProfile As New GeoProfile
+
+                    verificationProfile.Entities.AddRange(
+                    preparedEntities)
+
+                    verificationProfile.Segments.AddRange(
+                    preparedSegments)
+
+                    check(description & " prepared membership valid",
+                      IsSplitProfileMembershipValid(
+                          verificationProfile))
+
+                    check(description & " original circle removed from entities",
+                      Not preparedEntities.Any(
+                          Function(entity)
+                              Return Object.ReferenceEquals(
+                                  entity, target)
+                          End Function))
+
+                    check(description & " original circle removed from segments",
+                      Not preparedSegments.Any(
+                          Function(segment)
+                              Return Object.ReferenceEquals(
+                                  segment.Entity, target)
+                          End Function))
+
+                    check(description & " no circle remains in prepared entities",
+                      Not preparedEntities.Any(
+                          Function(entity)
+                              Return TypeOf entity Is GeoCircle
+                          End Function))
+
+                    '============================================
+                    ' Verify original profile remains untouched.
+                    '============================================
+
+                    check(description & " original entity collection retained",
+                      Object.ReferenceEquals(
+                          profile.Entities, originalEntities))
+
+                    check(description & " original segment collection retained",
+                      Object.ReferenceEquals(
+                          profile.Segments, originalSegments))
+
+                    check(description & " prepared entity collection independent",
+                      Not Object.ReferenceEquals(
+                          preparedEntities, originalEntities))
+
+                    check(description & " prepared segment collection independent",
+                      Not Object.ReferenceEquals(
+                          preparedSegments, originalSegments))
+
+                    check(description & " original entity count unchanged",
+                      profile.Entities.Count = 1)
+
+                    check(description & " original segment count unchanged",
+                      profile.Segments.Count = 1)
+
+                    check(description & " original circle reference unchanged",
+                      Object.ReferenceEquals(
+                          profile.Entities(0), target))
+
+                    check(description & " original segment reference unchanged",
+                      Object.ReferenceEquals(
+                          profile.Segments(0), targetSegment))
+
+                    check(description & " original profile ID unchanged",
+                      profile.ID = 300)
+
+                    check(description & " original signed area unchanged",
+                      profile.SignedArea = signedArea)
+
+                    check(description & " original closure unchanged",
+                      profile.IsClosed)
+
+                    check(description & " original target segment unchanged",
+                      Object.ReferenceEquals(
+                          targetSegment.Entity, target) AndAlso
+                      targetSegment.Reversed = profileClockwise)
+
+                    check(description & " original circle center unchanged",
+                      Object.ReferenceEquals(
+                          target.Center, center) AndAlso
+                      target.Center.X = 10.0R AndAlso
+                      target.Center.Y = 20.0R)
+
+                    check(description & " original circle radius unchanged",
+                      target.Radius = radius)
+
+                    check(description & " original circle direction unchanged",
+                      target.IsClockwise = clockwise)
+
+                    check(description & " original circle ID unchanged",
+                      target.ID = originalCircleID)
+
+                    check(description & " original membership still valid",
+                      IsSplitProfileMembershipValid(profile))
+
+                    check(description & " profile collection unchanged",
+                      profiles.Count = 1 AndAlso
+                      Object.ReferenceEquals(
+                          profiles(0), profile))
+
+                Next
+
+            Next
+
+        Next
+
+        Debug.WriteLine("Passed: " & passed.ToString())
+        Debug.WriteLine("Failed: " & failed.ToString())
+        Debug.WriteLine("====================================")
+
+    End Sub
+
+    Public Sub TestSplitProfileInvalidMembership()
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Dim check As Action(Of String, Boolean) =
+        Sub(description As String, condition As Boolean)
+
+            If condition Then
+                passed += 1
+                Debug.WriteLine("PASS | " & description)
+            Else
+                failed += 1
+                Debug.WriteLine("FAIL | " & description)
+            End If
+
+        End Sub
+
+        Debug.WriteLine(
+        "===== SPLIT PROFILE INVALID MEMBERSHIP TEST =====")
+
+        '============================================
+        ' Construct original geometry.
+        '============================================
+
+        Dim startPoint As New GeoPoint With {
+        .X = 0.0R,
+        .Y = 0.0R
+    }
+
+        Dim endPoint As New GeoPoint With {
+        .X = 10.0R,
+        .Y = 0.0R
+    }
+
+        Dim target As New GeoLine With {
+        .StartPoint = startPoint,
+        .EndPoint = endPoint
+    }
+
+        Dim originalID As Integer = target.ID
+
+        Dim splitSegments As New List(Of IPathSegment) From {
+        New LineSegment2D(
+            New PointD(0.0R, 0.0R),
+            New PointD(5.0R, 0.0R)),
+        New LineSegment2D(
+            New PointD(5.0R, 0.0R),
+            New PointD(10.0R, 0.0R))
+    }
+
+        Dim replacements As List(Of GeoEntity) =
+        PrepareSplitPartGeometry(
+            target,
+            splitSegments)
+
+        check("Valid replacement construction",
+          replacements IsNot Nothing AndAlso
+          replacements.Count = 2)
+
+        If replacements Is Nothing OrElse
+        replacements.Count <> 2 Then
+
+            Debug.WriteLine("Passed: " & passed.ToString())
+            Debug.WriteLine("Failed: " & failed.ToString())
+
+            Return
+
+        End If
+
+        Dim targetSegment As New GeoProfileSegment With {
+        .Entity = target,
+        .Reversed = False
+    }
+
+        Dim profile As New GeoProfile With {
+        .ID = 400,
+        .IsClosed = False,
+        .SignedArea = 0.0R
+    }
+
+        profile.Entities.Add(target)
+        profile.Segments.Add(targetSegment)
+
+        Dim originalEntities As List(Of GeoEntity) =
+        profile.Entities
+
+        Dim originalSegments As List(Of GeoProfileSegment) =
+        profile.Segments
+
+        Dim profiles As New List(Of GeoProfile)
+
+        Dim affectedProfile As GeoProfile = Nothing
+
+        Dim preparedEntities As List(Of GeoEntity) =
+        Nothing
+
+        Dim preparedSegments As List(Of GeoProfileSegment) =
+        Nothing
+
+        '============================================
+        ' Rejection verification helper.
+        '
+        ' Seed outputs before each rejected operation
+        ' to verify that stale results are cleared.
+        '============================================
+
+        Dim expectRejected As Action(
+        Of String,
+        IEnumerable(Of GeoProfile),
+        GeoEntity,
+        IReadOnlyList(Of GeoEntity)) =
+        Sub(description As String,
+            candidateProfiles As IEnumerable(Of GeoProfile),
+            candidateTarget As GeoEntity,
+            candidateReplacements As IReadOnlyList(Of GeoEntity))
+
+            affectedProfile = profile
+
+            preparedEntities =
+                New List(Of GeoEntity) From {
+                    target
+                }
+
+            preparedSegments =
+                New List(Of GeoProfileSegment) From {
+                    targetSegment
+                }
+
+            Dim rejectionAccepted As Boolean =
+    TryPrepareSplitPartProfile(
+        candidateProfiles,
+        candidateTarget,
+        candidateReplacements,
+        affectedProfile,
+        preparedEntities,
+        preparedSegments)
+
+            check(description & " rejected",
+      Not rejectionAccepted)
+
+            check(description & " affected profile cleared",
+                  affectedProfile Is Nothing)
+
+            check(description & " prepared entities cleared",
+                  preparedEntities Is Nothing)
+
+            check(description & " prepared segments cleared",
+                  preparedSegments Is Nothing)
+
+        End Sub
+
+        '============================================
+        ' Group D.1 — Standalone geometry.
+        '============================================
+
+        Debug.WriteLine("--- D.1 Standalone Geometry ---")
+
+        Dim accepted As Boolean =
+        TryPrepareSplitPartProfile(
+            profiles,
+            target,
+            replacements,
+            affectedProfile,
+            preparedEntities,
+            preparedSegments)
+
+        check("Standalone geometry accepted",
+          accepted)
+
+        check("Standalone geometry has no affected profile",
+          affectedProfile Is Nothing)
+
+        check("Standalone geometry has no prepared entities",
+          preparedEntities Is Nothing)
+
+        check("Standalone geometry has no prepared segments",
+          preparedSegments Is Nothing)
+
+        check("No profile automatically created",
+          profiles.Count = 0)
+
+        Dim unrelatedLine As New GeoLine With {
+        .StartPoint = New GeoPoint With {
+            .X = 20.0R,
+            .Y = 20.0R
+        },
+        .EndPoint = New GeoPoint With {
+            .X = 30.0R,
+            .Y = 20.0R
+        }
+    }
+
+        Dim unrelatedSegment As New GeoProfileSegment With {
+        .Entity = unrelatedLine,
+        .Reversed = False
+    }
+
+        Dim unrelatedProfile As New GeoProfile With {
+        .ID = 401
+    }
+
+        unrelatedProfile.Entities.Add(unrelatedLine)
+        unrelatedProfile.Segments.Add(unrelatedSegment)
+
+        profiles.Add(unrelatedProfile)
+
+        accepted =
+        TryPrepareSplitPartProfile(
+            profiles,
+            target,
+            replacements,
+            affectedProfile,
+            preparedEntities,
+            preparedSegments)
+
+        check("Standalone geometry with unrelated profile accepted",
+          accepted)
+
+        check("Unrelated profile not selected",
+          affectedProfile Is Nothing)
+
+        check("No unrelated entity membership prepared",
+          preparedEntities Is Nothing)
+
+        check("No unrelated segment membership prepared",
+          preparedSegments Is Nothing)
+
+        check("Unrelated profile unchanged",
+          unrelatedProfile.Entities.Count = 1 AndAlso
+          unrelatedProfile.Segments.Count = 1 AndAlso
+          Object.ReferenceEquals(
+              unrelatedProfile.Entities(0),
+              unrelatedLine) AndAlso
+          Object.ReferenceEquals(
+              unrelatedProfile.Segments(0),
+              unrelatedSegment))
+
+        profiles.Clear()
+        profiles.Add(profile)
+
+        '============================================
+        ' Group D.2 — Missing inputs.
+        '============================================
+
+        Debug.WriteLine("--- D.2 Missing Inputs ---")
+
+        expectRejected(
+        "Missing profile collection",
+        Nothing,
+        target,
+        replacements)
+
+        expectRejected(
+        "Missing target",
+        profiles,
+        Nothing,
+        replacements)
+
+        expectRejected(
+        "Missing replacement collection",
+        profiles,
+        target,
+        Nothing)
+
+        expectRejected(
+        "Empty replacement collection",
+        profiles,
+        target,
+        New List(Of GeoEntity))
+
+        expectRejected(
+        "Single replacement entity",
+        profiles,
+        target,
+        New List(Of GeoEntity) From {
+            replacements(0)
+        })
+
+        '============================================
+        ' Group D.3 — Inconsistent membership.
+        '============================================
+
+        Debug.WriteLine("--- D.3 Inconsistent Membership ---")
+
+        profile.Segments.Clear()
+
+        expectRejected(
+        "Target present only in Entities",
+        profiles,
+        target,
+        replacements)
+
+        check("Missing segment rejection preserves Entities",
+          profile.Entities.Count = 1 AndAlso
+          Object.ReferenceEquals(
+              profile.Entities(0), target))
+
+        check("Missing segment rejection preserves Segments",
+          profile.Segments.Count = 0)
+
+        profile.Segments.Add(targetSegment)
+
+        profile.Entities.Clear()
+
+        expectRejected(
+        "Target present only in Segments",
+        profiles,
+        target,
+        replacements)
+
+        check("Missing entity rejection preserves Entities",
+          profile.Entities.Count = 0)
+
+        check("Missing entity rejection preserves Segments",
+          profile.Segments.Count = 1 AndAlso
+          Object.ReferenceEquals(
+              profile.Segments(0), targetSegment))
+
+        profile.Entities.Add(target)
+
+        profile.Entities.Add(unrelatedLine)
+
+        expectRejected(
+        "Mismatched membership counts",
+        profiles,
+        target,
+        replacements)
+
+        profile.Entities.Remove(unrelatedLine)
+
+        profile.Entities.Add(unrelatedLine)
+
+        profile.Segments.Add(
+        New GeoProfileSegment With {
+            .Entity = New GeoLine(),
+            .Reversed = False
+        })
+
+        expectRejected(
+        "Segment references unrelated entity",
+        profiles,
+        target,
+        replacements)
+
+        profile.Entities.RemoveAt(1)
+        profile.Segments.RemoveAt(1)
+
+        profile.Entities.Add(Nothing)
+        profile.Segments.Add(unrelatedSegment)
+
+        expectRejected(
+        "Null profile entity",
+        profiles,
+        target,
+        replacements)
+
+        profile.Entities.RemoveAt(1)
+        profile.Segments.RemoveAt(1)
+
+        profile.Entities.Add(unrelatedLine)
+        profile.Segments.Add(Nothing)
+
+        expectRejected(
+        "Null profile segment",
+        profiles,
+        target,
+        replacements)
+
+        profile.Entities.RemoveAt(1)
+        profile.Segments.RemoveAt(1)
+
+        profile.Entities.Add(unrelatedLine)
+
+        profile.Segments.Add(
+        New GeoProfileSegment With {
+            .Entity = Nothing,
+            .Reversed = False
+        })
+
+        expectRejected(
+        "Null segment entity",
+        profiles,
+        target,
+        replacements)
+
+        profile.Entities.RemoveAt(1)
+        profile.Segments.RemoveAt(1)
+
+        '============================================
+        ' Group D.4 — Duplicate membership.
+        '============================================
+
+        Debug.WriteLine("--- D.4 Duplicate Membership ---")
+
+        profile.Entities.Add(target)
+
+        expectRejected(
+        "Duplicate target entity",
+        profiles,
+        target,
+        replacements)
+
+        profile.Entities.RemoveAt(1)
+
+        profile.Segments.Add(targetSegment)
+
+        expectRejected(
+        "Duplicate target segment",
+        profiles,
+        target,
+        replacements)
+
+        profile.Segments.RemoveAt(1)
+
+        profile.Entities.Add(unrelatedLine)
+        profile.Entities.Add(unrelatedLine)
+
+        profile.Segments.Add(unrelatedSegment)
+        profile.Segments.Add(unrelatedSegment)
+
+        expectRejected(
+        "Duplicate non-target membership",
+        profiles,
+        target,
+        replacements)
+
+        profile.Entities.RemoveRange(1, 2)
+        profile.Segments.RemoveRange(1, 2)
+
+        '============================================
+        ' Group D.5 — Multiple profile ownership.
+        '============================================
+
+        Debug.WriteLine("--- D.5 Multiple Profile Ownership ---")
+
+        Dim secondProfile As New GeoProfile With {
+        .ID = 402
+    }
+
+        secondProfile.Entities.Add(target)
+
+        secondProfile.Segments.Add(
+        New GeoProfileSegment With {
+            .Entity = target,
+            .Reversed = True
+        })
+
+        profiles.Add(secondProfile)
+
+        expectRejected(
+        "Target belongs to multiple profiles",
+        profiles,
+        target,
+        replacements)
+
+        check("First profile ownership unchanged",
+          profile.Entities.Count = 1 AndAlso
+          Object.ReferenceEquals(
+              profile.Entities(0), target))
+
+        check("Second profile ownership unchanged",
+          secondProfile.Entities.Count = 1 AndAlso
+          Object.ReferenceEquals(
+              secondProfile.Entities(0), target))
+
+        check("Both profiles retained",
+          profiles.Count = 2)
+
+        profiles.Remove(secondProfile)
+
+        profiles.Add(profile)
+
+        expectRejected(
+        "Duplicate profile reference",
+        profiles,
+        target,
+        replacements)
+
+        profiles.RemoveAt(1)
+
+        profiles.Add(Nothing)
+
+        expectRejected(
+        "Null profile reference",
+        profiles,
+        target,
+        replacements)
+
+        profiles.RemoveAt(1)
+
+        '============================================
+        ' Group D.6 — Invalid replacement collections.
+        '============================================
+
+        Debug.WriteLine("--- D.6 Invalid Replacements ---")
+
+        expectRejected(
+        "Null replacement entity",
+        profiles,
+        target,
+        New List(Of GeoEntity) From {
+            replacements(0),
+            Nothing
+        })
+
+        expectRejected(
+        "Duplicate replacement reference",
+        profiles,
+        target,
+        New List(Of GeoEntity) From {
+            replacements(0),
+            replacements(0)
+        })
+
+        expectRejected(
+        "Original target reused as replacement",
+        profiles,
+        target,
+        New List(Of GeoEntity) From {
+            target,
+            replacements(1)
+        })
+
+        expectRejected(
+        "Incorrect replacement geometry type",
+        profiles,
+        target,
+        New List(Of GeoEntity) From {
+            replacements(0),
+            New GeoArc()
+        })
+
+        profile.Entities.Add(unrelatedLine)
+        profile.Segments.Add(unrelatedSegment)
+
+        expectRejected(
+        "Replacement already belongs to profile",
+        profiles,
+        target,
+        New List(Of GeoEntity) From {
+            replacements(0),
+            unrelatedLine
+        })
+
+        profile.Entities.RemoveAt(1)
+        profile.Segments.RemoveAt(1)
+
+        '============================================
+        ' Group D.7 — Recovery and preservation.
+        '============================================
+
+        Debug.WriteLine("--- D.7 Recovery and Preservation ---")
+
+        check("Original entity collection retained",
+          Object.ReferenceEquals(
+              profile.Entities, originalEntities))
+
+        check("Original segment collection retained",
+          Object.ReferenceEquals(
+              profile.Segments, originalSegments))
+
+        check("Original entity count restored",
+          profile.Entities.Count = 1)
+
+        check("Original segment count restored",
+          profile.Segments.Count = 1)
+
+        check("Original target reference retained",
+          Object.ReferenceEquals(
+              profile.Entities(0), target))
+
+        check("Original target segment retained",
+          Object.ReferenceEquals(
+              profile.Segments(0), targetSegment))
+
+        check("Original segment properties unchanged",
+          Object.ReferenceEquals(
+              targetSegment.Entity, target) AndAlso
+          Not targetSegment.Reversed)
+
+        check("Original profile ID unchanged",
+          profile.ID = 400)
+
+        check("Original profile closure unchanged",
+          Not profile.IsClosed)
+
+        check("Original signed area unchanged",
+          profile.SignedArea = 0.0R)
+
+        check("Original target ID unchanged",
+          target.ID = originalID)
+
+        check("Original start point reference unchanged",
+          Object.ReferenceEquals(
+              target.StartPoint, startPoint))
+
+        check("Original end point reference unchanged",
+          Object.ReferenceEquals(
+              target.EndPoint, endPoint))
+
+        check("Original coordinates unchanged",
+          startPoint.X = 0.0R AndAlso
+          startPoint.Y = 0.0R AndAlso
+          endPoint.X = 10.0R AndAlso
+          endPoint.Y = 0.0R)
+
+        check("Original membership valid after restoration",
+          IsSplitProfileMembershipValid(profile))
+
+        accepted =
+        TryPrepareSplitPartProfile(
+            profiles,
+            target,
+            replacements,
+            affectedProfile,
+            preparedEntities,
+            preparedSegments)
+
+        check("Valid preparation succeeds after rejections",
+          accepted)
+
+        check("Correct affected profile returned",
+          Object.ReferenceEquals(
+              affectedProfile, profile))
+
+        check("Correct prepared entity count",
+          preparedEntities IsNot Nothing AndAlso
+          preparedEntities.Count = 2)
+
+        check("Correct prepared segment count",
+          preparedSegments IsNot Nothing AndAlso
+          preparedSegments.Count = 2)
+
+        check("Original profile remains untouched",
+          profile.Entities.Count = 1 AndAlso
+          profile.Segments.Count = 1 AndAlso
+          Object.ReferenceEquals(
+              profile.Entities(0), target) AndAlso
+          Object.ReferenceEquals(
+              profile.Segments(0), targetSegment))
+
+        check("Original profile collection unchanged",
+          profiles.Count = 1 AndAlso
+          Object.ReferenceEquals(
+              profiles(0), profile))
+
+        Debug.WriteLine("Passed: " & passed.ToString())
+        Debug.WriteLine("Failed: " & failed.ToString())
+        Debug.WriteLine("====================================")
+
+    End Sub
+
+
     Public Sub TestSplitPartLineConstruction()
 
         Dim passed As Integer = 0
@@ -13593,6 +16884,2378 @@ Public Module modEdit
         Debug.WriteLine("========================================")
 
     End Sub
+    Private Function PrepareSplitManufacturingGeometry(
+    original As ContourFeature,
+    splitSegments As IReadOnlyList(Of IPathSegment),
+    nextFeatureID As Integer
+) As List(Of ContourFeature)
+
+        If original Is Nothing OrElse
+            original.Path Is Nothing OrElse
+            original.Path.Segments Is Nothing OrElse
+            splitSegments Is Nothing OrElse
+            splitSegments.Count < 2 OrElse
+            original.ID <= 0 OrElse
+            nextFeatureID <= original.ID Then
+
+            Return Nothing
+
+        End If
+
+        Dim originalSegments As List(Of IPathSegment) =
+            original.Path.Segments.ToList()
+
+        ' Independent replacement construction applies
+        ' only to single-segment ManufacturingGeo.
+
+        If originalSegments.Count <> 1 Then
+            Return Nothing
+        End If
+
+        Dim originalSegment As IPathSegment =
+            originalSegments(0)
+
+        If originalSegment Is Nothing Then
+            Return Nothing
+        End If
+
+        If Not IsFinite(originalSegment.Length) OrElse
+            originalSegment.Length <= 0.0R Then
+
+            Return Nothing
+
+        End If
+
+        Dim retainedIDIndex As Integer = 0
+
+        '============================================
+        ' Validate replacement geometry types.
+        '============================================
+
+        If TypeOf originalSegment Is LineSegment2D Then
+
+            For Each splitSegment As IPathSegment In splitSegments
+
+                If Not TypeOf splitSegment Is LineSegment2D Then
+                    Return Nothing
+                End If
+
+            Next
+
+        ElseIf TypeOf originalSegment Is ArcSegment2D Then
+
+            Dim originalArc As ArcSegment2D =
+                DirectCast(originalSegment, ArcSegment2D)
+
+            Dim originalSweep As Double =
+                Geometry2D.GetDirectedArcSweep(
+                    originalArc.StartAngle,
+                    originalArc.EndAngle,
+                    originalArc.IsClockwise)
+
+            If Not IsFinite(originalSweep) OrElse
+                originalSweep <= 0.0R Then
+
+                Return Nothing
+
+            End If
+
+            Dim isCircle As Boolean =
+                originalSweep >=
+                (2.0R * Math.PI) - 0.000000000001R
+
+            If isCircle AndAlso splitSegments.Count <> 2 Then
+                Return Nothing
+            End If
+
+            For Each splitSegment As IPathSegment In splitSegments
+
+                Dim replacementArc As ArcSegment2D =
+                    TryCast(splitSegment, ArcSegment2D)
+
+                If replacementArc Is Nothing Then
+                    Return Nothing
+                End If
+
+                If replacementArc.CenterD.X <> originalArc.CenterD.X OrElse
+                    replacementArc.CenterD.Y <> originalArc.CenterD.Y OrElse
+                    replacementArc.Radius <> originalArc.Radius OrElse
+                    replacementArc.IsClockwise <> originalArc.IsClockwise Then
+
+                    Return Nothing
+
+                End If
+
+            Next
+
+            ' Circle solutions are ordered from the
+            ' canonical 3 o'clock position.
+            '
+            ' When neither split location is at 3 o'clock,
+            ' the second arc contains that position.
+
+            If isCircle Then
+
+                Dim firstArc As ArcSegment2D =
+                    DirectCast(splitSegments(0), ArcSegment2D)
+
+                If firstArc.StartAngle <> 0.0R Then
+                    retainedIDIndex = 1
+                End If
+
+            End If
+
+        Else
+
+            Return Nothing
+
+        End If
+
+        '============================================
+        ' Verify available feature ID range.
+        '============================================
+
+        Dim highestRequiredID As Long =
+            CLng(nextFeatureID) +
+            CLng(splitSegments.Count) - 2L
+
+        If highestRequiredID > Integer.MaxValue Then
+            Return Nothing
+        End If
+
+        '============================================
+        ' Construct independent replacement features.
+        '============================================
+
+        Dim replacements As New List(Of ContourFeature)
+
+        Dim availableID As Long =
+            CLng(nextFeatureID)
+
+        For index As Integer = 0 To splitSegments.Count - 1
+
+            Dim featureID As Integer
+
+            If index = retainedIDIndex Then
+
+                featureID = original.ID
+
+            Else
+
+                featureID = CInt(availableID)
+                availableID += 1L
+
+            End If
+
+            Dim replacement As ContourFeature =
+                CreateSplitManufacturingContour(
+                    original,
+                    splitSegments(index),
+                    featureID)
+
+            If replacement Is Nothing Then
+                Return Nothing
+            End If
+
+            replacements.Add(replacement)
+
+        Next
+
+        Return replacements
+
+    End Function
+
+    Public Sub TestSplitManufacturingLineConstruction()
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Dim check As Action(Of String, Boolean) =
+            Sub(description As String, condition As Boolean)
+
+                If condition Then
+                    passed += 1
+                    Debug.WriteLine("PASS | " & description)
+                Else
+                    failed += 1
+                    Debug.WriteLine("FAIL | " & description)
+                End If
+
+            End Sub
+
+        Debug.WriteLine(
+            "===== SPLIT MANUFACTURING LINE CONSTRUCTION TEST =====")
+
+        For Each reversed As Boolean In {False, True}
+
+            For Each segmentCount As Integer In {2, 3}
+
+                For Each hasIndexAngle As Boolean In {False, True}
+
+                    Dim prefix As String =
+                        If(reversed, "Reversed", "Forward") &
+                        " | Segments=" & segmentCount.ToString() &
+                        " | IndexAngle=" &
+                        If(hasIndexAngle, "Specified", "Nothing")
+
+                    Debug.WriteLine("--- " & prefix & " ---")
+
+                    '============================================
+                    ' Construct original ManufacturingGeo.
+                    '============================================
+
+                    Dim startX As Double =
+                        If(reversed, 20.0R, 10.0R)
+
+                    Dim endX As Double =
+                        If(reversed, 10.0R, 20.0R)
+
+                    Dim originalLine As New LineSegment2D(
+                        New PointD(startX, 5.0R),
+                        New PointD(endX, 5.0R))
+
+                    Dim originalPath As New Path2D()
+
+                    originalPath.Add(originalLine)
+
+                    Dim indexAngle As Double? = Nothing
+
+                    If hasIndexAngle Then
+                        indexAngle = 37.5R
+                    End If
+
+                    Dim original As New ContourFeature With {
+                        .ID = 100,
+                        .Description = "Manufacturing Line",
+                        .FeatureType = MachiningFeatureType.Profile,
+                        .ToolSetupMemberID = 25,
+                        .OverLap = 0.125R,
+                        .DOff = 2,
+                        .ToolIndexAngle = indexAngle,
+                        .Path = originalPath,
+                        .IsLogicallyClosed = False,
+                        .IsSelected = True,
+                        .IsHovered = True
+                    }
+
+                    '============================================
+                    ' Construct validated split solution.
+                    '============================================
+
+                    Dim splitSegments As New List(Of IPathSegment)
+
+                    For index As Integer = 0 To segmentCount - 1
+
+                        Dim parameter1 As Double =
+                            CDbl(index) / CDbl(segmentCount)
+
+                        Dim parameter2 As Double =
+                            CDbl(index + 1) / CDbl(segmentCount)
+
+                        Dim x1 As Double =
+                            startX + (endX - startX) * parameter1
+
+                        Dim x2 As Double =
+                            startX + (endX - startX) * parameter2
+
+                        splitSegments.Add(
+                            New LineSegment2D(
+                                New PointD(x1, 5.0R),
+                                New PointD(x2, 5.0R)))
+
+                    Next
+
+                    Dim replacements As List(Of ContourFeature) =
+                        PrepareSplitManufacturingGeometry(
+                            original,
+                            splitSegments,
+                            500)
+
+                    check(prefix & " | Construction succeeded",
+                          replacements IsNot Nothing)
+
+                    check(prefix & " | Correct replacement count",
+                          replacements IsNot Nothing AndAlso
+                          replacements.Count = segmentCount)
+
+                    If replacements Is Nothing OrElse
+                        replacements.Count <> segmentCount Then
+
+                        Continue For
+
+                    End If
+
+                    Dim totalLength As Double = 0.0R
+
+                    Dim assignedIDs As New HashSet(Of Integer)
+
+                    '============================================
+                    ' Verify each replacement feature.
+                    '============================================
+
+                    For index As Integer = 0 To replacements.Count - 1
+
+                        Dim replacement As ContourFeature =
+                            replacements(index)
+
+                        Dim itemPrefix As String =
+                            prefix & " | Replacement " &
+                            (index + 1).ToString()
+
+                        Dim expectedID As Integer =
+                            If(index = 0, 100, 500 + index - 1)
+
+                        check(itemPrefix & " | Independent feature",
+                              Not Object.ReferenceEquals(
+                                  replacement, original))
+
+                        check(itemPrefix & " | Correct feature ID",
+                              replacement.ID = expectedID)
+
+                        check(itemPrefix & " | Unique feature ID",
+                              assignedIDs.Add(replacement.ID))
+
+                        check(itemPrefix & " | Description preserved",
+                              replacement.Description =
+                              original.Description)
+
+                        check(itemPrefix & " | Feature type preserved",
+                              replacement.FeatureType =
+                              original.FeatureType)
+
+                        check(itemPrefix & " | Tool association preserved",
+                              replacement.ToolSetupMemberID =
+                              original.ToolSetupMemberID)
+
+                        check(itemPrefix & " | Overlap preserved",
+                              replacement.OverLap = original.OverLap)
+
+                        check(itemPrefix & " | DOff preserved",
+                              replacement.DOff = original.DOff)
+
+                        check(itemPrefix & " | Index angle preserved",
+                              Nullable.Equals(
+                                  replacement.ToolIndexAngle,
+                                  original.ToolIndexAngle))
+
+                        check(itemPrefix & " | Logically open",
+                              Not replacement.IsLogicallyClosed)
+
+                        check(itemPrefix & " | Not selected",
+                              Not replacement.IsSelected)
+
+                        check(itemPrefix & " | Not hovered",
+                              Not replacement.IsHovered)
+
+                        check(itemPrefix & " | Independent path",
+                              replacement.Path IsNot Nothing AndAlso
+                              Not Object.ReferenceEquals(
+                                  replacement.Path, originalPath))
+
+                        If replacement.Path Is Nothing Then
+                            Continue For
+                        End If
+
+                        Dim replacementSegments As List(Of IPathSegment) =
+                            replacement.Path.Segments.ToList()
+
+                        check(itemPrefix & " | Single path segment",
+                              replacementSegments.Count = 1)
+
+                        check(itemPrefix & " | Geometrically open",
+                              Not replacement.Path.IsClosed)
+
+                        If replacementSegments.Count <> 1 Then
+                            Continue For
+                        End If
+
+                        Dim replacementLine As LineSegment2D =
+                            TryCast(
+                                replacementSegments(0),
+                                LineSegment2D)
+
+                        check(itemPrefix & " | Line geometry preserved",
+                              replacementLine IsNot Nothing)
+
+                        If replacementLine Is Nothing Then
+                            Continue For
+                        End If
+
+                        check(itemPrefix & " | Solution segment retained",
+                              Object.ReferenceEquals(
+                                  replacementLine,
+                                  splitSegments(index)))
+
+                        check(itemPrefix & " | Horizontal alignment",
+                              replacementLine.StartPointD.Y = 5.0R AndAlso
+                              replacementLine.EndPointD.Y = 5.0R)
+
+                        check(itemPrefix & " | Direction preserved",
+                              If(reversed,
+                                 replacementLine.EndPointD.X <
+                                 replacementLine.StartPointD.X,
+                                 replacementLine.EndPointD.X >
+                                 replacementLine.StartPointD.X))
+
+                        check(itemPrefix & " | Positive length",
+                              replacementLine.Length > 0.0R)
+
+                        check(itemPrefix & " | Correct segment length",
+                              Math.Abs(
+                                  replacementLine.Length -
+                                  originalLine.Length /
+                                  CDbl(segmentCount)) <= 0.000000001R)
+
+                        totalLength += replacementLine.Length
+
+                    Next
+
+                    '============================================
+                    ' Verify complete replacement collection.
+                    '============================================
+
+                    check(prefix & " | Total length preserved",
+                          Math.Abs(
+                              totalLength -
+                              originalLine.Length) <= 0.000000001R)
+
+                    check(prefix & " | All feature IDs unique",
+                          assignedIDs.Count = segmentCount)
+
+                    check(prefix & " | Original ID retained",
+                          assignedIDs.Contains(original.ID))
+
+                    Dim firstSegment As IPathSegment =
+                        replacements(0).Path.Segments.First()
+
+                    Dim lastSegment As IPathSegment =
+                        replacements(replacements.Count - 1).
+                        Path.Segments.First()
+
+                    check(prefix & " | Original start preserved",
+                          firstSegment.StartPointD.X = startX AndAlso
+                          firstSegment.StartPointD.Y = 5.0R)
+
+                    check(prefix & " | Original end preserved",
+                          lastSegment.EndPointD.X = endX AndAlso
+                          lastSegment.EndPointD.Y = 5.0R)
+
+                    For index As Integer = 0 To replacements.Count - 2
+
+                        Dim currentSegment As IPathSegment =
+                            replacements(index).Path.Segments.First()
+
+                        Dim followingSegment As IPathSegment =
+                            replacements(index + 1).Path.Segments.First()
+
+                        check(prefix & " | Junction " &
+                              (index + 1).ToString() & " preserved",
+                              currentSegment.EndPointD.X =
+                              followingSegment.StartPointD.X AndAlso
+                              currentSegment.EndPointD.Y =
+                              followingSegment.StartPointD.Y)
+
+                        check(prefix & " | Independent adjacent paths",
+                              Not Object.ReferenceEquals(
+                                  replacements(index).Path,
+                                  replacements(index + 1).Path))
+
+                    Next
+
+                    '============================================
+                    ' Verify original feature remains unchanged.
+                    '============================================
+
+                    check(prefix & " | Original ID unchanged",
+                          original.ID = 100)
+
+                    check(prefix & " | Original description unchanged",
+                          original.Description = "Manufacturing Line")
+
+                    check(prefix & " | Original feature type unchanged",
+                          original.FeatureType =
+                          MachiningFeatureType.Profile)
+
+                    check(prefix & " | Original tool unchanged",
+                          original.ToolSetupMemberID = 25)
+
+                    check(prefix & " | Original overlap unchanged",
+                          original.OverLap = 0.125R)
+
+                    check(prefix & " | Original DOff unchanged",
+                          original.DOff = 2)
+
+                    check(prefix & " | Original index angle unchanged",
+                          Nullable.Equals(
+                              original.ToolIndexAngle,
+                              indexAngle))
+
+                    check(prefix & " | Original path retained",
+                          Object.ReferenceEquals(
+                              original.Path, originalPath))
+
+                    check(prefix & " | Original segment count unchanged",
+                          original.Path.Segments.Count() = 1)
+
+                    check(prefix & " | Original segment retained",
+                          Object.ReferenceEquals(
+                              original.Path.Segments.First(),
+                              originalLine))
+
+                    check(prefix & " | Original coordinates unchanged",
+                          originalLine.StartPointD.X = startX AndAlso
+                          originalLine.StartPointD.Y = 5.0R AndAlso
+                          originalLine.EndPointD.X = endX AndAlso
+                          originalLine.EndPointD.Y = 5.0R)
+
+                    check(prefix & " | Original logical closure unchanged",
+                          Not original.IsLogicallyClosed)
+
+                    check(prefix & " | Original selection unchanged",
+                          original.IsSelected)
+
+                    check(prefix & " | Original hover unchanged",
+                          original.IsHovered)
+
+                Next
+
+            Next
+
+        Next
+
+        Debug.WriteLine("------------------------------------")
+        Debug.WriteLine("Passed: " & passed.ToString())
+        Debug.WriteLine("Failed: " & failed.ToString())
+        Debug.WriteLine("====================================")
+
+    End Sub
+
+    Public Sub TestSplitManufacturingArcConstruction()
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Const tolerance As Double = 0.000000001R
+
+        Dim check As Action(Of String, Boolean) =
+            Sub(description As String, condition As Boolean)
+
+                If condition Then
+                    passed += 1
+                    Debug.WriteLine("PASS | " & description)
+                Else
+                    failed += 1
+                    Debug.WriteLine("FAIL | " & description)
+                End If
+
+            End Sub
+
+        Debug.WriteLine(
+            "===== SPLIT MANUFACTURING ARC CONSTRUCTION TEST =====")
+
+        Dim configurations As New List(
+            Of (Description As String,
+                CenterX As Double,
+                CenterY As Double,
+                Radius As Double,
+                StartDegrees As Double,
+                SweepDegrees As Double)) From {
+            ("Minor Arc", 10.0R, 20.0R, 5.0R, 0.0R, 90.0R),
+            ("Major Arc", 10.0R, 20.0R, 5.0R, 30.0R, 270.0R),
+            ("Zero Crossing", 10.0R, 20.0R, 5.0R, 340.0R, 40.0R),
+            ("Translated Arc", 1000000.0R, 2000000.0R,
+             12.5R, 45.0R, 120.0R)
+        }
+
+        For Each testCase As (
+            Description As String,
+            CenterX As Double,
+            CenterY As Double,
+            Radius As Double,
+            StartDegrees As Double,
+            SweepDegrees As Double) In configurations
+
+            For Each clockwise As Boolean In {False, True}
+
+                For Each segmentCount As Integer In {2, 3}
+
+                    For Each hasIndexAngle As Boolean In {False, True}
+
+                        Dim prefix As String =
+                            testCase.Description &
+                            " | " & If(clockwise, "CW", "CCW") &
+                            " | Segments=" & segmentCount.ToString() &
+                            " | IndexAngle=" &
+                            If(hasIndexAngle, "Specified", "Nothing")
+
+                        Debug.WriteLine("--- " & prefix & " ---")
+
+                        '============================================
+                        ' Construct original arc.
+                        '============================================
+
+                        Dim direction As Double =
+                            If(clockwise, -1.0R, 1.0R)
+
+                        Dim startDegrees As Double =
+                            testCase.StartDegrees
+
+                        If clockwise AndAlso
+                            testCase.Description = "Zero Crossing" Then
+
+                            startDegrees = 20.0R
+
+                        End If
+
+                        Dim startAngle As Double =
+                            startDegrees * Math.PI / 180.0R
+
+                        Dim sweep As Double =
+                            testCase.SweepDegrees *
+                            Math.PI / 180.0R
+
+                        Dim endAngle As Double =
+                            startAngle + direction * sweep
+
+                        Dim originalArc As New ArcSegment2D(
+                            New PointD(
+                                testCase.CenterX,
+                                testCase.CenterY),
+                            testCase.Radius,
+                            startAngle,
+                            endAngle,
+                            clockwise)
+
+                        Dim originalPath As New Path2D()
+
+                        originalPath.Add(originalArc)
+
+                        Dim indexAngle As Double? = Nothing
+
+                        If hasIndexAngle Then
+                            indexAngle = 37.5R
+                        End If
+
+                        Dim original As New ContourFeature With {
+                            .ID = 200,
+                            .Description = "Manufacturing Arc",
+                            .FeatureType = MachiningFeatureType.Profile,
+                            .ToolSetupMemberID = 35,
+                            .OverLap = 0.0625R,
+                            .DOff = 1,
+                            .ToolIndexAngle = indexAngle,
+                            .Path = originalPath,
+                            .IsLogicallyClosed = False,
+                            .IsSelected = True,
+                            .IsHovered = True
+                        }
+
+                        '============================================
+                        ' Calculate split locations.
+                        '============================================
+
+                        Dim splitLocations As New List(
+                            Of (X As Double, Y As Double))
+
+                        For index As Integer = 1 To segmentCount - 1
+
+                            Dim parameter As Double =
+                                CDbl(index) / CDbl(segmentCount)
+
+                            Dim angle As Double =
+                                startAngle +
+                                direction * sweep * parameter
+
+                            splitLocations.Add((
+                                testCase.CenterX +
+                                testCase.Radius * Math.Cos(angle),
+                                testCase.CenterY +
+                                testCase.Radius * Math.Sin(angle)))
+
+                        Next
+
+                        Dim arcSegments As List(Of ArcSegment2D) =
+                            Nothing
+
+                        Dim solutionBuilt As Boolean =
+                            Geometry2D.TryBuildArcSplitSegments(
+                                testCase.CenterX,
+                                testCase.CenterY,
+                                testCase.Radius,
+                                startAngle,
+                                endAngle,
+                                clockwise,
+                                splitLocations,
+                                arcSegments)
+
+                        check(prefix & " | Split solution constructed",
+                              solutionBuilt)
+
+                        check(prefix & " | Correct solution segment count",
+                              arcSegments IsNot Nothing AndAlso
+                              arcSegments.Count = segmentCount)
+
+                        If Not solutionBuilt OrElse
+                            arcSegments Is Nothing OrElse
+                            arcSegments.Count <> segmentCount Then
+
+                            Continue For
+
+                        End If
+
+                        Dim splitSegments As New List(Of IPathSegment)
+
+                        For Each arc As ArcSegment2D In arcSegments
+                            splitSegments.Add(arc)
+                        Next
+
+                        '============================================
+                        ' Prepare independent ManufacturingGeo.
+                        '============================================
+
+                        Dim replacements As List(Of ContourFeature) =
+                            PrepareSplitManufacturingGeometry(
+                                original,
+                                splitSegments,
+                                600)
+
+                        check(prefix & " | Construction succeeded",
+                              replacements IsNot Nothing)
+
+                        check(prefix & " | Correct replacement count",
+                              replacements IsNot Nothing AndAlso
+                              replacements.Count = segmentCount)
+
+                        If replacements Is Nothing OrElse
+                            replacements.Count <> segmentCount Then
+
+                            Continue For
+
+                        End If
+
+                        Dim totalLength As Double = 0.0R
+                        Dim totalSweep As Double = 0.0R
+
+                        Dim assignedIDs As New HashSet(Of Integer)
+
+                        '============================================
+                        ' Verify individual replacement features.
+                        '============================================
+
+                        For index As Integer = 0 To replacements.Count - 1
+
+                            Dim replacement As ContourFeature =
+                                replacements(index)
+
+                            Dim itemPrefix As String =
+                                prefix & " | Replacement " &
+                                (index + 1).ToString()
+
+                            Dim expectedID As Integer =
+                                If(index = 0, 200, 600 + index - 1)
+
+                            check(itemPrefix & " | Independent feature",
+                                  Not Object.ReferenceEquals(
+                                      replacement, original))
+
+                            check(itemPrefix & " | Correct feature ID",
+                                  replacement.ID = expectedID)
+
+                            check(itemPrefix & " | Unique feature ID",
+                                  assignedIDs.Add(replacement.ID))
+
+                            check(itemPrefix & " | Description preserved",
+                                  replacement.Description =
+                                  original.Description)
+
+                            check(itemPrefix & " | Feature type preserved",
+                                  replacement.FeatureType =
+                                  original.FeatureType)
+
+                            check(itemPrefix & " | Tool association preserved",
+                                  replacement.ToolSetupMemberID =
+                                  original.ToolSetupMemberID)
+
+                            check(itemPrefix & " | Overlap preserved",
+                                  replacement.OverLap = original.OverLap)
+
+                            check(itemPrefix & " | DOff preserved",
+                                  replacement.DOff = original.DOff)
+
+                            check(itemPrefix & " | Index angle preserved",
+                                  Nullable.Equals(
+                                      replacement.ToolIndexAngle,
+                                      original.ToolIndexAngle))
+
+                            check(itemPrefix & " | Logically open",
+                                  Not replacement.IsLogicallyClosed)
+
+                            check(itemPrefix & " | Not selected",
+                                  Not replacement.IsSelected)
+
+                            check(itemPrefix & " | Not hovered",
+                                  Not replacement.IsHovered)
+
+                            check(itemPrefix & " | Independent path",
+                                  replacement.Path IsNot Nothing AndAlso
+                                  Not Object.ReferenceEquals(
+                                      replacement.Path, originalPath))
+
+                            If replacement.Path Is Nothing Then
+                                Continue For
+                            End If
+
+                            Dim replacementSegments As List(Of IPathSegment) =
+                                replacement.Path.Segments.ToList()
+
+                            check(itemPrefix & " | Single path segment",
+                                  replacementSegments.Count = 1)
+
+                            check(itemPrefix & " | Geometrically open",
+                                  Not replacement.Path.IsClosed)
+
+                            If replacementSegments.Count <> 1 Then
+                                Continue For
+                            End If
+
+                            Dim replacementArc As ArcSegment2D =
+                                TryCast(
+                                    replacementSegments(0),
+                                    ArcSegment2D)
+
+                            check(itemPrefix & " | Arc geometry preserved",
+                                  replacementArc IsNot Nothing)
+
+                            If replacementArc Is Nothing Then
+                                Continue For
+                            End If
+
+                            check(itemPrefix & " | Solution segment retained",
+                                  Object.ReferenceEquals(
+                                      replacementArc,
+                                      splitSegments(index)))
+
+                            check(itemPrefix & " | Center X preserved",
+                                  replacementArc.CenterD.X =
+                                  originalArc.CenterD.X)
+
+                            check(itemPrefix & " | Center Y preserved",
+                                  replacementArc.CenterD.Y =
+                                  originalArc.CenterD.Y)
+
+                            check(itemPrefix & " | Radius preserved",
+                                  replacementArc.Radius =
+                                  originalArc.Radius)
+
+                            check(itemPrefix & " | Direction preserved",
+                                  replacementArc.IsClockwise =
+                                  originalArc.IsClockwise)
+
+                            Dim replacementSweep As Double =
+                                Geometry2D.GetDirectedArcSweep(
+                                    replacementArc.StartAngle,
+                                    replacementArc.EndAngle,
+                                    replacementArc.IsClockwise)
+
+                            check(itemPrefix & " | Positive sweep",
+                                  replacementSweep > 0.0R)
+
+                            check(itemPrefix & " | Correct segment sweep",
+                                  Math.Abs(
+                                      replacementSweep -
+                                      sweep / CDbl(segmentCount)) <=
+                                  tolerance)
+
+                            check(itemPrefix & " | Positive length",
+                                  replacementArc.Length > 0.0R)
+
+                            check(itemPrefix & " | Correct segment length",
+                                  Math.Abs(
+                                      replacementArc.Length -
+                                      originalArc.Length /
+                                      CDbl(segmentCount)) <=
+                                  tolerance)
+
+                            totalSweep += replacementSweep
+                            totalLength += replacementArc.Length
+
+                        Next
+
+                        '============================================
+                        ' Verify complete replacement collection.
+                        '============================================
+
+                        check(prefix & " | Total sweep preserved",
+                              Math.Abs(totalSweep - sweep) <= tolerance)
+
+                        check(prefix & " | Total length preserved",
+                              Math.Abs(
+                                  totalLength -
+                                  originalArc.Length) <= tolerance)
+
+                        check(prefix & " | All feature IDs unique",
+                              assignedIDs.Count = segmentCount)
+
+                        check(prefix & " | Original ID retained",
+                              assignedIDs.Contains(original.ID))
+
+                        Dim firstSegment As IPathSegment =
+                            replacements(0).Path.Segments.First()
+
+                        Dim lastSegment As IPathSegment =
+                            replacements(replacements.Count - 1).
+                            Path.Segments.First()
+
+                        check(prefix & " | Original start preserved",
+                              Math.Abs(
+                                  firstSegment.StartPointD.X -
+                                  originalArc.StartPointD.X) <= tolerance AndAlso
+                              Math.Abs(
+                                  firstSegment.StartPointD.Y -
+                                  originalArc.StartPointD.Y) <= tolerance)
+
+                        check(prefix & " | Original end preserved",
+                              Math.Abs(
+                                  lastSegment.EndPointD.X -
+                                  originalArc.EndPointD.X) <= tolerance AndAlso
+                              Math.Abs(
+                                  lastSegment.EndPointD.Y -
+                                  originalArc.EndPointD.Y) <= tolerance)
+
+                        For index As Integer = 0 To replacements.Count - 2
+
+                            Dim currentSegment As IPathSegment =
+                                replacements(index).Path.Segments.First()
+
+                            Dim followingSegment As IPathSegment =
+                                replacements(index + 1).Path.Segments.First()
+
+                            check(prefix & " | Junction " &
+                                  (index + 1).ToString() & " preserved",
+                                  Math.Abs(
+                                      currentSegment.EndPointD.X -
+                                      followingSegment.StartPointD.X) <=
+                                  tolerance AndAlso
+                                  Math.Abs(
+                                      currentSegment.EndPointD.Y -
+                                      followingSegment.StartPointD.Y) <=
+                                  tolerance)
+
+                            check(prefix & " | Independent adjacent paths",
+                                  Not Object.ReferenceEquals(
+                                      replacements(index).Path,
+                                      replacements(index + 1).Path))
+
+                        Next
+
+                        '============================================
+                        ' Verify original feature remains unchanged.
+                        '============================================
+
+                        check(prefix & " | Original ID unchanged",
+                              original.ID = 200)
+
+                        check(prefix & " | Original description unchanged",
+                              original.Description = "Manufacturing Arc")
+
+                        check(prefix & " | Original feature type unchanged",
+                              original.FeatureType =
+                              MachiningFeatureType.Profile)
+
+                        check(prefix & " | Original tool unchanged",
+                              original.ToolSetupMemberID = 35)
+
+                        check(prefix & " | Original overlap unchanged",
+                              original.OverLap = 0.0625R)
+
+                        check(prefix & " | Original DOff unchanged",
+                              original.DOff = 1)
+
+                        check(prefix & " | Original index angle unchanged",
+                              Nullable.Equals(
+                                  original.ToolIndexAngle,
+                                  indexAngle))
+
+                        check(prefix & " | Original path retained",
+                              Object.ReferenceEquals(
+                                  original.Path, originalPath))
+
+                        check(prefix & " | Original segment count unchanged",
+                              original.Path.Segments.Count() = 1)
+
+                        check(prefix & " | Original segment retained",
+                              Object.ReferenceEquals(
+                                  original.Path.Segments.First(),
+                                  originalArc))
+
+                        check(prefix & " | Original center unchanged",
+                              originalArc.CenterD.X = testCase.CenterX AndAlso
+                              originalArc.CenterD.Y = testCase.CenterY)
+
+                        check(prefix & " | Original radius unchanged",
+                              originalArc.Radius = testCase.Radius)
+
+                        check(prefix & " | Original start angle unchanged",
+                              originalArc.StartAngle = startAngle)
+
+                        check(prefix & " | Original end angle unchanged",
+                              originalArc.EndAngle = endAngle)
+
+                        check(prefix & " | Original direction unchanged",
+                              originalArc.IsClockwise = clockwise)
+
+                        check(prefix & " | Original length unchanged",
+                              Math.Abs(
+                                  originalArc.Length -
+                                  testCase.Radius * sweep) <= tolerance)
+
+                        check(prefix & " | Original logical closure unchanged",
+                              Not original.IsLogicallyClosed)
+
+                        check(prefix & " | Original selection unchanged",
+                              original.IsSelected)
+
+                        check(prefix & " | Original hover unchanged",
+                              original.IsHovered)
+
+                    Next
+
+                Next
+
+            Next
+
+        Next
+
+        Debug.WriteLine("------------------------------------")
+        Debug.WriteLine("Passed: " & passed.ToString())
+        Debug.WriteLine("Failed: " & failed.ToString())
+        Debug.WriteLine("====================================")
+
+    End Sub
+
+    Public Sub TestSplitManufacturingCircleConstruction()
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Const tolerance As Double = 0.000000001R
+
+        Dim check As Action(Of String, Boolean) =
+            Sub(description As String, condition As Boolean)
+
+                If condition Then
+                    passed += 1
+                    Debug.WriteLine("PASS | " & description)
+                Else
+                    failed += 1
+                    Debug.WriteLine("FAIL | " & description)
+                End If
+
+            End Sub
+
+        Debug.WriteLine(
+            "===== SPLIT MANUFACTURING CIRCLE CONSTRUCTION TEST =====")
+
+        Dim configurations As New List(
+            Of (Description As String,
+                CenterX As Double,
+                CenterY As Double,
+                Radius As Double,
+                FirstDegrees As Double,
+                SecondDegrees As Double,
+                RetainedIDIndex As Integer)) From {
+            ("Midpoint", 10.0R, 20.0R, 5.0R,
+             0.0R, 180.0R, 0),
+            ("Quarter", 10.0R, 20.0R, 5.0R,
+             0.0R, 90.0R, 0),
+            ("Opposite Intersections", 10.0R, 20.0R, 5.0R,
+             45.0R, 225.0R, 1),
+            ("Unequal Intersections", 10.0R, 20.0R, 5.0R,
+             60.0R, 150.0R, 1),
+            ("Translated Circle", 1000000.0R, 2000000.0R,
+             12.5R, 45.0R, 150.0R, 1)
+        }
+
+        For Each testCase In configurations
+
+            For Each clockwise As Boolean In {False, True}
+
+                For Each hasIndexAngle As Boolean In {False, True}
+
+                    Dim prefix As String =
+                        testCase.Description &
+                        " | " & If(clockwise, "CW", "CCW") &
+                        " | IndexAngle=" &
+                        If(hasIndexAngle, "Specified", "Nothing")
+
+                    Debug.WriteLine("--- " & prefix & " ---")
+
+                    '============================================
+                    ' Construct original ManufacturingGeo circle.
+                    '============================================
+
+                    Dim direction As Double =
+                        If(clockwise, -1.0R, 1.0R)
+
+                    Dim originalEndAngle As Double =
+                        direction * 2.0R * Math.PI
+
+                    Dim originalCircle As New ArcSegment2D(
+                        New PointD(
+                            testCase.CenterX,
+                            testCase.CenterY),
+                        testCase.Radius,
+                        0.0R,
+                        originalEndAngle,
+                        clockwise)
+
+                    Dim originalPath As New Path2D()
+
+                    originalPath.Add(originalCircle)
+
+                    Dim indexAngle As Double? = Nothing
+
+                    If hasIndexAngle Then
+                        indexAngle = 37.5R
+                    End If
+
+                    Dim original As New ContourFeature With {
+                        .ID = 300,
+                        .Description = "Manufacturing Circle",
+                        .FeatureType = MachiningFeatureType.Profile,
+                        .ToolSetupMemberID = 45,
+                        .OverLap = 0.1875R,
+                        .DOff = 2,
+                        .ToolIndexAngle = indexAngle,
+                        .Path = originalPath,
+                        .IsLogicallyClosed = True,
+                        .IsSelected = True,
+                        .IsHovered = True
+                    }
+
+                    check(prefix & " | Original path is closed",
+                          originalPath.IsClosed)
+
+                    '============================================
+                    ' Construct ordered split locations.
+                    '============================================
+
+                    Dim firstAngle As Double =
+                        direction *
+                        testCase.FirstDegrees *
+                        Math.PI / 180.0R
+
+                    Dim secondAngle As Double =
+                        direction *
+                        testCase.SecondDegrees *
+                        Math.PI / 180.0R
+
+                    Dim splitLocations As New List(
+                        Of (X As Double, Y As Double)) From {
+                        (
+                            testCase.CenterX +
+                            testCase.Radius * Math.Cos(firstAngle),
+                            testCase.CenterY +
+                            testCase.Radius * Math.Sin(firstAngle)
+                        ),
+                        (
+                            testCase.CenterX +
+                            testCase.Radius * Math.Cos(secondAngle),
+                            testCase.CenterY +
+                            testCase.Radius * Math.Sin(secondAngle)
+                        )
+                    }
+
+                    Dim arcSegments As List(Of ArcSegment2D) =
+                        Nothing
+
+                    Dim solutionBuilt As Boolean =
+                        Geometry2D.TryBuildCircleSplitSegments(
+                            testCase.CenterX,
+                            testCase.CenterY,
+                            testCase.Radius,
+                            clockwise,
+                            splitLocations,
+                            arcSegments)
+
+                    check(prefix & " | Split solution constructed",
+                          solutionBuilt)
+
+                    check(prefix & " | Two solution arcs",
+                          arcSegments IsNot Nothing AndAlso
+                          arcSegments.Count = 2)
+
+                    If Not solutionBuilt OrElse
+                        arcSegments Is Nothing OrElse
+                        arcSegments.Count <> 2 Then
+
+                        Continue For
+
+                    End If
+
+                    Dim splitSegments As New List(Of IPathSegment)
+
+                    For Each arc As ArcSegment2D In arcSegments
+                        splitSegments.Add(arc)
+                    Next
+
+                    '============================================
+                    ' Prepare independent replacement features.
+                    '============================================
+
+                    Dim replacements As List(Of ContourFeature) =
+                        PrepareSplitManufacturingGeometry(
+                            original,
+                            splitSegments,
+                            700)
+
+                    check(prefix & " | Construction succeeded",
+                          replacements IsNot Nothing)
+
+                    check(prefix & " | Two independent replacements",
+                          replacements IsNot Nothing AndAlso
+                          replacements.Count = 2)
+
+                    If replacements Is Nothing OrElse
+                        replacements.Count <> 2 Then
+
+                        Continue For
+
+                    End If
+
+                    Dim totalLength As Double = 0.0R
+                    Dim totalSweep As Double = 0.0R
+
+                    Dim assignedIDs As New HashSet(Of Integer)
+
+                    Dim firstExpectedSweep As Double =
+                        (testCase.SecondDegrees -
+                         testCase.FirstDegrees) *
+                        Math.PI / 180.0R
+
+                    '============================================
+                    ' Verify each replacement feature.
+                    '============================================
+
+                    For index As Integer = 0 To 1
+
+                        Dim replacement As ContourFeature =
+                            replacements(index)
+
+                        Dim itemPrefix As String =
+                            prefix & " | Replacement " &
+                            (index + 1).ToString()
+
+                        Dim expectedID As Integer =
+                            If(index = testCase.RetainedIDIndex,
+                               300, 700)
+
+                        Dim expectedSweep As Double =
+                            If(index = 0,
+                               firstExpectedSweep,
+                               2.0R * Math.PI - firstExpectedSweep)
+
+                        check(itemPrefix & " | Independent feature",
+                              Not Object.ReferenceEquals(
+                                  replacement, original))
+
+                        check(itemPrefix & " | Correct feature ID",
+                              replacement.ID = expectedID)
+
+                        check(itemPrefix & " | Unique feature ID",
+                              assignedIDs.Add(replacement.ID))
+
+                        check(itemPrefix & " | Description preserved",
+                              replacement.Description =
+                              original.Description)
+
+                        check(itemPrefix & " | Feature type preserved",
+                              replacement.FeatureType =
+                              original.FeatureType)
+
+                        check(itemPrefix & " | Tool association preserved",
+                              replacement.ToolSetupMemberID =
+                              original.ToolSetupMemberID)
+
+                        check(itemPrefix & " | Overlap preserved",
+                              replacement.OverLap = original.OverLap)
+
+                        check(itemPrefix & " | DOff preserved",
+                              replacement.DOff = original.DOff)
+
+                        check(itemPrefix & " | Index angle preserved",
+                              Nullable.Equals(
+                                  replacement.ToolIndexAngle,
+                                  original.ToolIndexAngle))
+
+                        check(itemPrefix & " | Logically open",
+                              Not replacement.IsLogicallyClosed)
+
+                        check(itemPrefix & " | Not selected",
+                              Not replacement.IsSelected)
+
+                        check(itemPrefix & " | Not hovered",
+                              Not replacement.IsHovered)
+
+                        check(itemPrefix & " | Independent path",
+                              replacement.Path IsNot Nothing AndAlso
+                              Not Object.ReferenceEquals(
+                                  replacement.Path, originalPath))
+
+                        If replacement.Path Is Nothing Then
+                            Continue For
+                        End If
+
+                        Dim replacementSegments As List(Of IPathSegment) =
+                            replacement.Path.Segments.ToList()
+
+                        check(itemPrefix & " | Single path segment",
+                              replacementSegments.Count = 1)
+
+                        check(itemPrefix & " | Geometrically open",
+                              Not replacement.Path.IsClosed)
+
+                        If replacementSegments.Count <> 1 Then
+                            Continue For
+                        End If
+
+                        Dim replacementArc As ArcSegment2D =
+                            TryCast(
+                                replacementSegments(0),
+                                ArcSegment2D)
+
+                        check(itemPrefix & " | Arc geometry preserved",
+                              replacementArc IsNot Nothing)
+
+                        If replacementArc Is Nothing Then
+                            Continue For
+                        End If
+
+                        check(itemPrefix & " | Solution segment retained",
+                              Object.ReferenceEquals(
+                                  replacementArc,
+                                  splitSegments(index)))
+
+                        check(itemPrefix & " | Center X preserved",
+                              replacementArc.CenterD.X =
+                              originalCircle.CenterD.X)
+
+                        check(itemPrefix & " | Center Y preserved",
+                              replacementArc.CenterD.Y =
+                              originalCircle.CenterD.Y)
+
+                        check(itemPrefix & " | Radius preserved",
+                              replacementArc.Radius =
+                              originalCircle.Radius)
+
+                        check(itemPrefix & " | Direction preserved",
+                              replacementArc.IsClockwise =
+                              originalCircle.IsClockwise)
+
+                        Dim replacementSweep As Double =
+                            Geometry2D.GetDirectedArcSweep(
+                                replacementArc.StartAngle,
+                                replacementArc.EndAngle,
+                                replacementArc.IsClockwise)
+
+                        check(itemPrefix & " | Positive sweep",
+                              replacementSweep > 0.0R)
+
+                        check(itemPrefix & " | Less than full circle",
+                              replacementSweep < 2.0R * Math.PI)
+
+                        check(itemPrefix & " | Correct sweep",
+                              Math.Abs(
+                                  replacementSweep -
+                                  expectedSweep) <= tolerance)
+
+                        check(itemPrefix & " | Positive length",
+                              replacementArc.Length > 0.0R)
+
+                        check(itemPrefix & " | Correct arc length",
+                              Math.Abs(
+                                  replacementArc.Length -
+                                  testCase.Radius *
+                                  expectedSweep) <= tolerance)
+
+                        totalSweep += replacementSweep
+                        totalLength += replacementArc.Length
+
+                    Next
+
+                    '============================================
+                    ' Verify complete replacement collection.
+                    '============================================
+
+                    check(prefix & " | Full sweep preserved",
+                          Math.Abs(
+                              totalSweep -
+                              2.0R * Math.PI) <= tolerance)
+
+                    check(prefix & " | Circumference preserved",
+                          Math.Abs(
+                              totalLength -
+                              originalCircle.Length) <= tolerance)
+
+                    check(prefix & " | Both feature IDs unique",
+                          assignedIDs.Count = 2)
+
+                    check(prefix & " | Original ID retained",
+                          assignedIDs.Contains(300))
+
+                    check(prefix & " | New ID allocated",
+                          assignedIDs.Contains(700))
+
+                    check(prefix & " | Correct original ID placement",
+                          replacements(
+                              testCase.RetainedIDIndex).ID = 300)
+
+                    check(prefix & " | Correct new ID placement",
+                          replacements(
+                              1 - testCase.RetainedIDIndex).ID = 700)
+
+                    check(prefix & " | Independent replacement objects",
+                          Not Object.ReferenceEquals(
+                              replacements(0),
+                              replacements(1)))
+
+                    check(prefix & " | Independent replacement paths",
+                          Not Object.ReferenceEquals(
+                              replacements(0).Path,
+                              replacements(1).Path))
+
+                    Dim firstSegment As IPathSegment =
+                        replacements(0).Path.Segments.First()
+
+                    Dim secondSegment As IPathSegment =
+                        replacements(1).Path.Segments.First()
+
+                    check(prefix & " | First split junction preserved",
+                          Math.Abs(
+                              firstSegment.EndPointD.X -
+                              secondSegment.StartPointD.X) <=
+                          tolerance AndAlso
+                          Math.Abs(
+                              firstSegment.EndPointD.Y -
+                              secondSegment.StartPointD.Y) <=
+                          tolerance)
+
+                    check(prefix & " | Second split junction preserved",
+                          Math.Abs(
+                              secondSegment.EndPointD.X -
+                              firstSegment.StartPointD.X) <=
+                          tolerance AndAlso
+                          Math.Abs(
+                              secondSegment.EndPointD.Y -
+                              firstSegment.StartPointD.Y) <=
+                          tolerance)
+
+                    check(prefix & " | First split location preserved",
+                          Math.Abs(
+                              firstSegment.StartPointD.X -
+                              splitLocations(0).X) <=
+                          tolerance AndAlso
+                          Math.Abs(
+                              firstSegment.StartPointD.Y -
+                              splitLocations(0).Y) <=
+                          tolerance)
+
+                    check(prefix & " | Second split location preserved",
+                          Math.Abs(
+                              secondSegment.StartPointD.X -
+                              splitLocations(1).X) <=
+                          tolerance AndAlso
+                          Math.Abs(
+                              secondSegment.StartPointD.Y -
+                              splitLocations(1).Y) <=
+                          tolerance)
+
+                    '============================================
+                    ' Verify original feature remains unchanged.
+                    '============================================
+
+                    check(prefix & " | Original ID unchanged",
+                          original.ID = 300)
+
+                    check(prefix & " | Original description unchanged",
+                          original.Description = "Manufacturing Circle")
+
+                    check(prefix & " | Original feature type unchanged",
+                          original.FeatureType =
+                          MachiningFeatureType.Profile)
+
+                    check(prefix & " | Original tool unchanged",
+                          original.ToolSetupMemberID = 45)
+
+                    check(prefix & " | Original overlap unchanged",
+                          original.OverLap = 0.1875R)
+
+                    check(prefix & " | Original DOff unchanged",
+                          original.DOff = 2)
+
+                    check(prefix & " | Original index angle unchanged",
+                          Nullable.Equals(
+                              original.ToolIndexAngle,
+                              indexAngle))
+
+                    check(prefix & " | Original path retained",
+                          Object.ReferenceEquals(
+                              original.Path, originalPath))
+
+                    check(prefix & " | Original segment count unchanged",
+                          original.Path.Segments.Count() = 1)
+
+                    check(prefix & " | Original segment retained",
+                          Object.ReferenceEquals(
+                              original.Path.Segments.First(),
+                              originalCircle))
+
+                    check(prefix & " | Original center unchanged",
+                          originalCircle.CenterD.X =
+                          testCase.CenterX AndAlso
+                          originalCircle.CenterD.Y =
+                          testCase.CenterY)
+
+                    check(prefix & " | Original radius unchanged",
+                          originalCircle.Radius = testCase.Radius)
+
+                    check(prefix & " | Original start angle unchanged",
+                          originalCircle.StartAngle = 0.0R)
+
+                    check(prefix & " | Original end angle unchanged",
+                          originalCircle.EndAngle = originalEndAngle)
+
+                    check(prefix & " | Original direction unchanged",
+                          originalCircle.IsClockwise = clockwise)
+
+                    check(prefix & " | Original circumference unchanged",
+                          Math.Abs(
+                              originalCircle.Length -
+                              2.0R * Math.PI *
+                              testCase.Radius) <= tolerance)
+
+                    check(prefix & " | Original logical closure unchanged",
+                          original.IsLogicallyClosed)
+
+                    check(prefix & " | Original geometric closure unchanged",
+                          original.Path.IsClosed)
+
+                    check(prefix & " | Original selection unchanged",
+                          original.IsSelected)
+
+                    check(prefix & " | Original hover unchanged",
+                          original.IsHovered)
+
+                Next
+
+            Next
+
+        Next
+
+        Debug.WriteLine("------------------------------------")
+        Debug.WriteLine("Passed: " & passed.ToString())
+        Debug.WriteLine("Failed: " & failed.ToString())
+        Debug.WriteLine("====================================")
+
+    End Sub
+
+    Public Sub TestSplitManufacturingInvalidConstruction()
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Dim check As Action(Of String, Boolean) =
+            Sub(description As String, condition As Boolean)
+
+                If condition Then
+                    passed += 1
+                    Debug.WriteLine("PASS | " & description)
+                Else
+                    failed += 1
+                    Debug.WriteLine("FAIL | " & description)
+                End If
+
+            End Sub
+
+        Debug.WriteLine(
+            "===== SPLIT MANUFACTURING INVALID CONSTRUCTION TEST =====")
+
+        '========================================================
+        ' Construct valid original line and split solution.
+        '========================================================
+
+        Dim originalLine As New LineSegment2D(
+            New PointD(0.0R, 0.0R),
+            New PointD(12.0R, 0.0R))
+
+        Dim originalPath As New Path2D()
+
+        originalPath.Add(originalLine)
+
+        Dim original As New ContourFeature With {
+            .ID = 100,
+            .Description = "Original Manufacturing Line",
+            .FeatureType = MachiningFeatureType.Profile,
+            .ToolSetupMemberID = 25,
+            .OverLap = 0.125R,
+            .DOff = 2,
+            .ToolIndexAngle = 37.5R,
+            .Path = originalPath,
+            .IsLogicallyClosed = False,
+            .IsSelected = True,
+            .IsHovered = True
+        }
+
+        Dim firstLine As New LineSegment2D(
+            New PointD(0.0R, 0.0R),
+            New PointD(6.0R, 0.0R))
+
+        Dim secondLine As New LineSegment2D(
+            New PointD(6.0R, 0.0R),
+            New PointD(12.0R, 0.0R))
+
+        Dim validSegments As New List(Of IPathSegment) From {
+            firstLine,
+            secondLine
+        }
+
+        Dim zeroLengthLine As New LineSegment2D(
+            New PointD(6.0R, 0.0R),
+            New PointD(6.0R, 0.0R))
+
+        Dim invalidLengthLine As New LineSegment2D(
+            New PointD(0.0R, 0.0R),
+            New PointD(Double.NaN, 0.0R))
+
+        Dim unrelatedArc As New ArcSegment2D(
+            New PointD(0.0R, 0.0R),
+            5.0R,
+            0.0R,
+            Math.PI / 2.0R,
+            False)
+
+        '========================================================
+        ' Group D.1 - Individual contour construction.
+        '========================================================
+
+        Debug.WriteLine(
+            "--- D.1 Individual Contour Construction ---")
+
+        check("D.1 | Missing original rejected",
+              CreateSplitManufacturingContour(
+                  Nothing, firstLine, 200) Is Nothing)
+
+        check("D.1 | Missing segment rejected",
+              CreateSplitManufacturingContour(
+                  original, Nothing, 200) Is Nothing)
+
+        check("D.1 | Zero feature ID rejected",
+              CreateSplitManufacturingContour(
+                  original, firstLine, 0) Is Nothing)
+
+        check("D.1 | Negative feature ID rejected",
+              CreateSplitManufacturingContour(
+                  original, firstLine, -1) Is Nothing)
+
+        check("D.1 | Zero-length segment rejected",
+              CreateSplitManufacturingContour(
+                  original, zeroLengthLine, 200) Is Nothing)
+
+        check("D.1 | Nonfinite segment length rejected",
+              CreateSplitManufacturingContour(
+                  original, invalidLengthLine, 200) Is Nothing)
+
+        Dim individual As ContourFeature =
+            CreateSplitManufacturingContour(
+                original, firstLine, Integer.MaxValue)
+
+        check("D.1 | Maximum feature ID accepted",
+              individual IsNot Nothing)
+
+        check("D.1 | Maximum feature ID preserved",
+              individual IsNot Nothing AndAlso
+              individual.ID = Integer.MaxValue)
+
+        '========================================================
+        ' Group D.2 - Replacement collection validation.
+        '========================================================
+
+        Debug.WriteLine(
+            "--- D.2 Replacement Collection Validation ---")
+
+        check("D.2 | Missing original rejected",
+              PrepareSplitManufacturingGeometry(
+                  Nothing, validSegments, 200) Is Nothing)
+
+        check("D.2 | Missing split collection rejected",
+              PrepareSplitManufacturingGeometry(
+                  original, Nothing, 200) Is Nothing)
+
+        check("D.2 | Empty split collection rejected",
+              PrepareSplitManufacturingGeometry(
+                  original,
+                  New List(Of IPathSegment),
+                  200) Is Nothing)
+
+        check("D.2 | Single split segment rejected",
+              PrepareSplitManufacturingGeometry(
+                  original,
+                  New List(Of IPathSegment) From {
+                      firstLine
+                  },
+                  200) Is Nothing)
+
+        check("D.2 | Missing first split segment rejected",
+              PrepareSplitManufacturingGeometry(
+                  original,
+                  New List(Of IPathSegment) From {
+                      Nothing,
+                      secondLine
+                  },
+                  200) Is Nothing)
+
+        check("D.2 | Missing later split segment rejected",
+              PrepareSplitManufacturingGeometry(
+                  original,
+                  New List(Of IPathSegment) From {
+                      firstLine,
+                      Nothing
+                  },
+                  200) Is Nothing)
+
+        check("D.2 | Incorrect first geometry type rejected",
+              PrepareSplitManufacturingGeometry(
+                  original,
+                  New List(Of IPathSegment) From {
+                      unrelatedArc,
+                      secondLine
+                  },
+                  200) Is Nothing)
+
+        check("D.2 | Incorrect later geometry type rejected",
+              PrepareSplitManufacturingGeometry(
+                  original,
+                  New List(Of IPathSegment) From {
+                      firstLine,
+                      unrelatedArc
+                  },
+                  200) Is Nothing)
+
+        check("D.2 | Zero-length first segment rejected",
+              PrepareSplitManufacturingGeometry(
+                  original,
+                  New List(Of IPathSegment) From {
+                      zeroLengthLine,
+                      secondLine
+                  },
+                  200) Is Nothing)
+
+        check("D.2 | Zero-length later segment rejected",
+              PrepareSplitManufacturingGeometry(
+                  original,
+                  New List(Of IPathSegment) From {
+                      firstLine,
+                      zeroLengthLine
+                  },
+                  200) Is Nothing)
+
+        check("D.2 | Nonfinite first segment rejected",
+              PrepareSplitManufacturingGeometry(
+                  original,
+                  New List(Of IPathSegment) From {
+                      invalidLengthLine,
+                      secondLine
+                  },
+                  200) Is Nothing)
+
+        check("D.2 | Nonfinite later segment rejected",
+              PrepareSplitManufacturingGeometry(
+                  original,
+                  New List(Of IPathSegment) From {
+                      firstLine,
+                      invalidLengthLine
+                  },
+                  200) Is Nothing)
+
+        '========================================================
+        ' Group D.3 - Invalid original contour.
+        '========================================================
+
+        Debug.WriteLine(
+            "--- D.3 Original Contour Validation ---")
+
+        Dim invalidOriginal As New ContourFeature With {
+            .ID = 100,
+            .Path = Nothing
+        }
+
+        check("D.3 | Missing original path rejected",
+              PrepareSplitManufacturingGeometry(
+                  invalidOriginal,
+                  validSegments,
+                  200) Is Nothing)
+
+        invalidOriginal.Path = New Path2D()
+
+        check("D.3 | Empty original path rejected",
+              PrepareSplitManufacturingGeometry(
+                  invalidOriginal,
+                  validSegments,
+                  200) Is Nothing)
+
+        Dim missingSegmentPath As New Path2D()
+
+        missingSegmentPath.Add(Nothing)
+
+        invalidOriginal.Path = missingSegmentPath
+
+        check("D.3 | Missing original segment rejected",
+              PrepareSplitManufacturingGeometry(
+                  invalidOriginal,
+                  validSegments,
+                  200) Is Nothing)
+
+        Dim multiSegmentPath As New Path2D()
+
+        multiSegmentPath.Add(firstLine)
+        multiSegmentPath.Add(secondLine)
+
+        invalidOriginal.Path = multiSegmentPath
+
+        check("D.3 | Multi-segment contour rejected",
+              PrepareSplitManufacturingGeometry(
+                  invalidOriginal,
+                  validSegments,
+                  200) Is Nothing)
+
+        check("D.3 | Multi-segment path unchanged",
+              Object.ReferenceEquals(
+                  invalidOriginal.Path,
+                  multiSegmentPath) AndAlso
+              multiSegmentPath.Segments.Count() = 2)
+
+        check("D.3 | Multi-segment references unchanged",
+              Object.ReferenceEquals(
+                  multiSegmentPath.Segments.First(),
+                  firstLine) AndAlso
+              Object.ReferenceEquals(
+                  multiSegmentPath.Segments.Last(),
+                  secondLine))
+
+        Dim zeroLengthPath As New Path2D()
+
+        zeroLengthPath.Add(zeroLengthLine)
+
+        invalidOriginal.Path = zeroLengthPath
+
+        check("D.3 | Zero-length original rejected",
+              PrepareSplitManufacturingGeometry(
+                  invalidOriginal,
+                  validSegments,
+                  200) Is Nothing)
+
+        Dim invalidLengthPath As New Path2D()
+
+        invalidLengthPath.Add(invalidLengthLine)
+
+        invalidOriginal.Path = invalidLengthPath
+
+        check("D.3 | Nonfinite original length rejected",
+              PrepareSplitManufacturingGeometry(
+                  invalidOriginal,
+                  validSegments,
+                  200) Is Nothing)
+
+        invalidOriginal.Path = originalPath
+        invalidOriginal.ID = 0
+
+        check("D.3 | Zero original feature ID rejected",
+              PrepareSplitManufacturingGeometry(
+                  invalidOriginal,
+                  validSegments,
+                  200) Is Nothing)
+
+        invalidOriginal.ID = -100
+
+        check("D.3 | Negative original feature ID rejected",
+              PrepareSplitManufacturingGeometry(
+                  invalidOriginal,
+                  validSegments,
+                  200) Is Nothing)
+
+        '========================================================
+        ' Group D.4 - Arc and circle validation.
+        '========================================================
+
+        Debug.WriteLine(
+            "--- D.4 Arc And Circle Validation ---")
+
+        Dim center As New PointD(10.0R, 20.0R)
+
+        Dim originalArc As New ArcSegment2D(
+            center,
+            5.0R,
+            0.0R,
+            Math.PI,
+            False)
+
+        Dim originalArcPath As New Path2D()
+
+        originalArcPath.Add(originalArc)
+
+        Dim arcFeature As New ContourFeature With {
+            .ID = 300,
+            .Description = "Original Manufacturing Arc",
+            .ToolSetupMemberID = 35,
+            .Path = originalArcPath,
+            .IsLogicallyClosed = False
+        }
+
+        Dim firstArc As New ArcSegment2D(
+            center,
+            5.0R,
+            0.0R,
+            Math.PI / 2.0R,
+            False)
+
+        Dim secondArc As New ArcSegment2D(
+            center,
+            5.0R,
+            Math.PI / 2.0R,
+            Math.PI,
+            False)
+
+        Dim wrongCenterX As New ArcSegment2D(
+            New PointD(11.0R, 20.0R),
+            5.0R,
+            Math.PI / 2.0R,
+            Math.PI,
+            False)
+
+        Dim wrongCenterY As New ArcSegment2D(
+            New PointD(10.0R, 21.0R),
+            5.0R,
+            Math.PI / 2.0R,
+            Math.PI,
+            False)
+
+        Dim wrongRadius As New ArcSegment2D(
+            center,
+            6.0R,
+            Math.PI / 2.0R,
+            Math.PI,
+            False)
+
+        Dim wrongDirection As New ArcSegment2D(
+            center,
+            5.0R,
+            Math.PI,
+            Math.PI / 2.0R,
+            True)
+
+        Dim zeroSweepArc As New ArcSegment2D(
+            center,
+            5.0R,
+            Math.PI / 2.0R,
+            Math.PI / 2.0R,
+            False)
+
+        check("D.4 | Line replacing arc rejected",
+              PrepareSplitManufacturingGeometry(
+                  arcFeature,
+                  New List(Of IPathSegment) From {
+                      firstArc,
+                      secondLine
+                  },
+                  400) Is Nothing)
+
+        check("D.4 | Mismatched center X rejected",
+              PrepareSplitManufacturingGeometry(
+                  arcFeature,
+                  New List(Of IPathSegment) From {
+                      firstArc,
+                      wrongCenterX
+                  },
+                  400) Is Nothing)
+
+        check("D.4 | Mismatched center Y rejected",
+              PrepareSplitManufacturingGeometry(
+                  arcFeature,
+                  New List(Of IPathSegment) From {
+                      firstArc,
+                      wrongCenterY
+                  },
+                  400) Is Nothing)
+
+        check("D.4 | Mismatched radius rejected",
+              PrepareSplitManufacturingGeometry(
+                  arcFeature,
+                  New List(Of IPathSegment) From {
+                      firstArc,
+                      wrongRadius
+                  },
+                  400) Is Nothing)
+
+        check("D.4 | Mismatched direction rejected",
+              PrepareSplitManufacturingGeometry(
+                  arcFeature,
+                  New List(Of IPathSegment) From {
+                      firstArc,
+                      wrongDirection
+                  },
+                  400) Is Nothing)
+
+        check("D.4 | Zero-sweep replacement rejected",
+              PrepareSplitManufacturingGeometry(
+                  arcFeature,
+                  New List(Of IPathSegment) From {
+                      firstArc,
+                      zeroSweepArc
+                  },
+                  400) Is Nothing)
+
+        check("D.4 | Missing arc replacement rejected",
+              PrepareSplitManufacturingGeometry(
+                  arcFeature,
+                  New List(Of IPathSegment) From {
+                      firstArc,
+                      Nothing
+                  },
+                  400) Is Nothing)
+
+        Dim zeroSweepPath As New Path2D()
+
+        zeroSweepPath.Add(zeroSweepArc)
+
+        Dim zeroSweepFeature As New ContourFeature With {
+            .ID = 300,
+            .Path = zeroSweepPath
+        }
+
+        check("D.4 | Zero-sweep original rejected",
+              PrepareSplitManufacturingGeometry(
+                  zeroSweepFeature,
+                  New List(Of IPathSegment) From {
+                      firstArc,
+                      secondArc
+                  },
+                  400) Is Nothing)
+
+        Dim circleSegment As New ArcSegment2D(
+            center,
+            5.0R,
+            0.0R,
+            2.0R * Math.PI,
+            False)
+
+        Dim circlePath As New Path2D()
+
+        circlePath.Add(circleSegment)
+
+        Dim circleFeature As New ContourFeature With {
+            .ID = 500,
+            .Path = circlePath,
+            .IsLogicallyClosed = True
+        }
+
+        Dim thirdArc As New ArcSegment2D(
+            center,
+            5.0R,
+            Math.PI,
+            2.0R * Math.PI,
+            False)
+
+        check("D.4 | Three circle replacements rejected",
+              PrepareSplitManufacturingGeometry(
+                  circleFeature,
+                  New List(Of IPathSegment) From {
+                      firstArc,
+                      secondArc,
+                      thirdArc
+                  },
+                  600) Is Nothing)
+
+        check("D.4 | Original circle path preserved",
+              Object.ReferenceEquals(
+                  circleFeature.Path,
+                  circlePath))
+
+        check("D.4 | Original circle segment preserved",
+              circlePath.Segments.Count() = 1 AndAlso
+              Object.ReferenceEquals(
+                  circlePath.Segments.First(),
+                  circleSegment))
+
+        check("D.4 | Original circle remains closed",
+              circleFeature.IsLogicallyClosed AndAlso
+              circlePath.IsClosed)
+
+        check("D.4 | Original arc path preserved",
+              Object.ReferenceEquals(
+                  arcFeature.Path,
+                  originalArcPath))
+
+        check("D.4 | Original arc segment preserved",
+              originalArcPath.Segments.Count() = 1 AndAlso
+              Object.ReferenceEquals(
+                  originalArcPath.Segments.First(),
+                  originalArc))
+
+        '========================================================
+        ' Group D.5 - Feature ID allocation boundaries.
+        '========================================================
+
+        Debug.WriteLine(
+            "--- D.5 Feature ID Allocation Boundaries ---")
+
+        check("D.5 | Zero next feature ID rejected",
+              PrepareSplitManufacturingGeometry(
+                  original,
+                  validSegments,
+                  0) Is Nothing)
+
+        check("D.5 | Negative next feature ID rejected",
+              PrepareSplitManufacturingGeometry(
+                  original,
+                  validSegments,
+                  -1) Is Nothing)
+
+        check("D.5 | Next ID below original rejected",
+              PrepareSplitManufacturingGeometry(
+                  original,
+                  validSegments,
+                  99) Is Nothing)
+
+        check("D.5 | Next ID equals original rejected",
+              PrepareSplitManufacturingGeometry(
+                  original,
+                  validSegments,
+                  100) Is Nothing)
+
+        Dim threeSegments As New List(Of IPathSegment) From {
+            New LineSegment2D(
+                New PointD(0.0R, 0.0R),
+                New PointD(4.0R, 0.0R)),
+            New LineSegment2D(
+                New PointD(4.0R, 0.0R),
+                New PointD(8.0R, 0.0R)),
+            New LineSegment2D(
+                New PointD(8.0R, 0.0R),
+                New PointD(12.0R, 0.0R))
+        }
+
+        check("D.5 | Integer overflow rejected",
+              PrepareSplitManufacturingGeometry(
+                  original,
+                  threeSegments,
+                  Integer.MaxValue) Is Nothing)
+
+        Dim maximumTwo As List(Of ContourFeature) =
+            PrepareSplitManufacturingGeometry(
+                original,
+                validSegments,
+                Integer.MaxValue)
+
+        check("D.5 | Two segments at maximum ID accepted",
+              maximumTwo IsNot Nothing AndAlso
+              maximumTwo.Count = 2)
+
+        check("D.5 | Two segments retain original ID",
+              maximumTwo IsNot Nothing AndAlso
+              maximumTwo.Count = 2 AndAlso
+              maximumTwo(0).ID = 100)
+
+        check("D.5 | Maximum new ID allocated correctly",
+              maximumTwo IsNot Nothing AndAlso
+              maximumTwo.Count = 2 AndAlso
+              maximumTwo(1).ID = Integer.MaxValue)
+
+        Dim maximumThree As List(Of ContourFeature) =
+            PrepareSplitManufacturingGeometry(
+                original,
+                threeSegments,
+                Integer.MaxValue - 1)
+
+        check("D.5 | Three segments at maximum boundary accepted",
+              maximumThree IsNot Nothing AndAlso
+              maximumThree.Count = 3)
+
+        check("D.5 | Three segments retain original ID",
+              maximumThree IsNot Nothing AndAlso
+              maximumThree.Count = 3 AndAlso
+              maximumThree(0).ID = 100)
+
+        check("D.5 | Penultimate ID allocated correctly",
+              maximumThree IsNot Nothing AndAlso
+              maximumThree.Count = 3 AndAlso
+              maximumThree(1).ID = Integer.MaxValue - 1)
+
+        check("D.5 | Final maximum ID allocated correctly",
+              maximumThree IsNot Nothing AndAlso
+              maximumThree.Count = 3 AndAlso
+              maximumThree(2).ID = Integer.MaxValue)
+
+        check("D.5 | Boundary feature IDs remain unique",
+              maximumThree IsNot Nothing AndAlso
+              maximumThree.Select(
+                  Function(feature) feature.ID).
+                  Distinct().Count() = 3)
+
+        '========================================================
+        ' Group D.6 - Original feature preservation.
+        '========================================================
+
+        Debug.WriteLine(
+            "--- D.6 Original Feature Preservation ---")
+
+        check("D.6 | Original ID unchanged",
+              original.ID = 100)
+
+        check("D.6 | Original description unchanged",
+              original.Description =
+              "Original Manufacturing Line")
+
+        check("D.6 | Original feature type unchanged",
+              original.FeatureType =
+              MachiningFeatureType.Profile)
+
+        check("D.6 | Original tool unchanged",
+              original.ToolSetupMemberID = 25)
+
+        check("D.6 | Original overlap unchanged",
+              original.OverLap = 0.125R)
+
+        check("D.6 | Original DOff unchanged",
+              original.DOff = 2)
+
+        check("D.6 | Original index angle unchanged",
+              original.ToolIndexAngle.HasValue AndAlso
+              original.ToolIndexAngle.Value = 37.5R)
+
+        check("D.6 | Original path reference unchanged",
+              Object.ReferenceEquals(
+                  original.Path,
+                  originalPath))
+
+        check("D.6 | Original segment count unchanged",
+              originalPath.Segments.Count() = 1)
+
+        check("D.6 | Original segment reference unchanged",
+              Object.ReferenceEquals(
+                  originalPath.Segments.First(),
+                  originalLine))
+
+        check("D.6 | Original start unchanged",
+              originalLine.StartPointD.X = 0.0R AndAlso
+              originalLine.StartPointD.Y = 0.0R)
+
+        check("D.6 | Original end unchanged",
+              originalLine.EndPointD.X = 12.0R AndAlso
+              originalLine.EndPointD.Y = 0.0R)
+
+        check("D.6 | Original length unchanged",
+              originalLine.Length = 12.0R)
+
+        check("D.6 | Original logical closure unchanged",
+              Not original.IsLogicallyClosed)
+
+        check("D.6 | Original selection unchanged",
+              original.IsSelected)
+
+        check("D.6 | Original hover unchanged",
+              original.IsHovered)
+
+        '========================================================
+        ' Group D.7 - Recovery following rejected inputs.
+        '========================================================
+
+        Debug.WriteLine(
+            "--- D.7 Recovery Following Rejection ---")
+
+        Dim recoveredLines As List(Of ContourFeature) =
+            PrepareSplitManufacturingGeometry(
+                original,
+                validSegments,
+                200)
+
+        check("D.7 | Valid line construction succeeds",
+              recoveredLines IsNot Nothing AndAlso
+              recoveredLines.Count = 2)
+
+        check("D.7 | Recovered line IDs correct",
+              recoveredLines IsNot Nothing AndAlso
+              recoveredLines.Count = 2 AndAlso
+              recoveredLines(0).ID = 100 AndAlso
+              recoveredLines(1).ID = 200)
+
+        check("D.7 | Recovered line geometry correct",
+              recoveredLines IsNot Nothing AndAlso
+              recoveredLines.Count = 2 AndAlso
+              Object.ReferenceEquals(
+                  recoveredLines(0).Path.Segments.First(),
+                  firstLine) AndAlso
+              Object.ReferenceEquals(
+                  recoveredLines(1).Path.Segments.First(),
+                  secondLine))
+
+        Dim recoveredArcs As List(Of ContourFeature) =
+            PrepareSplitManufacturingGeometry(
+                arcFeature,
+                New List(Of IPathSegment) From {
+                    firstArc,
+                    secondArc
+                },
+                400)
+
+        check("D.7 | Valid arc construction succeeds",
+              recoveredArcs IsNot Nothing AndAlso
+              recoveredArcs.Count = 2)
+
+        check("D.7 | Recovered arc IDs correct",
+              recoveredArcs IsNot Nothing AndAlso
+              recoveredArcs.Count = 2 AndAlso
+              recoveredArcs(0).ID = 300 AndAlso
+              recoveredArcs(1).ID = 400)
+
+        Dim firstHalfCircle As New ArcSegment2D(
+            center,
+            5.0R,
+            0.0R,
+            Math.PI,
+            False)
+
+        Dim recoveredCircle As List(Of ContourFeature) =
+            PrepareSplitManufacturingGeometry(
+                circleFeature,
+                New List(Of IPathSegment) From {
+                    firstHalfCircle,
+                    thirdArc
+                },
+                600)
+
+        check("D.7 | Valid circle construction succeeds",
+              recoveredCircle IsNot Nothing AndAlso
+              recoveredCircle.Count = 2)
+
+        check("D.7 | Recovered circle IDs correct",
+              recoveredCircle IsNot Nothing AndAlso
+              recoveredCircle.Count = 2 AndAlso
+              recoveredCircle(0).ID = 500 AndAlso
+              recoveredCircle(1).ID = 600)
+
+        check("D.7 | Recovered circle arcs logically open",
+              recoveredCircle IsNot Nothing AndAlso
+              recoveredCircle.Count = 2 AndAlso
+              Not recoveredCircle(0).IsLogicallyClosed AndAlso
+              Not recoveredCircle(1).IsLogicallyClosed)
+
+        Debug.WriteLine("------------------------------------")
+        Debug.WriteLine("Passed: " & passed.ToString())
+        Debug.WriteLine("Failed: " & failed.ToString())
+        Debug.WriteLine("====================================")
+
+    End Sub
+
 
 
 End Module
