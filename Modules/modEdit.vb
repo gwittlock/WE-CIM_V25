@@ -18481,6 +18481,2209 @@ Public Module modEdit
 
     End Sub
 
+    Public Sub TestSplitPartProfileRejectionIntegrity()
+
+        Debug.WriteLine(
+        "===== SPLIT GROUP F.2 - PARTGEO PROFILE REJECTION INTEGRITY =====")
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Dim check As Action(Of String, Boolean) =
+        Sub(description As String, condition As Boolean)
+
+            If condition Then
+
+                passed += 1
+                Debug.WriteLine("PASS | " & description)
+
+            Else
+
+                failed += 1
+                Debug.WriteLine("FAIL | " & description)
+
+            End If
+
+        End Sub
+
+        Const tolerance As Double = 0.000001R
+
+        Const degreesToRadians As Double =
+        Math.PI / 180.0R
+
+        Const radiansToDegrees As Double =
+        180.0R / Math.PI
+
+        Dim configurationCount As Integer = 0
+        Dim rejectionCycleCount As Integer = 0
+
+        '====================================================
+        ' Construct regression configurations.
+        '====================================================
+
+        Dim configurations As New List(Of (
+    GeometryType As String,
+    Clockwise As Boolean,
+    Reversed As Boolean,
+    Closed As Boolean,
+    SplitConfiguration As Integer))
+
+        '--------------------------------------------
+        ' Line configurations.
+        '--------------------------------------------
+
+        For Each reversed As Boolean In {False, True}
+            For Each closed As Boolean In {False, True}
+
+                configurations.Add(
+            ("Line", False, reversed, closed, 0))
+
+            Next
+        Next
+
+        '--------------------------------------------
+        ' Arc configurations.
+        '--------------------------------------------
+
+        For Each clockwise As Boolean In {False, True}
+            For Each reversed As Boolean In {False, True}
+                For Each closed As Boolean In {False, True}
+
+                    configurations.Add(
+                ("Arc", clockwise, reversed, closed, 0))
+
+                Next
+            Next
+        Next
+
+        '--------------------------------------------
+        ' Circle configurations.
+        '--------------------------------------------
+
+        For Each clockwise As Boolean In {False, True}
+            For Each reversed As Boolean In {False, True}
+                For splitConfiguration As Integer = 0 To 2
+
+                    configurations.Add(
+                ("Circle", clockwise, reversed, True,
+                 splitConfiguration))
+
+                Next
+            Next
+        Next
+
+        check("Expected configuration count",
+      configurations.Count = 24)
+
+        '====================================================
+        ' Process each regression configuration.
+        '====================================================
+
+        For Each testConfig In configurations
+
+            configurationCount += 1
+
+            Dim geometryType As String =
+        testConfig.GeometryType
+
+            Dim clockwise As Boolean =
+        testConfig.Clockwise
+
+            Dim reversed As Boolean =
+        testConfig.Reversed
+
+            Dim closed As Boolean =
+        testConfig.Closed
+
+            Dim splitConfiguration As Integer =
+        testConfig.SplitConfiguration
+
+            Dim prefix As String =
+        $"Type={geometryType} | " &
+        $"Clockwise={clockwise} | " &
+        $"Reversed={reversed} | " &
+        $"Closed={closed} | " &
+        $"Split={splitConfiguration} | "
+
+            Dim target As GeoEntity = Nothing
+
+            Dim targetSegment As GeoProfileSegment = Nothing
+
+            Dim profile As GeoProfile = Nothing
+
+            Dim splitSegments As List(Of IPathSegment) = Nothing
+
+            '--------------------------------------------
+            ' Construct original geometry and profile.
+            '--------------------------------------------
+
+            Select Case geometryType
+
+                Case "Line"
+
+                    '--------------------------------------------
+                    ' Construct original profile points.
+                    '--------------------------------------------
+
+                    Dim pointA As New GeoPoint With {
+                        .X = 0.0R,
+                        .Y = 0.0R
+                    }
+
+                    Dim pointB As New GeoPoint With {
+                        .X = 10.0R,
+                        .Y = 0.0R
+                    }
+
+                    Dim pointC As New GeoPoint With {
+                        .X = 10.0R,
+                        .Y = 5.0R
+                    }
+
+                    Dim pointD As New GeoPoint With {
+                        .X = 0.0R,
+                        .Y = 5.0R
+                    }
+
+                    '--------------------------------------------
+                    ' Construct original profile geometry.
+                    '--------------------------------------------
+
+                    Dim lineAB As New GeoLine With {
+                        .StartPoint = pointA,
+                        .EndPoint = pointB
+                    }
+
+                    Dim targetLine As New GeoLine With {
+                        .StartPoint = If(reversed, pointC, pointB),
+                        .EndPoint = If(reversed, pointB, pointC)
+                    }
+
+                    Dim lineCD As New GeoLine With {
+                        .StartPoint = pointC,
+                        .EndPoint = pointD
+                    }
+
+                    Dim lineDA As New GeoLine With {
+                        .StartPoint = pointD,
+                        .EndPoint = pointA
+                    }
+
+                    target = targetLine
+
+                    '--------------------------------------------
+                    ' Construct original traversal segments.
+                    '--------------------------------------------
+
+                    Dim segmentAB As New GeoProfileSegment With {
+                        .Entity = lineAB,
+                        .Reversed = False
+                    }
+
+                    targetSegment = New GeoProfileSegment With {
+                        .Entity = targetLine,
+                        .Reversed = reversed
+                    }
+
+                    Dim segmentCD As New GeoProfileSegment With {
+                        .Entity = lineCD,
+                        .Reversed = False
+                    }
+
+                    Dim segmentDA As New GeoProfileSegment With {
+                        .Entity = lineDA,
+                        .Reversed = False
+                    }
+
+                    '--------------------------------------------
+                    ' Construct open or closed profile.
+                    '--------------------------------------------
+
+                    profile = New GeoProfile With {
+                        .ID = 100,
+                        .IsClosed = closed,
+                        .SignedArea = If(closed, 50.0R, 0.0R)
+                    }
+
+                    ' Intentionally different collection ordering.
+
+                    profile.Entities.AddRange(
+                        New GeoEntity() {
+                            lineCD,
+                            targetLine,
+                            lineAB
+                        })
+
+                    profile.Segments.AddRange(
+                        New GeoProfileSegment() {
+                            segmentAB,
+                            targetSegment,
+                            segmentCD
+                        })
+
+                    If closed Then
+
+                        profile.Entities.Insert(1, lineDA)
+                        profile.Segments.Add(segmentDA)
+
+                    End If
+
+                    '--------------------------------------------
+                    ' Construct three valid replacement segments.
+                    '--------------------------------------------
+
+                    Dim startY As Double = targetLine.StartPoint.Y
+                    Dim endY As Double = targetLine.EndPoint.Y
+
+                    Dim firstY As Double =
+                        startY + (endY - startY) * 0.25R
+
+                    Dim secondY As Double =
+                        startY + (endY - startY) * 0.75R
+
+                    splitSegments = New List(Of IPathSegment) From {
+                        New LineSegment2D(
+                            New PointD(10.0R, startY),
+                            New PointD(10.0R, firstY)),
+                        New LineSegment2D(
+                            New PointD(10.0R, firstY),
+                            New PointD(10.0R, secondY)),
+                        New LineSegment2D(
+                            New PointD(10.0R, secondY),
+                            New PointD(10.0R, endY))
+                    }
+
+
+                Case "Arc"
+
+                    '--------------------------------------------
+                    ' Define original arc geometry.
+                    '--------------------------------------------
+
+                    Dim radius As Double = 5.0R
+
+                    Dim direction As Double =
+                        If(clockwise, -1.0R, 1.0R)
+
+                    Dim startDegrees As Double = 0.0R
+
+                    Dim endDegrees As Double =
+                        direction * 90.0R
+
+                    Dim startAngle As Double =
+                        startDegrees * degreesToRadians
+
+                    Dim endAngle As Double =
+                        endDegrees * degreesToRadians
+
+                    Dim center As New PointD(10.0R, 10.0R)
+
+                    Dim sourceArc As New ArcSegment2D(
+                        center,
+                        radius,
+                        startAngle,
+                        endAngle,
+                        clockwise)
+
+                    '--------------------------------------------
+                    ' Construct original PartGeo arc.
+                    '--------------------------------------------
+
+                    Dim centerPoint As New GeoPoint With {
+                        .X = center.X,
+                        .Y = center.Y
+                    }
+
+                    Dim startPoint As New GeoPoint With {
+                        .X = sourceArc.StartPointD.X,
+                        .Y = sourceArc.StartPointD.Y
+                    }
+
+                    Dim endPoint As New GeoPoint With {
+                        .X = sourceArc.EndPointD.X,
+                        .Y = sourceArc.EndPointD.Y
+                    }
+
+                    Dim targetArc As New GeoArc With {
+                        .Center = centerPoint,
+                        .StartPoint = startPoint,
+                        .EndPoint = endPoint,
+                        .Radius = radius,
+                        .StartAngle = startDegrees,
+                        .EndAngle = endDegrees,
+                        .IsClockwise = clockwise
+                    }
+
+                    target = targetArc
+
+                    '--------------------------------------------
+                    ' Determine effective profile traversal.
+                    '--------------------------------------------
+
+                    Dim traversalStart As GeoPoint =
+                        If(reversed, endPoint, startPoint)
+
+                    Dim traversalEnd As GeoPoint =
+                        If(reversed, startPoint, endPoint)
+
+                    Dim followingEnd As GeoPoint =
+                        If(closed,
+                           centerPoint,
+                           New GeoPoint With {
+                               .X = traversalEnd.X + 2.0R,
+                               .Y = traversalEnd.Y + 3.0R
+                           })
+
+                    '--------------------------------------------
+                    ' Construct adjoining geometry.
+                    '--------------------------------------------
+
+                    Dim precedingLine As New GeoLine With {
+                        .StartPoint = centerPoint,
+                        .EndPoint = traversalStart
+                    }
+
+                    Dim followingLine As New GeoLine With {
+                        .StartPoint = traversalEnd,
+                        .EndPoint = followingEnd
+                    }
+
+                    Dim precedingSegment As New GeoProfileSegment With {
+                        .Entity = precedingLine,
+                        .Reversed = False
+                    }
+
+                    targetSegment = New GeoProfileSegment With {
+                        .Entity = targetArc,
+                        .Reversed = reversed
+                    }
+
+                    Dim followingSegment As New GeoProfileSegment With {
+                        .Entity = followingLine,
+                        .Reversed = False
+                    }
+
+                    '--------------------------------------------
+                    ' Construct original profile.
+                    '--------------------------------------------
+
+                    Dim signedArea As Double =
+                        If(closed,
+                           direction *
+                           If(reversed, -1.0R, 1.0R) *
+                           Math.PI * radius * radius / 4.0R,
+                           0.0R)
+
+                    profile = New GeoProfile With {
+                        .ID = 200,
+                        .IsClosed = closed,
+                        .SignedArea = signedArea
+                    }
+
+                    ' Intentionally different target indexes.
+
+                    profile.Entities.AddRange(
+                        New GeoEntity() {
+                            followingLine,
+                            precedingLine,
+                            targetArc
+                        })
+
+                    profile.Segments.AddRange(
+                        New GeoProfileSegment() {
+                            precedingSegment,
+                            targetSegment,
+                            followingSegment
+                        })
+
+                    '--------------------------------------------
+                    ' Construct three valid replacement arcs.
+                    '--------------------------------------------
+
+                    Dim firstAngle As Double =
+                        startAngle + (endAngle - startAngle) * 0.25R
+
+                    Dim secondAngle As Double =
+                        startAngle + (endAngle - startAngle) * 0.75R
+
+                    splitSegments = New List(Of IPathSegment) From {
+                        New ArcSegment2D(
+                            center,
+                            radius,
+                            startAngle,
+                            firstAngle,
+                            clockwise),
+                        New ArcSegment2D(
+                            center,
+                            radius,
+                            firstAngle,
+                            secondAngle,
+                            clockwise),
+                        New ArcSegment2D(
+                            center,
+                            radius,
+                            secondAngle,
+                            endAngle,
+                            clockwise)
+                    }
+
+                Case "Circle"
+
+                    '--------------------------------------------
+                    ' Construct original circle geometry.
+                    '--------------------------------------------
+
+                    Dim center As New GeoPoint With {
+                        .X = 10.0R,
+                        .Y = 20.0R
+                    }
+
+                    Const radius As Double = 5.0R
+
+                    Dim targetCircle As New GeoCircle With {
+                        .Center = center,
+                        .Radius = radius,
+                        .IsClockwise = clockwise
+                    }
+
+                    target = targetCircle
+
+                    '--------------------------------------------
+                    ' Construct original circle profile.
+                    '
+                    ' For a circle, Reversed represents the
+                    ' effective profile traversal direction.
+                    '--------------------------------------------
+
+                    targetSegment = New GeoProfileSegment With {
+                        .Entity = targetCircle,
+                        .Reversed = reversed
+                    }
+
+                    Dim signedArea As Double =
+                        If(reversed, -1.0R, 1.0R) *
+                        Math.PI * radius * radius
+
+                    profile = New GeoProfile With {
+                        .ID = 300,
+                        .IsClosed = True,
+                        .SignedArea = signedArea
+                    }
+
+                    profile.Entities.Add(targetCircle)
+                    profile.Segments.Add(targetSegment)
+
+                    '--------------------------------------------
+                    ' Determine split parameters.
+                    '--------------------------------------------
+
+                    Dim firstParameter As Double
+                    Dim secondParameter As Double
+
+                    Select Case splitConfiguration
+
+                        Case 0
+
+                            ' Midpoint.
+
+                            firstParameter = 0.0R
+                            secondParameter = 0.5R
+
+                        Case 1
+
+                            ' Unequal arcs.
+
+                            firstParameter = 0.0R
+                            secondParameter = 0.25R
+
+                        Case 2
+
+                            ' Two intersections.
+
+                            firstParameter = 0.2R
+                            secondParameter = 0.65R
+
+                        Case Else
+
+                            check(prefix & "Valid circle configuration",
+                                  False)
+
+                            Continue For
+
+                    End Select
+
+                    '--------------------------------------------
+                    ' Calculate the split locations.
+                    '--------------------------------------------
+
+                    Dim direction As Double =
+                        If(clockwise, -1.0R, 1.0R)
+
+                    Dim firstAngle As Double =
+                        direction *
+                        firstParameter *
+                        2.0R * Math.PI
+
+                    Dim secondAngle As Double =
+                        direction *
+                        secondParameter *
+                        2.0R * Math.PI
+
+                    Dim orderedLocations As New List(Of (
+                        X As Double,
+                        Y As Double)) From {
+                        (
+                            center.X + radius * Math.Cos(firstAngle),
+                            center.Y + radius * Math.Sin(firstAngle)
+                        ),
+                        (
+                            center.X + radius * Math.Cos(secondAngle),
+                            center.Y + radius * Math.Sin(secondAngle)
+                        )
+                    }
+
+                    '--------------------------------------------
+                    ' Construct valid replacement arc segments.
+                    '--------------------------------------------
+
+                    Dim arcSegments As List(Of ArcSegment2D) =
+                        Nothing
+
+                    Dim built As Boolean =
+                        Geometry2D.TryBuildCircleSplitSegments(
+                            center.X,
+                            center.Y,
+                            radius,
+                            clockwise,
+                            orderedLocations,
+                            arcSegments)
+
+                    Dim validCircleSplit As Boolean =
+                        built AndAlso
+                        arcSegments IsNot Nothing AndAlso
+                        arcSegments.Count = 2
+
+                    check(prefix & "Circle split segments built",
+                          validCircleSplit)
+
+                    If Not validCircleSplit Then
+                        Continue For
+                    End If
+
+                    splitSegments =
+                        arcSegments.Cast(Of IPathSegment)().ToList()
+
+            End Select
+
+            '--------------------------------------------
+            ' Validate original configuration.
+            '--------------------------------------------
+
+            Dim validSetup As Boolean =
+                target IsNot Nothing AndAlso
+                targetSegment IsNot Nothing AndAlso
+                profile IsNot Nothing AndAlso
+                splitSegments IsNot Nothing
+
+            check(prefix & "Configuration constructed",
+                  validSetup)
+
+            If Not validSetup Then
+                Continue For
+            End If
+
+            check(prefix & "Original profile membership valid",
+                  IsSplitProfileMembershipValid(profile))
+
+            check(prefix & "Target segment references target",
+                  Object.ReferenceEquals(
+                      targetSegment.Entity,
+                      target))
+
+            check(prefix & "Original traversal direction correct",
+                  targetSegment.Reversed = reversed)
+
+            check(prefix & "Original closure correct",
+                  profile.IsClosed = closed)
+
+            Dim expectedReplacementCount As Integer =
+                If(geometryType = "Circle", 2, 3)
+
+            check(prefix & "Expected split segment count",
+                  splitSegments.Count = expectedReplacementCount)
+
+            '--------------------------------------------
+            ' Prepare valid replacement geometry.
+            '--------------------------------------------
+
+            Dim validReplacements As List(Of GeoEntity) =
+                PrepareSplitPartGeometry(
+                    target,
+                    splitSegments)
+
+            Dim validReplacementSetup As Boolean =
+                validReplacements IsNot Nothing AndAlso
+                validReplacements.Count = expectedReplacementCount AndAlso
+                validReplacements.All(Function(entity) entity IsNot Nothing)
+
+            check(prefix & "Valid replacement geometry prepared",
+                  validReplacementSetup)
+
+            If Not validReplacementSetup Then
+                Continue For
+            End If
+
+            '--------------------------------------------
+            ' Establish original profile ownership.
+            '--------------------------------------------
+
+            Dim profiles As New List(Of GeoProfile) From {
+                profile
+            }
+
+            Dim foundProfile As GeoProfile = Nothing
+
+            Dim ownershipValid As Boolean =
+                TryFindSplitPartProfile(
+                    profiles,
+                    target,
+                    foundProfile)
+
+            check(prefix & "Original profile ownership valid",
+                  ownershipValid AndAlso
+                  Object.ReferenceEquals(foundProfile, profile))
+
+            If Not ownershipValid OrElse
+               Not Object.ReferenceEquals(foundProfile, profile) Then
+
+                Continue For
+
+            End If
+
+            '--------------------------------------------
+            ' Capture original profile state.
+            '--------------------------------------------
+
+            Dim originalProfileID As Integer =
+                profile.ID
+
+            Dim originalClosed As Boolean =
+                profile.IsClosed
+
+            Dim originalSignedArea As Double =
+                profile.SignedArea
+
+            Dim originalEntityCollection As List(Of GeoEntity) =
+                profile.Entities
+
+            Dim originalSegmentCollection As List(Of GeoProfileSegment) =
+                profile.Segments
+
+            Dim originalEntities As GeoEntity() =
+                profile.Entities.ToArray()
+
+            Dim originalSegments As GeoProfileSegment() =
+                profile.Segments.ToArray()
+
+            Dim originalSegmentEntities As GeoEntity() =
+                profile.Segments.Select(
+                    Function(segment) segment.Entity).ToArray()
+
+            Dim originalSegmentDirections As Boolean() =
+                profile.Segments.Select(
+                    Function(segment) segment.Reversed).ToArray()
+
+            Dim originalEntityIDs As Integer() =
+                profile.Entities.Select(
+                    Function(entity) entity.ID).ToArray()
+
+            Dim originalProfiles As GeoProfile() =
+                profiles.ToArray()
+
+            '--------------------------------------------
+            ' Capture independent membership indexes.
+            '--------------------------------------------
+
+            Dim originalEntityIndex As Integer =
+                profile.Entities.FindIndex(
+                    Function(entity)
+                        Return Object.ReferenceEquals(entity, target)
+                    End Function)
+
+            Dim originalSegmentIndex As Integer =
+                profile.Segments.FindIndex(
+                    Function(segment)
+                        Return Object.ReferenceEquals(segment, targetSegment)
+                    End Function)
+
+            check(prefix & "Original entity index valid",
+                  originalEntityIndex >= 0)
+
+            check(prefix & "Original segment index valid",
+                  originalSegmentIndex >= 0)
+
+            If originalEntityIndex < 0 OrElse
+               originalSegmentIndex < 0 Then
+
+                Continue For
+
+            End If
+
+            '--------------------------------------------
+            ' Establish rejection case collection.
+            '
+            ' IntroduceInvalidState deliberately creates
+            ' an invalid request or membership condition.
+            '
+            ' RestoreValidState reverses only the deliberate
+            ' change introduced by the regression case.
+            '--------------------------------------------
+
+            Dim rejectionCases As New List(Of (
+                Description As String,
+                IntroduceInvalidState As Action,
+                RestoreValidState As Action))
+
+            Dim requestProfiles As IEnumerable(Of GeoProfile) =
+                profiles
+
+            Dim requestTarget As GeoEntity =
+                target
+
+            Dim requestReplacements As IReadOnlyList(Of GeoEntity) =
+                validReplacements
+
+            '--------------------------------------------
+            ' F.2.1 - Missing inputs.
+            '--------------------------------------------
+
+            rejectionCases.Add((
+                "Missing profile collection",
+                Sub()
+                    requestProfiles = Nothing
+                End Sub,
+                Sub()
+                    requestProfiles = profiles
+                End Sub))
+
+            rejectionCases.Add((
+                "Missing target entity",
+                Sub()
+                    requestTarget = Nothing
+                End Sub,
+                Sub()
+                    requestTarget = target
+                End Sub))
+
+            rejectionCases.Add((
+                "Missing replacement collection",
+                Sub()
+                    requestReplacements = Nothing
+                End Sub,
+                Sub()
+                    requestReplacements = validReplacements
+                End Sub))
+
+            rejectionCases.Add((
+                "Empty replacement collection",
+                Sub()
+                    requestReplacements = New List(Of GeoEntity)
+                End Sub,
+                Sub()
+                    requestReplacements = validReplacements
+                End Sub))
+
+            rejectionCases.Add((
+                "Single replacement entity",
+                Sub()
+                    requestReplacements =
+                        New List(Of GeoEntity) From {
+                            validReplacements(0)
+                        }
+                End Sub,
+                Sub()
+                    requestReplacements = validReplacements
+                End Sub))
+
+            '--------------------------------------------
+            ' F.2.2 - Inconsistent profile membership.
+            '--------------------------------------------
+
+            rejectionCases.Add((
+                "Target missing from entity collection",
+                Sub()
+                    profile.Entities.RemoveAt(originalEntityIndex)
+                End Sub,
+                Sub()
+                    profile.Entities.Insert(
+                        originalEntityIndex,
+                        target)
+                End Sub))
+
+            rejectionCases.Add((
+                "Target missing from segment collection",
+                Sub()
+                    profile.Segments.RemoveAt(originalSegmentIndex)
+                End Sub,
+                Sub()
+                    profile.Segments.Insert(
+                        originalSegmentIndex,
+                        targetSegment)
+                End Sub))
+
+            rejectionCases.Add((
+                "Null profile entity",
+                Sub()
+                    profile.Entities.Add(Nothing)
+                End Sub,
+                Sub()
+                    profile.Entities.RemoveAt(originalEntities.Length)
+                End Sub))
+
+            rejectionCases.Add((
+                "Null profile segment",
+                Sub()
+                    profile.Segments.Add(Nothing)
+                End Sub,
+                Sub()
+                    profile.Segments.RemoveAt(originalSegments.Length)
+                End Sub))
+
+            rejectionCases.Add((
+                "Null target segment entity",
+                Sub()
+                    targetSegment.Entity = Nothing
+                End Sub,
+                Sub()
+                    targetSegment.Entity = target
+                End Sub))
+
+            '--------------------------------------------
+            ' Introduce an unrelated traversal entity.
+            '--------------------------------------------
+
+            Dim unrelatedLine As New GeoLine With {
+                .StartPoint = New GeoPoint With {
+                    .X = 100.0R,
+                    .Y = 100.0R
+                },
+                .EndPoint = New GeoPoint With {
+                    .X = 110.0R,
+                    .Y = 100.0R
+                }
+            }
+
+            Dim unrelatedSegment As New GeoProfileSegment With {
+                .Entity = unrelatedLine,
+                .Reversed = False
+            }
+
+            rejectionCases.Add((
+                "Traversal entity absent from entity collection",
+                Sub()
+                    profile.Segments.Add(unrelatedSegment)
+                End Sub,
+                Sub()
+                    profile.Segments.RemoveAt(originalSegments.Length)
+                End Sub))
+
+            rejectionCases.Add((
+                "Entity absent from traversal collection",
+                Sub()
+                    profile.Entities.Add(unrelatedLine)
+                End Sub,
+                Sub()
+                    profile.Entities.RemoveAt(originalEntities.Length)
+                End Sub))
+
+            '--------------------------------------------
+            ' F.2.3 - Duplicate membership.
+            '--------------------------------------------
+
+            rejectionCases.Add((
+                "Duplicate target entity",
+                Sub()
+                    profile.Entities.Add(target)
+                End Sub,
+                Sub()
+                    profile.Entities.RemoveAt(originalEntities.Length)
+                End Sub))
+
+            rejectionCases.Add((
+                "Duplicate target segment reference",
+                Sub()
+                    profile.Segments.Add(targetSegment)
+                End Sub,
+                Sub()
+                    profile.Segments.RemoveAt(originalSegments.Length)
+                End Sub))
+
+            Dim duplicateTargetSegment As New GeoProfileSegment With {
+                .Entity = target,
+                .Reversed = Not reversed
+            }
+
+            rejectionCases.Add((
+                "Duplicate target traversal entity",
+                Sub()
+                    profile.Segments.Add(duplicateTargetSegment)
+                End Sub,
+                Sub()
+                    profile.Segments.RemoveAt(originalSegments.Length)
+                End Sub))
+
+            rejectionCases.Add((
+                "Duplicate non-target membership",
+                Sub()
+                    profile.Entities.Add(unrelatedLine)
+                    profile.Entities.Add(unrelatedLine)
+
+                    profile.Segments.Add(unrelatedSegment)
+                    profile.Segments.Add(unrelatedSegment)
+                End Sub,
+                Sub()
+                    profile.Entities.RemoveRange(
+                        originalEntities.Length, 2)
+
+                    profile.Segments.RemoveRange(
+                        originalSegments.Length, 2)
+                End Sub))
+
+            '--------------------------------------------
+            ' F.2.4 - Invalid profile ownership.
+            '--------------------------------------------
+
+            Dim secondaryProfile As New GeoProfile With {
+                .ID = 400,
+                .IsClosed = originalClosed,
+                .SignedArea = originalSignedArea
+            }
+
+            secondaryProfile.Entities.AddRange(originalEntities)
+
+            For Each originalSegment As GeoProfileSegment In originalSegments
+
+                secondaryProfile.Segments.Add(
+                    New GeoProfileSegment With {
+                        .Entity = originalSegment.Entity,
+                        .Reversed = originalSegment.Reversed
+                    })
+
+            Next
+
+            rejectionCases.Add((
+                "Target owned by multiple profiles",
+                Sub()
+                    profiles.Add(secondaryProfile)
+                End Sub,
+                Sub()
+                    profiles.RemoveAt(originalProfiles.Length)
+                End Sub))
+
+            rejectionCases.Add((
+                "Duplicate profile reference",
+                Sub()
+                    profiles.Add(profile)
+                End Sub,
+                Sub()
+                    profiles.RemoveAt(originalProfiles.Length)
+                End Sub))
+
+            rejectionCases.Add((
+                "Null profile reference",
+                Sub()
+                    profiles.Add(Nothing)
+                End Sub,
+                Sub()
+                    profiles.RemoveAt(originalProfiles.Length)
+                End Sub))
+
+            '--------------------------------------------
+            ' F.2.5 - Invalid replacement references.
+            '--------------------------------------------
+
+            rejectionCases.Add((
+                "Null replacement entity",
+                Sub()
+                    Dim invalidReplacements As New List(Of GeoEntity)(
+                        validReplacements)
+
+                    invalidReplacements(1) = Nothing
+
+                    requestReplacements = invalidReplacements
+                End Sub,
+                Sub()
+                    requestReplacements = validReplacements
+                End Sub))
+
+            rejectionCases.Add((
+                "Duplicate replacement reference",
+                Sub()
+                    Dim invalidReplacements As New List(Of GeoEntity)(
+                        validReplacements)
+
+                    invalidReplacements(1) =
+                        invalidReplacements(0)
+
+                    requestReplacements = invalidReplacements
+                End Sub,
+                Sub()
+                    requestReplacements = validReplacements
+                End Sub))
+
+            rejectionCases.Add((
+                "Original target reused as replacement",
+                Sub()
+                    Dim invalidReplacements As New List(Of GeoEntity)(
+                        validReplacements)
+
+                    invalidReplacements(0) = target
+
+                    requestReplacements = invalidReplacements
+                End Sub,
+                Sub()
+                    requestReplacements = validReplacements
+                End Sub))
+
+            '--------------------------------------------
+            ' Existing non-target profile membership.
+            '
+            ' Not applicable to single-entity circles.
+            '--------------------------------------------
+
+            If geometryType <> "Circle" Then
+
+                Dim existingMember As GeoEntity =
+                    originalEntities.First(
+                        Function(entity)
+                            Return Not Object.ReferenceEquals(
+                                entity, target)
+                        End Function)
+
+                rejectionCases.Add((
+                    "Existing profile member reused as replacement",
+                    Sub()
+                        Dim invalidReplacements As New List(Of GeoEntity)(
+                            validReplacements)
+
+                        invalidReplacements(1) = existingMember
+
+                        requestReplacements = invalidReplacements
+                    End Sub,
+                    Sub()
+                        requestReplacements = validReplacements
+                    End Sub))
+
+            End If
+
+            '--------------------------------------------
+            ' F.2.6 - Invalid replacement types.
+            '--------------------------------------------
+
+            Dim wrongTypeEntity As GeoEntity
+
+            If geometryType = "Line" Then
+
+                wrongTypeEntity = New GeoArc
+
+            Else
+
+                wrongTypeEntity = New GeoLine
+
+            End If
+
+            rejectionCases.Add((
+                "Invalid replacement entity type",
+                Sub()
+                    Dim invalidReplacements As New List(Of GeoEntity)(
+                        validReplacements)
+
+                    invalidReplacements(1) = wrongTypeEntity
+
+                    requestReplacements = invalidReplacements
+                End Sub,
+                Sub()
+                    requestReplacements = validReplacements
+                End Sub))
+
+            rejectionCases.Add((
+                "Unsupported replacement entity type",
+                Sub()
+                    Dim invalidReplacements As New List(Of GeoEntity)(
+                        validReplacements)
+
+                    invalidReplacements(0) = New GeoPoint
+
+                    requestReplacements = invalidReplacements
+                End Sub,
+                Sub()
+                    requestReplacements = validReplacements
+                End Sub))
+
+            '--------------------------------------------
+            ' F.2.7 - Invalid circular replacements.
+            '--------------------------------------------
+
+            If geometryType = "Arc" OrElse
+               geometryType = "Circle" Then
+
+                Dim validArc As GeoArc =
+                    DirectCast(validReplacements(0), GeoArc)
+
+                Dim wrongDirectionArc As New GeoArc With {
+                    .StartPoint = validArc.StartPoint,
+                    .EndPoint = validArc.EndPoint,
+                    .Center = validArc.Center,
+                    .Radius = validArc.Radius,
+                    .StartAngle = validArc.StartAngle,
+                    .EndAngle = validArc.EndAngle,
+                    .IsClockwise = Not validArc.IsClockwise,
+                    .Association = validArc.Association
+                }
+
+                rejectionCases.Add((
+                    "Invalid replacement arc direction",
+                    Sub()
+                        Dim invalidReplacements As New List(Of GeoEntity)(
+                            validReplacements)
+
+                        invalidReplacements(0) = wrongDirectionArc
+
+                        requestReplacements = invalidReplacements
+                    End Sub,
+                    Sub()
+                        requestReplacements = validReplacements
+                    End Sub))
+
+            End If
+
+            If geometryType = "Circle" Then
+
+                Dim validArc As GeoArc =
+                    DirectCast(validReplacements(0), GeoArc)
+
+                Dim additionalArc As New GeoArc With {
+                    .StartPoint = validArc.StartPoint,
+                    .EndPoint = validArc.EndPoint,
+                    .Center = validArc.Center,
+                    .Radius = validArc.Radius,
+                    .StartAngle = validArc.StartAngle,
+                    .EndAngle = validArc.EndAngle,
+                    .IsClockwise = validArc.IsClockwise,
+                    .Association = validArc.Association
+                }
+
+                rejectionCases.Add((
+                    "Invalid circle replacement count",
+                    Sub()
+                        Dim invalidReplacements As New List(Of GeoEntity)(
+                            validReplacements)
+
+                        invalidReplacements.Add(additionalArc)
+
+                        requestReplacements = invalidReplacements
+                    End Sub,
+                    Sub()
+                        requestReplacements = validReplacements
+                    End Sub))
+
+            End If
+
+            '====================================================
+            ' Establish structural integrity helpers.
+            '====================================================
+
+            Dim referencesMatch As Func(
+                Of IEnumerable(Of Object),
+                IEnumerable(Of Object),
+                Boolean) =
+                Function(first, second)
+
+                    If first Is Nothing OrElse
+                       second Is Nothing Then
+
+                        Return first Is Nothing AndAlso
+                               second Is Nothing
+
+                    End If
+
+                    Dim firstItems As Object() =
+                        first.ToArray()
+
+                    Dim secondItems As Object() =
+                        second.ToArray()
+
+                    If firstItems.Length <> secondItems.Length Then
+                        Return False
+                    End If
+
+                    For i As Integer = 0 To firstItems.Length - 1
+
+                        If Not Object.ReferenceEquals(
+                            firstItems(i),
+                            secondItems(i)) Then
+
+                            Return False
+
+                        End If
+
+                    Next
+
+                    Return True
+
+                End Function
+
+            '--------------------------------------------
+            ' Capture secondary profile baseline.
+            '--------------------------------------------
+
+            Dim secondaryEntityCollection As List(Of GeoEntity) =
+                secondaryProfile.Entities
+
+            Dim secondarySegmentCollection As List(Of GeoProfileSegment) =
+                secondaryProfile.Segments
+
+            Dim secondaryEntities As GeoEntity() =
+                secondaryProfile.Entities.ToArray()
+
+            Dim secondarySegments As GeoProfileSegment() =
+                secondaryProfile.Segments.ToArray()
+
+            Dim secondarySegmentEntities As GeoEntity() =
+                secondaryProfile.Segments.Select(
+                    Function(segment) segment.Entity).ToArray()
+
+            Dim secondarySegmentDirections As Boolean() =
+                secondaryProfile.Segments.Select(
+                    Function(segment) segment.Reversed).ToArray()
+
+            Dim secondaryProfileID As Integer =
+                secondaryProfile.ID
+
+            Dim secondaryClosed As Boolean =
+                secondaryProfile.IsClosed
+
+            Dim secondarySignedArea As Double =
+                secondaryProfile.SignedArea
+
+            '--------------------------------------------
+            ' Capture valid replacement baseline.
+            '--------------------------------------------
+
+            Dim originalReplacements As GeoEntity() =
+                validReplacements.ToArray()
+
+            Dim originalReplacementIDs As Integer() =
+                validReplacements.Select(
+                    Function(entity) entity.ID).ToArray()
+
+            '--------------------------------------------
+            ' Verify secondary profile integrity.
+            '--------------------------------------------
+
+            Dim verifySecondaryProfile As Func(Of String, Boolean) =
+                Function(label As String)
+
+                    Dim metadataValid As Boolean =
+                        secondaryProfile.ID = secondaryProfileID AndAlso
+                        secondaryProfile.IsClosed = secondaryClosed AndAlso
+                        secondaryProfile.SignedArea = secondarySignedArea
+
+                    check(label & "Secondary profile metadata preserved",
+                          metadataValid)
+
+                    Dim collectionsValid As Boolean =
+                        Object.ReferenceEquals(
+                            secondaryProfile.Entities,
+                            secondaryEntityCollection) AndAlso
+                        Object.ReferenceEquals(
+                            secondaryProfile.Segments,
+                            secondarySegmentCollection)
+
+                    check(label & "Secondary collection references preserved",
+                          collectionsValid)
+
+                    Dim entitiesValid As Boolean =
+                        referencesMatch(
+                            secondaryProfile.Entities,
+                            secondaryEntities)
+
+                    check(label & "Secondary entity membership preserved",
+                          entitiesValid)
+
+                    Dim segmentsValid As Boolean =
+                        referencesMatch(
+                            secondaryProfile.Segments,
+                            secondarySegments)
+
+                    check(label & "Secondary segment membership preserved",
+                          segmentsValid)
+
+                    Dim traversalValid As Boolean =
+                        segmentsValid
+
+                    If traversalValid Then
+
+                        For i As Integer = 0 To secondarySegments.Length - 1
+
+                            If Not Object.ReferenceEquals(
+                                secondarySegments(i).Entity,
+                                secondarySegmentEntities(i)) OrElse
+                               secondarySegments(i).Reversed <>
+                                secondarySegmentDirections(i) Then
+
+                                traversalValid = False
+                                Exit For
+
+                            End If
+
+                        Next
+
+                    End If
+
+                    check(label & "Secondary traversal preserved",
+                          traversalValid)
+
+                    Return metadataValid AndAlso
+                           collectionsValid AndAlso
+                           entitiesValid AndAlso
+                           segmentsValid AndAlso
+                           traversalValid
+
+                End Function
+
+            '--------------------------------------------
+            ' Verify valid replacement integrity.
+            '--------------------------------------------
+
+            Dim verifyReplacementIntegrity As Func(Of String, Boolean) =
+                Function(label As String)
+
+                    Dim membershipValid As Boolean =
+                        referencesMatch(
+                            validReplacements,
+                            originalReplacements)
+
+                    check(label & "Valid replacement references preserved",
+                          membershipValid)
+
+                    Dim idsValid As Boolean =
+                        membershipValid
+
+                    If idsValid Then
+
+                        For i As Integer = 0 To originalReplacements.Length - 1
+
+                            If originalReplacements(i).ID <>
+                               originalReplacementIDs(i) Then
+
+                                idsValid = False
+                                Exit For
+
+                            End If
+
+                        Next
+
+                    End If
+
+                    check(label & "Valid replacement IDs preserved",
+                          idsValid)
+
+                    Return membershipValid AndAlso idsValid
+
+                End Function
+
+            '--------------------------------------------
+            ' Verify original valid profile state.
+            '--------------------------------------------
+
+            Dim verifyOriginalProfile As Func(Of String, Boolean) =
+                Function(label As String)
+
+                    Dim metadataValid As Boolean =
+                        profile.ID = originalProfileID AndAlso
+                        profile.IsClosed = originalClosed AndAlso
+                        profile.SignedArea = originalSignedArea
+
+                    check(label & "Original profile metadata preserved",
+                          metadataValid)
+
+                    Dim collectionsValid As Boolean =
+                        Object.ReferenceEquals(
+                            profile.Entities,
+                            originalEntityCollection) AndAlso
+                        Object.ReferenceEquals(
+                            profile.Segments,
+                            originalSegmentCollection)
+
+                    check(label & "Original collection references preserved",
+                          collectionsValid)
+
+                    Dim entitiesValid As Boolean =
+                        referencesMatch(
+                            profile.Entities,
+                            originalEntities)
+
+                    check(label & "Original entity membership preserved",
+                          entitiesValid)
+
+                    Dim segmentsValid As Boolean =
+                        referencesMatch(
+                            profile.Segments,
+                            originalSegments)
+
+                    check(label & "Original segment membership preserved",
+                          segmentsValid)
+
+                    Dim entityIDsValid As Boolean =
+                        entitiesValid
+
+                    If entityIDsValid Then
+
+                        For i As Integer = 0 To originalEntities.Length - 1
+
+                            If originalEntities(i).ID <>
+                               originalEntityIDs(i) Then
+
+                                entityIDsValid = False
+                                Exit For
+
+                            End If
+
+                        Next
+
+                    End If
+
+                    check(label & "Original entity IDs preserved",
+                          entityIDsValid)
+
+                    Dim traversalValid As Boolean =
+                        segmentsValid
+
+                    If traversalValid Then
+
+                        For i As Integer = 0 To originalSegments.Length - 1
+
+                            If Not Object.ReferenceEquals(
+                                originalSegments(i).Entity,
+                                originalSegmentEntities(i)) OrElse
+                               originalSegments(i).Reversed <>
+                                originalSegmentDirections(i) Then
+
+                                traversalValid = False
+                                Exit For
+
+                            End If
+
+                        Next
+
+                    End If
+
+                    check(label & "Original traversal preserved",
+                          traversalValid)
+
+                    Dim ownershipPreserved As Boolean =
+                        referencesMatch(
+                            profiles,
+                            originalProfiles)
+
+                    check(label & "Original profile ownership preserved",
+                          ownershipPreserved)
+
+                    Dim membershipValid As Boolean =
+                        IsSplitProfileMembershipValid(profile)
+
+                    check(label & "Original membership remains valid",
+                          membershipValid)
+
+                    Return metadataValid AndAlso
+                           collectionsValid AndAlso
+                           entitiesValid AndAlso
+                           segmentsValid AndAlso
+                           entityIDsValid AndAlso
+                           traversalValid AndAlso
+                           ownershipPreserved AndAlso
+                           membershipValid
+
+                End Function
+
+            '====================================================
+            ' Execute rejection and recovery cycles.
+            '====================================================
+
+            For Each rejectionCase In rejectionCases
+
+                rejectionCycleCount += 1
+
+                Dim casePrefix As String =
+                    prefix & rejectionCase.Description & " | "
+
+                '--------------------------------------------
+                ' Introduce deliberate invalid condition.
+                '--------------------------------------------
+
+                rejectionCase.IntroduceInvalidState()
+
+                '--------------------------------------------
+                ' Capture intentionally invalid state.
+                '--------------------------------------------
+
+                Dim invalidProfileID As Integer =
+                    profile.ID
+
+                Dim invalidClosed As Boolean =
+                    profile.IsClosed
+
+                Dim invalidSignedArea As Double =
+                    profile.SignedArea
+
+                Dim invalidEntityCollection As List(Of GeoEntity) =
+                    profile.Entities
+
+                Dim invalidSegmentCollection As List(Of GeoProfileSegment) =
+                    profile.Segments
+
+                Dim invalidEntities As GeoEntity() =
+                    profile.Entities.ToArray()
+
+                Dim invalidSegments As GeoProfileSegment() =
+                    profile.Segments.ToArray()
+
+                Dim invalidSegmentEntities As GeoEntity() =
+                    invalidSegments.Select(
+                        Function(segment)
+                            Return If(segment Is Nothing,
+                                      Nothing,
+                                      segment.Entity)
+                        End Function).ToArray()
+
+                Dim invalidSegmentDirections As Boolean() =
+                    invalidSegments.Select(
+                        Function(segment)
+                            Return If(segment Is Nothing,
+                                      False,
+                                      segment.Reversed)
+                        End Function).ToArray()
+
+                Dim invalidEntityIDs As Integer() =
+                    invalidEntities.Select(
+                        Function(entity)
+                            Return If(entity Is Nothing,
+                                      -1,
+                                      entity.ID)
+                        End Function).ToArray()
+
+                Dim invalidProfiles As GeoProfile() =
+                    profiles.ToArray()
+
+                Dim invalidRequestReplacements As GeoEntity() =
+                    If(requestReplacements Is Nothing,
+                       Nothing,
+                       requestReplacements.ToArray())
+
+                '--------------------------------------------
+                ' Seed outputs with non-null values.
+                '--------------------------------------------
+
+                Dim affectedProfile As GeoProfile =
+                    profile
+
+                Dim preparedEntities As New List(Of GeoEntity) From {
+                    target
+                }
+
+                Dim preparedSegments As New List(Of GeoProfileSegment) From {
+                    targetSegment
+                }
+
+                '--------------------------------------------
+                ' Attempt invalid membership preparation.
+                '--------------------------------------------
+
+                Dim accepted As Boolean =
+                    TryPrepareSplitPartProfile(
+                        requestProfiles,
+                        requestTarget,
+                        requestReplacements,
+                        affectedProfile,
+                        preparedEntities,
+                        preparedSegments)
+
+                check(casePrefix & "Invalid request rejected",
+                      Not accepted)
+
+                check(casePrefix & "Affected profile output cleared",
+                      affectedProfile Is Nothing)
+
+                check(casePrefix & "Prepared entity output cleared",
+                      preparedEntities Is Nothing)
+
+                check(casePrefix & "Prepared segment output cleared",
+                      preparedSegments Is Nothing)
+
+                '--------------------------------------------
+                ' Verify intentionally invalid state.
+                '
+                ' Production code must not silently repair
+                ' or modify malformed profile membership.
+                '--------------------------------------------
+
+                Dim invalidMetadataPreserved As Boolean =
+                    profile.ID = invalidProfileID AndAlso
+                    profile.IsClosed = invalidClosed AndAlso
+                    profile.SignedArea = invalidSignedArea
+
+                check(casePrefix & "Invalid-state metadata preserved",
+                      invalidMetadataPreserved)
+
+                Dim invalidCollectionsPreserved As Boolean =
+                    Object.ReferenceEquals(
+                        profile.Entities,
+                        invalidEntityCollection) AndAlso
+                    Object.ReferenceEquals(
+                        profile.Segments,
+                        invalidSegmentCollection)
+
+                check(casePrefix & "Invalid-state collection references preserved",
+                      invalidCollectionsPreserved)
+
+                Dim invalidEntitiesPreserved As Boolean =
+                    referencesMatch(
+                        profile.Entities,
+                        invalidEntities)
+
+                check(casePrefix & "Invalid-state entity membership preserved",
+                      invalidEntitiesPreserved)
+
+                Dim invalidSegmentsPreserved As Boolean =
+                    referencesMatch(
+                        profile.Segments,
+                        invalidSegments)
+
+                check(casePrefix & "Invalid-state segment membership preserved",
+                      invalidSegmentsPreserved)
+
+                Dim invalidIDsPreserved As Boolean =
+                    invalidEntitiesPreserved
+
+                If invalidIDsPreserved Then
+
+                    For i As Integer = 0 To invalidEntities.Length - 1
+
+                        Dim currentEntity As GeoEntity =
+                            invalidEntities(i)
+
+                        Dim currentID As Integer =
+                            If(currentEntity Is Nothing,
+                               -1,
+                               currentEntity.ID)
+
+                        If currentID <> invalidEntityIDs(i) Then
+
+                            invalidIDsPreserved = False
+                            Exit For
+
+                        End If
+
+                    Next
+
+                End If
+
+                check(casePrefix & "Invalid-state entity IDs preserved",
+                      invalidIDsPreserved)
+
+                Dim invalidTraversalPreserved As Boolean =
+                    invalidSegmentsPreserved
+
+                If invalidTraversalPreserved Then
+
+                    For i As Integer = 0 To invalidSegments.Length - 1
+
+                        Dim currentSegment As GeoProfileSegment =
+                            invalidSegments(i)
+
+                        If currentSegment Is Nothing Then
+                            Continue For
+                        End If
+
+                        If Not Object.ReferenceEquals(
+                            currentSegment.Entity,
+                            invalidSegmentEntities(i)) OrElse
+                           currentSegment.Reversed <>
+                            invalidSegmentDirections(i) Then
+
+                            invalidTraversalPreserved = False
+                            Exit For
+
+                        End If
+
+                    Next
+
+                End If
+
+                check(casePrefix & "Invalid-state traversal preserved",
+                      invalidTraversalPreserved)
+
+                Dim invalidOwnershipPreserved As Boolean =
+                    referencesMatch(
+                        profiles,
+                        invalidProfiles)
+
+                check(casePrefix & "Invalid-state ownership preserved",
+                      invalidOwnershipPreserved)
+
+                Dim invalidRequestPreserved As Boolean =
+                    referencesMatch(
+                        requestReplacements,
+                        invalidRequestReplacements)
+
+                check(casePrefix & "Invalid replacement request preserved",
+                      invalidRequestPreserved)
+
+                Dim secondaryPreserved As Boolean =
+                    verifySecondaryProfile(
+                        casePrefix & "After rejection | ")
+
+                Dim replacementsPreserved As Boolean =
+                    verifyReplacementIntegrity(
+                        casePrefix & "After rejection | ")
+
+                Dim invalidStatePreserved As Boolean =
+                    invalidMetadataPreserved AndAlso
+                    invalidCollectionsPreserved AndAlso
+                    invalidEntitiesPreserved AndAlso
+                    invalidSegmentsPreserved AndAlso
+                    invalidIDsPreserved AndAlso
+                    invalidTraversalPreserved AndAlso
+                    invalidOwnershipPreserved AndAlso
+                    invalidRequestPreserved AndAlso
+                    secondaryPreserved AndAlso
+                    replacementsPreserved
+
+                check(casePrefix & "Complete invalid state preserved",
+                      invalidStatePreserved)
+
+                '--------------------------------------------
+                ' Do not conceal unexpected mutations by
+                ' rebuilding or automatically repairing
+                ' the regression configuration.
+                '--------------------------------------------
+
+                If Not invalidStatePreserved Then
+
+                    check(casePrefix &
+                          "Recovery blocked by unexpected mutation",
+                          False)
+
+                    Exit For
+
+                End If
+
+                '--------------------------------------------
+                ' Restore only the deliberately introduced
+                ' invalid condition.
+                '--------------------------------------------
+
+                rejectionCase.RestoreValidState()
+
+                Dim restoredInputs As Boolean =
+                    Object.ReferenceEquals(
+                        requestProfiles,
+                        profiles) AndAlso
+                    Object.ReferenceEquals(
+                        requestTarget,
+                        target) AndAlso
+                    Object.ReferenceEquals(
+                        requestReplacements,
+                        validReplacements)
+
+                check(casePrefix & "Valid request restored",
+                      restoredInputs)
+
+                Dim originalRestored As Boolean =
+                    verifyOriginalProfile(
+                        casePrefix & "Before recovery | ")
+
+                If Not restoredInputs OrElse
+                   Not originalRestored Then
+
+                    check(casePrefix & "Valid recovery state established",
+                          False)
+
+                    Exit For
+
+                End If
+
+                '--------------------------------------------
+                ' Recover with valid membership preparation.
+                '--------------------------------------------
+
+                affectedProfile = Nothing
+                preparedEntities = Nothing
+                preparedSegments = Nothing
+
+                Dim recovered As Boolean =
+                    TryPrepareSplitPartProfile(
+                        requestProfiles,
+                        requestTarget,
+                        requestReplacements,
+                        affectedProfile,
+                        preparedEntities,
+                        preparedSegments)
+
+                check(casePrefix & "Valid recovery succeeds",
+                      recovered)
+
+                check(casePrefix & "Recovered affected profile correct",
+                      Object.ReferenceEquals(
+                          affectedProfile,
+                          profile))
+
+                Dim expectedPreparedCount As Integer =
+                    originalEntities.Length -
+                    1 +
+                    validReplacements.Count
+
+                Dim preparedCollectionsValid As Boolean =
+                    recovered AndAlso
+                    preparedEntities IsNot Nothing AndAlso
+                    preparedSegments IsNot Nothing AndAlso
+                    preparedEntities.Count = expectedPreparedCount AndAlso
+                    preparedSegments.Count = expectedPreparedCount
+
+                check(casePrefix & "Recovered collection counts correct",
+                      preparedCollectionsValid)
+
+                If preparedCollectionsValid Then
+
+                    '----------------------------------------
+                    ' Verify independent prepared collections.
+                    '----------------------------------------
+
+                    check(casePrefix & "Prepared entity collection independent",
+                          Not Object.ReferenceEquals(
+                              preparedEntities,
+                              originalEntityCollection))
+
+                    check(casePrefix & "Prepared segment collection independent",
+                          Not Object.ReferenceEquals(
+                              preparedSegments,
+                              originalSegmentCollection))
+
+                    '----------------------------------------
+                    ' Construct expected membership ordering.
+                    '----------------------------------------
+
+                    Dim expectedEntities As New List(Of GeoEntity)(
+                        originalEntities)
+
+                    expectedEntities.RemoveAt(originalEntityIndex)
+
+                    expectedEntities.InsertRange(
+                        originalEntityIndex,
+                        validReplacements)
+
+                    check(casePrefix & "Recovered entity ordering correct",
+                          referencesMatch(
+                              preparedEntities,
+                              expectedEntities))
+
+                    check(casePrefix & "Original target absent from prepared entities",
+                          Not preparedEntities.Any(
+                              Function(entity)
+                                  Return Object.ReferenceEquals(
+                                      entity,
+                                      target)
+                              End Function))
+
+                    '----------------------------------------
+                    ' Determine expected effective traversal.
+                    '----------------------------------------
+
+                    Dim reverseTraversal As Boolean =
+                        reversed
+
+                    If geometryType = "Circle" Then
+
+                        reverseTraversal =
+                            reversed Xor clockwise
+
+                    End If
+
+                    Dim expectedTraversal As New List(Of GeoEntity)(
+                        originalSegmentEntities)
+
+                    expectedTraversal.RemoveAt(originalSegmentIndex)
+
+                    Dim replacementTraversal As New List(Of GeoEntity)(
+                        validReplacements)
+
+                    If reverseTraversal Then
+                        replacementTraversal.Reverse()
+                    End If
+
+                    expectedTraversal.InsertRange(
+                        originalSegmentIndex,
+                        replacementTraversal)
+
+                    Dim expectedDirections As New List(Of Boolean)(
+                        originalSegmentDirections)
+
+                    expectedDirections.RemoveAt(originalSegmentIndex)
+
+                    expectedDirections.InsertRange(
+                        originalSegmentIndex,
+                        Enumerable.Repeat(
+                            reverseTraversal,
+                            validReplacements.Count))
+
+                    '----------------------------------------
+                    ' Verify prepared traversal ordering.
+                    '----------------------------------------
+
+                    Dim preparedTraversalValid As Boolean =
+                        preparedSegments.All(
+                            Function(segment)
+                                Return segment IsNot Nothing AndAlso
+                                       segment.Entity IsNot Nothing
+                            End Function)
+
+                    check(casePrefix & "Prepared traversal entries valid",
+                          preparedTraversalValid)
+
+                    If preparedTraversalValid Then
+
+                        check(casePrefix & "Recovered traversal ordering correct",
+                              referencesMatch(
+                                  preparedSegments.Select(
+                                      Function(segment) segment.Entity),
+                                  expectedTraversal))
+
+                        check(casePrefix & "Recovered traversal directions correct",
+                              preparedSegments.Select(
+                                  Function(segment) segment.Reversed).
+                                  SequenceEqual(expectedDirections))
+
+                        check(casePrefix & "Original target absent from traversal",
+                              Not preparedSegments.Any(
+                                  Function(segment)
+                                      Return Object.ReferenceEquals(
+                                          segment.Entity,
+                                          target)
+                                  End Function))
+
+                        '------------------------------------
+                        ' Verify replacement segment identity.
+                        '------------------------------------
+
+                        Dim replacementSegmentsIndependent As Boolean =
+                            True
+
+                        For i As Integer = 0 To validReplacements.Count - 1
+
+                            Dim replacementSegment As GeoProfileSegment =
+                                preparedSegments(originalSegmentIndex + i)
+
+                            If originalSegments.Any(
+                                Function(segment)
+                                    Return Object.ReferenceEquals(
+                                        segment,
+                                        replacementSegment)
+                                End Function) Then
+
+                                replacementSegmentsIndependent = False
+                                Exit For
+
+                            End If
+
+                        Next
+
+                        check(casePrefix & "Replacement traversal objects independent",
+                              replacementSegmentsIndependent)
+
+                        '------------------------------------
+                        ' Verify unaffected segment references.
+                        '------------------------------------
+
+                        Dim unaffectedSegmentsPreserved As Boolean =
+                            True
+
+                        For i As Integer = 0 To originalSegments.Length - 1
+
+                            If i = originalSegmentIndex Then
+                                Continue For
+                            End If
+
+                            Dim preparedIndex As Integer =
+                                If(i < originalSegmentIndex,
+                                   i,
+                                   i + validReplacements.Count - 1)
+
+                            If Not Object.ReferenceEquals(
+                                preparedSegments(preparedIndex),
+                                originalSegments(i)) Then
+
+                                unaffectedSegmentsPreserved = False
+                                Exit For
+
+                            End If
+
+                        Next
+
+                        check(casePrefix & "Unaffected traversal references preserved",
+                              unaffectedSegmentsPreserved)
+
+                        '------------------------------------
+                        ' Validate prepared profile membership.
+                        '
+                        ' Temporary profile only. Never add it
+                        ' to the original profile collection.
+                        '------------------------------------
+
+                        Dim preparedProfile As New GeoProfile With {
+                            .ID = originalProfileID,
+                            .IsClosed = originalClosed,
+                            .SignedArea = originalSignedArea
+                        }
+
+                        preparedProfile.Entities.AddRange(
+                            preparedEntities)
+
+                        preparedProfile.Segments.AddRange(
+                            preparedSegments)
+
+                        check(casePrefix & "Prepared profile membership valid",
+                              IsSplitProfileMembershipValid(
+                                  preparedProfile))
+
+                        '------------------------------------
+                        ' Verify prepared traversal connectivity.
+                        '------------------------------------
+
+                        Dim connectivityValid As Boolean =
+                            True
+
+                        Dim firstPoint As GeoPoint =
+                            Nothing
+
+                        Dim previousEnd As GeoPoint =
+                            Nothing
+
+                        For Each segment As GeoProfileSegment In preparedSegments
+
+                            Dim segmentStart As GeoPoint =
+                                PartGeometryBuilder.GetSegmentStartPoint(
+                                    segment)
+
+                            Dim segmentEnd As GeoPoint =
+                                PartGeometryBuilder.GetSegmentEndPoint(
+                                    segment)
+
+                            If segmentStart Is Nothing OrElse
+                               segmentEnd Is Nothing Then
+
+                                connectivityValid = False
+                                Exit For
+
+                            End If
+
+                            If firstPoint Is Nothing Then
+
+                                firstPoint = segmentStart
+
+                            ElseIf Not Object.ReferenceEquals(
+                                previousEnd,
+                                segmentStart) Then
+
+                                connectivityValid = False
+                                Exit For
+
+                            End If
+
+                            previousEnd = segmentEnd
+
+                        Next
+
+                        check(casePrefix & "Prepared internal connectivity preserved",
+                              connectivityValid)
+
+                        Dim closurePreserved As Boolean =
+                            connectivityValid AndAlso
+                            firstPoint IsNot Nothing AndAlso
+                            previousEnd IsNot Nothing AndAlso
+                            Object.ReferenceEquals(
+                                firstPoint,
+                                previousEnd) = originalClosed
+
+                        check(casePrefix & "Prepared closure preserved",
+                              closurePreserved)
+
+                        '------------------------------------
+                        ' Verify geometric signed area.
+                        '------------------------------------
+
+                        If originalClosed AndAlso
+                           connectivityValid Then
+
+                            Dim preparedSignedArea As Double =
+                                PartGeometryBuilder.
+                                CalculateGeoProfileSignedArea(
+                                    preparedProfile)
+
+                            check(casePrefix & "Prepared signed area preserved",
+                                  Math.Abs(
+                                      preparedSignedArea -
+                                      originalSignedArea) <= tolerance)
+
+                        End If
+
+                    End If
+
+                End If
+
+                '--------------------------------------------
+                ' Verify complete source integrity after
+                ' successful or unsuccessful recovery.
+                '--------------------------------------------
+
+                Dim finalOriginalPreserved As Boolean =
+                    verifyOriginalProfile(
+                        casePrefix & "After recovery | ")
+
+                Dim finalSecondaryPreserved As Boolean =
+                    verifySecondaryProfile(
+                        casePrefix & "After recovery | ")
+
+                Dim finalReplacementsPreserved As Boolean =
+                    verifyReplacementIntegrity(
+                        casePrefix & "After recovery | ")
+
+                Dim finalSourcePreserved As Boolean =
+                    finalOriginalPreserved AndAlso
+                    finalSecondaryPreserved AndAlso
+                    finalReplacementsPreserved
+
+                check(casePrefix & "Complete source integrity preserved",
+                      finalSourcePreserved)
+
+                If Not finalSourcePreserved Then
+                    Exit For
+                End If
+
+            Next
+        Next
+        '====================================================
+        ' Summary.
+        '====================================================
+
+        Debug.WriteLine("------------------------------------")
+        Debug.WriteLine($"Configurations: {configurationCount}")
+        Debug.WriteLine($"Rejection/recovery cycles: {rejectionCycleCount}")
+        Debug.WriteLine($"Passed: {passed}")
+        Debug.WriteLine($"Failed: {failed}")
+        Debug.WriteLine("====================================")
+
+    End Sub
 
     Private Function IsSplitReplacementGeometryValid(
     original As IPathSegment,
