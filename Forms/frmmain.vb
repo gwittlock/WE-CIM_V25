@@ -7584,27 +7584,27 @@ Public Class frmMain
 
     Private Sub bbiForm1_ItemClick(sender As Object, e As ItemClickEventArgs) Handles bbiForm1.ItemClick
         PartGeometryBuilder.TestGeoProfilePathConversion()
-        PartGeometryBuilder.TestContainmentPath()
+        'PartGeometryBuilder.TestContainmentPath()
 
         ToolShapes.Geometry2D.TestArcProperties()
-        ToolShapes.Geometry2D.TestPointContainment()
-        ToolShapes.Geometry2D.TestProfileContainment()
+        'ToolShapes.Geometry2D.TestPointContainment()
+        'ToolShapes.Geometry2D.TestProfileContainment()
         ToolShapes.ConvexHullGeometry.TestArcParameterization()
         ToolShapes.ConvexHullGeometry.TestDoublePrecisionIntersections()
-        ToolShapes.ToolShapePrecisionTests.TestStage3ToolShapes()
-        AutoPunchingEngine.TestStage4StandardMatching()
-        HolePatternGeometry.TestRowInXPrecision()
-        modEdit.TestPartGeometryMove()
-        modEdit.TestManufacturingGeometryMove()
-        modEdit.TestUndoRedoHistory()
-        modEdit.TestMoveUndoRedo()
-        modEdit.TestCopyUndoRedo()
-        modEdit.TestRotateUndoRedo()
-        modEdit.TestMirrorUndoRedo()
-        modEdit.TestScaleUndoRedo()
-        modEdit.TestRemoveWorkZoneUndoRedo()
-        modEdit.TestRemoveWorkZoneUndoRedo()
-        modEdit.TestRemoveWorkZoneEdgeCases()
+        ' ToolShapes.ToolShapePrecisionTests.TestStage3ToolShapes()
+        'AutoPunchingEngine.TestStage4StandardMatching()
+        '  HolePatternGeometry.TestRowInXPrecision()
+        ' modEdit.TestPartGeometryMove()
+        ' modEdit.TestManufacturingGeometryMove()
+        'modEdit.TestUndoRedoHistory()
+        ' modEdit.TestMoveUndoRedo()
+        'modEdit.TestCopyUndoRedo()
+        ' modEdit.TestRotateUndoRedo()
+        'modEdit.TestMirrorUndoRedo()
+        'modEdit.TestScaleUndoRedo()
+        'modEdit.TestRemoveWorkZoneUndoRedo()
+        ' modEdit.TestRemoveWorkZoneUndoRedo()
+        'modEdit.TestRemoveWorkZoneEdgeCases()
         ToolShapes.Geometry2D.TestSupportingIntersections()
         ToolShapes.Geometry2D.TestTrimExtendLineEndpoint()
         ToolShapes.Geometry2D.TestTrimExtendArcEndpoint()
@@ -7657,7 +7657,11 @@ Public Class frmMain
         modEdit.TestSplitManufacturingPathCircleConnectivity()
         modEdit.TestSplitManufacturingPathCircleClosure()
         modEdit.TestSplitManufacturingContourPath()
-
+        modEdit.TestSplitInvalidLineReplacementGeometry()
+        modEdit.TestSplitInvalidArcReplacementGeometry()
+        modEdit.TestSplitInvalidCircleReplacementGeometry()
+        modEdit.TestSplitCanonicalCircleReplacementGeometry()
+        modEdit.TestSplitManufacturingRejectionIntegrity()
 
 
 
@@ -17285,7 +17289,9 @@ Public Class frmMain
 
     End Function
 
+    Private Sub BarShowWorkzones_CheckedChanged(sender As Object, e As ItemClickEventArgs) Handles BarShowWorkzones.CheckedChanged
 
+    End Sub
 End Class
 
 

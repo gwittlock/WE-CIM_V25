@@ -11529,6 +11529,33 @@ Public Module modEdit
         Next
 
         '----------------------------------------------------
+        ' Validate geometric equivalence before construction.
+        '----------------------------------------------------
+
+        Dim originalSegment As New LineSegment2D(
+            New PointD(
+                original.StartPoint.X,
+                original.StartPoint.Y),
+            New PointD(
+                original.EndPoint.X,
+                original.EndPoint.Y))
+
+        If Not IsFinite(originalSegment.Length) OrElse
+           originalSegment.Length <= 0.0R Then
+
+            Return Nothing
+
+        End If
+
+        If Not IsSplitLineReplacementValid(
+            originalSegment,
+            splitSegments) Then
+
+            Return Nothing
+
+        End If
+
+        '----------------------------------------------------
         ' Construct the replacement geometry.
         '----------------------------------------------------
 
@@ -11643,6 +11670,36 @@ Public Module modEdit
             End If
 
         Next
+
+        '----------------------------------------------------
+        ' Validate geometric equivalence before construction.
+        '----------------------------------------------------
+
+        If Not IsFinite(original.StartAngle) OrElse
+           Not IsFinite(original.EndAngle) Then
+
+            Return Nothing
+
+        End If
+
+        Const degreesToRadians As Double = Math.PI / 180.0R
+
+        Dim originalSegment As New ArcSegment2D(
+            New PointD(
+                original.Center.X,
+                original.Center.Y),
+            original.Radius,
+            original.StartAngle * degreesToRadians,
+            original.EndAngle * degreesToRadians,
+            original.IsClockwise)
+
+        If Not IsSplitArcReplacementValid(
+            originalSegment,
+            splitSegments) Then
+
+            Return Nothing
+
+        End If
 
         '----------------------------------------------------
         ' Construct the replacement geometry.
@@ -11771,6 +11828,29 @@ Public Module modEdit
             End If
 
         Next
+
+        '----------------------------------------------------
+        ' Validate geometric equivalence before construction.
+        '----------------------------------------------------
+
+        Dim originalSegment As New ArcSegment2D(
+            New PointD(
+                original.Center.X,
+                original.Center.Y),
+            original.Radius,
+            0.0R,
+            If(original.IsClockwise,
+               -2.0R * Math.PI,
+                2.0R * Math.PI),
+            original.IsClockwise)
+
+        If Not IsSplitArcReplacementValid(
+            originalSegment,
+            splitSegments) Then
+
+            Return Nothing
+
+        End If
 
         Dim firstSegment As ArcSegment2D =
             DirectCast(splitSegments(0), ArcSegment2D)
@@ -16905,6 +16985,1192 @@ Public Module modEdit
 
     End Sub
 
+    Public Sub TestSplitPartRejectionIntegrity()
+
+        Debug.WriteLine(
+            "===== SPLIT GROUP F.1 - PARTGEO REJECTION INTEGRITY =====")
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Dim check As Action(Of String, Boolean) =
+            Sub(description As String, condition As Boolean)
+
+                If condition Then
+
+                    passed += 1
+                    Debug.WriteLine("PASS | " & description)
+
+                Else
+
+                    failed += 1
+                    Debug.WriteLine("FAIL | " & description)
+
+                End If
+
+            End Sub
+
+        Const tolerance As Double = 0.000000001R
+        Const radiansToDegrees As Double = 180.0R / Math.PI
+
+        Dim testLayer As New Layer With {
+            .ID = 999,
+            .Name = "Split F.1 Regression Layer",
+            .Color = System.Drawing.Color.Yellow,
+            .Visible = True
+        }
+
+        Dim origins As Double() = {
+            0.0R,
+            1000000.0R,
+            -1000000.0R
+        }
+
+        Dim geometryTypes As String() = {
+            "Line",
+            "Arc",
+            "Circle"
+        }
+
+        Dim directions As Boolean() = {False, True}
+        Dim selectionStates As Boolean() = {False, True}
+        Dim hoverStates As Boolean() = {False, True}
+
+        For Each origin As Double In origins
+            For Each geometryType As String In geometryTypes
+                For Each reversed As Boolean In directions
+                    For Each selected As Boolean In selectionStates
+                        For Each hovered As Boolean In hoverStates
+
+                            Dim prefix As String =
+                                $"Origin={origin} | Type={geometryType} | " &
+                                $"Reversed={reversed} | Selected={selected} | " &
+                                $"Hovered={hovered} | "
+
+                            Dim original As GeoEntity = Nothing
+
+                            Dim originalSegment As IPathSegment = Nothing
+
+                            Dim validSegments As IPathSegment() = Nothing
+
+                            Dim invalidCases As New List(
+                                Of (Description As String,
+                                    Segments As IPathSegment()))
+
+                            Dim direction As Double =
+                                If(reversed, -1.0R, 1.0R)
+
+                            Dim center As New PointD(
+                                origin + 20.0R,
+                                origin + 30.0R)
+
+                            '============================================
+                            ' Construct original and replacement geometry.
+                            '============================================
+                            Select Case geometryType
+
+                                Case "Line"
+
+                                    Dim startPoint As New PointD(
+                                        origin + 10.0R,
+                                        origin + 10.0R)
+
+                                    Dim endPoint As New PointD(
+                                        origin + 20.0R,
+                                        origin + 10.0R)
+
+                                    If reversed Then
+
+                                        Dim temporaryPoint As PointD =
+                                            startPoint
+
+                                        startPoint = endPoint
+                                        endPoint = temporaryPoint
+
+                                    End If
+
+                                    Dim midpoint As New PointD(
+                                        origin + 15.0R,
+                                        origin + 10.0R)
+
+                                    original = New GeoLine With {
+                                        .StartPoint = New GeoPoint With {
+                                            .X = startPoint.X,
+                                            .Y = startPoint.Y,
+                                            .Association = testLayer
+                                        },
+                                        .EndPoint = New GeoPoint With {
+                                            .X = endPoint.X,
+                                            .Y = endPoint.Y,
+                                            .Association = testLayer
+                                        },
+                                        .Association = testLayer,
+                                        .IsSelected = selected,
+                                        .IsHovered = hovered
+                                    }
+
+                                    originalSegment =
+                                        New LineSegment2D(
+                                            startPoint,
+                                            endPoint)
+
+                                    Dim firstLine As New LineSegment2D(
+                                        startPoint,
+                                        midpoint)
+
+                                    Dim secondLine As New LineSegment2D(
+                                        midpoint,
+                                        endPoint)
+
+                                    validSegments = {
+                                        firstLine,
+                                        secondLine
+                                    }
+
+                                    '------------------------------------
+                                    ' Noncollinear replacement.
+                                    '------------------------------------
+
+                                    Dim displacedPoint As New PointD(
+                                        midpoint.X,
+                                        midpoint.Y + 0.01R)
+
+                                    invalidCases.Add(
+                                        ("Noncollinear replacement",
+                                         New IPathSegment() {
+                                             New LineSegment2D(
+                                                 startPoint,
+                                                 displacedPoint),
+                                             New LineSegment2D(
+                                                 displacedPoint,
+                                                 endPoint)
+                                         }))
+
+                                    '------------------------------------
+                                    ' Changed external endpoint.
+                                    '------------------------------------
+
+                                    invalidCases.Add(
+                                        ("Changed external endpoint",
+                                         New IPathSegment() {
+                                             firstLine,
+                                             New LineSegment2D(
+                                                 midpoint,
+                                                 New PointD(
+                                                     endPoint.X + 0.01R,
+                                                     endPoint.Y))
+                                         }))
+
+                                    '------------------------------------
+                                    ' Disconnected replacements.
+                                    '------------------------------------
+
+                                    invalidCases.Add(
+                                        ("Disconnected replacements",
+                                         New IPathSegment() {
+                                             firstLine,
+                                             New LineSegment2D(
+                                                 New PointD(
+                                                     midpoint.X +
+                                                     direction * 0.01R,
+                                                     midpoint.Y),
+                                                 endPoint)
+                                         }))
+
+                                Case "Arc"
+
+                                    Const degreesToRadians As Double =
+                                        Math.PI / 180.0R
+
+                                    Dim radius As Double = 5.0R
+
+                                    Dim startDegrees As Double = 0.0R
+
+                                    Dim endDegrees As Double =
+                                        direction * 180.0R
+
+                                    Dim startAngle As Double =
+                                        startDegrees * degreesToRadians
+
+                                    Dim endAngle As Double =
+                                        endDegrees * degreesToRadians
+
+                                    Dim splitAngle As Double =
+                                        endAngle / 2.0R
+
+                                    Dim sourceArc As New ArcSegment2D(
+                                        center,
+                                        radius,
+                                        startAngle,
+                                        endAngle,
+                                        reversed)
+
+                                    originalSegment = sourceArc
+
+                                    original = New GeoArc With {
+                                        .StartPoint = New GeoPoint With {
+                                            .X = sourceArc.StartPointD.X,
+                                            .Y = sourceArc.StartPointD.Y,
+                                            .Association = testLayer
+                                        },
+                                        .EndPoint = New GeoPoint With {
+                                            .X = sourceArc.EndPointD.X,
+                                            .Y = sourceArc.EndPointD.Y,
+                                            .Association = testLayer
+                                        },
+                                        .Center = New GeoPoint With {
+                                            .X = center.X,
+                                            .Y = center.Y,
+                                            .Association = testLayer
+                                        },
+                                        .Radius = radius,
+                                        .StartAngle = startDegrees,
+                                        .EndAngle = endDegrees,
+                                        .IsClockwise = reversed,
+                                        .Association = testLayer,
+                                        .IsSelected = selected,
+                                        .IsHovered = hovered
+                                    }
+
+                                    Dim firstArc As New ArcSegment2D(
+                                        center,
+                                        radius,
+                                        startAngle,
+                                        splitAngle,
+                                        reversed)
+
+                                    Dim secondArc As New ArcSegment2D(
+                                        center,
+                                        radius,
+                                        splitAngle,
+                                        endAngle,
+                                        reversed)
+
+                                    validSegments = {
+                                        firstArc,
+                                        secondArc
+                                    }
+
+                                    '------------------------------------
+                                    ' Changed replacement radius.
+                                    '------------------------------------
+
+                                    invalidCases.Add(
+                                        ("Changed radius",
+                                         New IPathSegment() {
+                                             firstArc,
+                                             New ArcSegment2D(
+                                                 center,
+                                                 radius + 0.01R,
+                                                 splitAngle,
+                                                 endAngle,
+                                                 reversed)
+                                         }))
+
+                                    '------------------------------------
+                                    ' Changed replacement center.
+                                    '------------------------------------
+
+                                    invalidCases.Add(
+                                        ("Changed center",
+                                         New IPathSegment() {
+                                             firstArc,
+                                             New ArcSegment2D(
+                                                 New PointD(
+                                                     center.X + 0.01R,
+                                                     center.Y),
+                                                 radius,
+                                                 splitAngle,
+                                                 endAngle,
+                                                 reversed)
+                                         }))
+
+                                    '------------------------------------
+                                    ' Changed replacement direction.
+                                    '------------------------------------
+
+                                    invalidCases.Add(
+                                        ("Changed direction",
+                                         New IPathSegment() {
+                                             firstArc,
+                                             New ArcSegment2D(
+                                                 center,
+                                                 radius,
+                                                 splitAngle,
+                                                 endAngle,
+                                                 Not reversed)
+                                         }))
+
+                                    '------------------------------------
+                                    ' Changed external endpoint.
+                                    '------------------------------------
+
+                                    invalidCases.Add(
+                                        ("Changed external endpoint",
+                                         New IPathSegment() {
+                                             firstArc,
+                                             New ArcSegment2D(
+                                                 center,
+                                                 radius,
+                                                 splitAngle,
+                                                 endAngle -
+                                                 direction * 0.01R,
+                                                 reversed)
+                                         }))
+
+                                    '------------------------------------
+                                    ' Disconnected replacements.
+                                    '------------------------------------
+
+                                    invalidCases.Add(
+                                        ("Disconnected replacements",
+                                         New IPathSegment() {
+                                             firstArc,
+                                             New ArcSegment2D(
+                                                 center,
+                                                 radius,
+                                                 splitAngle +
+                                                 direction * 0.01R,
+                                                 endAngle,
+                                                 reversed)
+                                         }))
+
+                                Case "Circle"
+
+                                    Dim radius As Double = 5.0R
+
+                                    Dim startAngle As Double = 0.0R
+
+                                    Dim endAngle As Double =
+                                        direction * 2.0R * Math.PI
+
+                                    Dim splitAngle As Double =
+                                        direction * Math.PI
+
+                                    originalSegment =
+                                        New ArcSegment2D(
+                                            center,
+                                            radius,
+                                            startAngle,
+                                            endAngle,
+                                            reversed)
+
+                                    original = New GeoCircle With {
+                                        .Center = New GeoPoint With {
+                                            .X = center.X,
+                                            .Y = center.Y,
+                                            .Association = testLayer
+                                        },
+                                        .Radius = radius,
+                                        .IsClockwise = reversed,
+                                        .Association = testLayer,
+                                        .IsSelected = selected,
+                                        .IsHovered = hovered
+                                    }
+
+                                    Dim firstArc As New ArcSegment2D(
+                                        center,
+                                        radius,
+                                        startAngle,
+                                        splitAngle,
+                                        reversed)
+
+                                    Dim secondArc As New ArcSegment2D(
+                                        center,
+                                        radius,
+                                        splitAngle,
+                                        startAngle,
+                                        reversed)
+
+                                    validSegments = {
+                                        firstArc,
+                                        secondArc
+                                    }
+
+                                    '------------------------------------
+                                    ' Changed replacement radius.
+                                    '------------------------------------
+
+                                    invalidCases.Add(
+                                        ("Changed radius",
+                                         New IPathSegment() {
+                                             firstArc,
+                                             New ArcSegment2D(
+                                                 center,
+                                                 radius + 0.01R,
+                                                 splitAngle,
+                                                 startAngle,
+                                                 reversed)
+                                         }))
+
+                                    '------------------------------------
+                                    ' Changed replacement center.
+                                    '------------------------------------
+
+                                    invalidCases.Add(
+                                        ("Changed center",
+                                         New IPathSegment() {
+                                             firstArc,
+                                             New ArcSegment2D(
+                                                 New PointD(
+                                                     center.X + 0.01R,
+                                                     center.Y),
+                                                 radius,
+                                                 splitAngle,
+                                                 startAngle,
+                                                 reversed)
+                                         }))
+
+                                    '------------------------------------
+                                    ' Changed replacement direction.
+                                    '------------------------------------
+
+                                    invalidCases.Add(
+                                        ("Changed direction",
+                                         New IPathSegment() {
+                                             firstArc,
+                                             New ArcSegment2D(
+                                                 center,
+                                                 radius,
+                                                 splitAngle,
+                                                 startAngle,
+                                                 Not reversed)
+                                         }))
+
+                                    '------------------------------------
+                                    ' Incomplete circumference.
+                                    '------------------------------------
+
+                                    invalidCases.Add(
+                                        ("Incomplete circumference",
+                                         New IPathSegment() {
+                                             firstArc,
+                                             New ArcSegment2D(
+                                                 center,
+                                                 radius,
+                                                 splitAngle,
+                                                 endAngle -
+                                                 direction * 0.01R,
+                                                 reversed)
+                                         }))
+
+                                    '------------------------------------
+                                    ' Disconnected replacements.
+                                    '------------------------------------
+
+                                    invalidCases.Add(
+                                        ("Disconnected replacements",
+                                         New IPathSegment() {
+                                             firstArc,
+                                             New ArcSegment2D(
+                                                 center,
+                                                 radius,
+                                                 splitAngle +
+                                                 direction * 0.01R,
+                                                 startAngle,
+                                                 reversed)
+                                         }))
+
+                            End Select
+
+                            '============================================
+                            ' Common invalid replacement collections.
+                            '============================================
+
+                            invalidCases.Add(
+                                ("Missing collection",
+                                 Nothing))
+
+                            invalidCases.Add(
+                                ("Empty collection",
+                                 New IPathSegment() {}))
+
+                            invalidCases.Add(
+                                ("Single replacement",
+                                 New IPathSegment() {
+                                     validSegments(0)
+                                 }))
+
+                            invalidCases.Add(
+                                ("Missing replacement",
+                                 New IPathSegment() {
+                                     validSegments(0),
+                                     Nothing
+                                 }))
+
+                            invalidCases.Add(
+                                ("Duplicate replacement",
+                                 New IPathSegment() {
+                                     validSegments(0),
+                                     validSegments(0)
+                                 }))
+
+                            invalidCases.Add(
+                                ("Original segment reused",
+                                 New IPathSegment() {
+                                     originalSegment,
+                                     validSegments(1)
+                                 }))
+
+                            invalidCases.Add(
+                                ("Reversed replacement order",
+                                 New IPathSegment() {
+                                     validSegments(1),
+                                     validSegments(0)
+                                 }))
+
+                            '============================================
+                            ' Capture original entity state.
+                            '============================================
+
+                            Dim originalID As Integer =
+                                original.ID
+
+                            Dim originalAssociation =
+                                original.Association
+
+                            Dim originalSelected As Boolean =
+                                original.IsSelected
+
+                            Dim originalHovered As Boolean =
+                                original.IsHovered
+
+                            Dim originalStart As GeoPoint = Nothing
+                            Dim originalEnd As GeoPoint = Nothing
+                            Dim originalCenter As GeoPoint = Nothing
+
+                            Dim originalLength As Double = 0.0R
+                            Dim originalRadius As Double = 0.0R
+                            Dim originalStartAngle As Double = 0.0R
+                            Dim originalEndAngle As Double = 0.0R
+                            Dim originalClockwise As Boolean = False
+
+                            Select Case geometryType
+
+                                Case "Line"
+
+                                    Dim line As GeoLine =
+                                        DirectCast(original, GeoLine)
+
+                                    originalStart = line.StartPoint
+                                    originalEnd = line.EndPoint
+                                    originalLength = line.Length
+
+                                Case "Arc"
+
+                                    Dim arc As GeoArc =
+                                        DirectCast(original, GeoArc)
+
+                                    originalStart = arc.StartPoint
+                                    originalEnd = arc.EndPoint
+                                    originalCenter = arc.Center
+                                    originalRadius = arc.Radius
+                                    originalStartAngle = arc.StartAngle
+                                    originalEndAngle = arc.EndAngle
+                                    originalClockwise = arc.IsClockwise
+
+                                Case "Circle"
+
+                                    Dim circle As GeoCircle =
+                                        DirectCast(original, GeoCircle)
+
+                                    originalCenter = circle.Center
+                                    originalRadius = circle.Radius
+                                    originalClockwise = circle.IsClockwise
+
+                            End Select
+
+                            '============================================
+                            ' Capture original point state.
+                            '============================================
+
+                            Dim originalPoints As New List(Of GeoPoint)
+
+                            If originalStart IsNot Nothing Then
+                                originalPoints.Add(originalStart)
+                            End If
+
+                            If originalEnd IsNot Nothing Then
+                                originalPoints.Add(originalEnd)
+                            End If
+
+                            If originalCenter IsNot Nothing Then
+                                originalPoints.Add(originalCenter)
+                            End If
+
+                            Dim originalPointIDs As Integer() =
+                                originalPoints.Select(
+                                    Function(p) p.ID).ToArray()
+
+                            Dim originalPointX As Double() =
+                                originalPoints.Select(
+                                    Function(p) p.X).ToArray()
+
+                            Dim originalPointY As Double() =
+                                originalPoints.Select(
+                                    Function(p) p.Y).ToArray()
+
+                            Dim originalPointAssociations =
+                                originalPoints.Select(
+                                    Function(p) p.Association).ToArray()
+
+                            Dim originalPointSelection As Boolean() =
+                                originalPoints.Select(
+                                    Function(p) p.IsSelected).ToArray()
+
+                            Dim originalPointHover As Boolean() =
+                                originalPoints.Select(
+                                    Function(p) p.IsHovered).ToArray()
+
+                            '============================================
+                            ' Reject and recover repeatedly.
+                            '============================================
+
+                            For Each invalidCase In invalidCases
+
+                                Dim casePrefix As String =
+                                    prefix &
+                                    invalidCase.Description &
+                                    " | "
+
+                                '----------------------------------------
+                                ' Reject invalid replacement geometry.
+                                '----------------------------------------
+
+                                Dim rejectedGeometry As List(Of GeoEntity) =
+                                    PrepareSplitPartGeometry(
+                                        original,
+                                        invalidCase.Segments)
+
+                                check(
+                                    casePrefix & "Invalid replacement rejected",
+                                    rejectedGeometry Is Nothing)
+
+                                '----------------------------------------
+                                ' Verify original entity integrity.
+                                '----------------------------------------
+                                check(
+                                    casePrefix & "Original entity ID preserved",
+                                    original.ID = originalID)
+
+                                check(
+                                    casePrefix & "Original association preserved",
+                                    Object.ReferenceEquals(
+                                        original.Association,
+                                        originalAssociation))
+
+                                check(
+                                    casePrefix & "Original selection preserved",
+                                    original.IsSelected = originalSelected)
+
+                                check(
+                                    casePrefix & "Original hover preserved",
+                                    original.IsHovered = originalHovered)
+
+                                check(
+                                    casePrefix & "Original geometry type preserved",
+                                    (geometryType = "Line" AndAlso
+                                     TypeOf original Is GeoLine) OrElse
+                                    (geometryType = "Arc" AndAlso
+                                     TypeOf original Is GeoArc) OrElse
+                                    (geometryType = "Circle" AndAlso
+                                     TypeOf original Is GeoCircle))
+
+                                Select Case geometryType
+
+                                    Case "Line"
+
+                                        Dim line As GeoLine =
+                                            DirectCast(original, GeoLine)
+
+                                        check(
+                                            casePrefix & "Original start reference preserved",
+                                            Object.ReferenceEquals(
+                                                line.StartPoint,
+                                                originalStart))
+
+                                        check(
+                                            casePrefix & "Original end reference preserved",
+                                            Object.ReferenceEquals(
+                                                line.EndPoint,
+                                                originalEnd))
+
+                                        check(
+                                            casePrefix & "Original length preserved",
+                                            line.Length = originalLength)
+
+                                    Case "Arc"
+
+                                        Dim arc As GeoArc =
+                                            DirectCast(original, GeoArc)
+
+                                        check(
+                                            casePrefix & "Original start reference preserved",
+                                            Object.ReferenceEquals(
+                                                arc.StartPoint,
+                                                originalStart))
+
+                                        check(
+                                            casePrefix & "Original end reference preserved",
+                                            Object.ReferenceEquals(
+                                                arc.EndPoint,
+                                                originalEnd))
+
+                                        check(
+                                            casePrefix & "Original center reference preserved",
+                                            Object.ReferenceEquals(
+                                                arc.Center,
+                                                originalCenter))
+
+                                        check(
+                                            casePrefix & "Original radius preserved",
+                                            arc.Radius = originalRadius)
+
+                                        check(
+                                            casePrefix & "Original start angle preserved",
+                                            arc.StartAngle = originalStartAngle)
+
+                                        check(
+                                            casePrefix & "Original end angle preserved",
+                                            arc.EndAngle = originalEndAngle)
+
+                                        check(
+                                            casePrefix & "Original direction preserved",
+                                            arc.IsClockwise = originalClockwise)
+
+                                    Case "Circle"
+
+                                        Dim circle As GeoCircle =
+                                            DirectCast(original, GeoCircle)
+
+                                        check(
+                                            casePrefix & "Original center reference preserved",
+                                            Object.ReferenceEquals(
+                                                circle.Center,
+                                                originalCenter))
+
+                                        check(
+                                            casePrefix & "Original radius preserved",
+                                            circle.Radius = originalRadius)
+
+                                        check(
+                                            casePrefix & "Original direction preserved",
+                                            circle.IsClockwise = originalClockwise)
+
+                                End Select
+
+                                '----------------------------------------
+                                ' Verify original point integrity.
+                                '----------------------------------------
+
+                                For i As Integer = 0 To originalPoints.Count - 1
+
+                                    Dim point As GeoPoint =
+                                        originalPoints(i)
+
+                                    Dim pointPrefix As String =
+                                        casePrefix & $"Point {i + 1} | "
+
+                                    check(
+                                        pointPrefix & "ID preserved",
+                                        point.ID = originalPointIDs(i))
+
+                                    check(
+                                        pointPrefix & "X coordinate preserved",
+                                        point.X = originalPointX(i))
+
+                                    check(
+                                        pointPrefix & "Y coordinate preserved",
+                                        point.Y = originalPointY(i))
+
+                                    check(
+                                        pointPrefix & "Association preserved",
+                                        Object.ReferenceEquals(
+                                            point.Association,
+                                            originalPointAssociations(i)))
+
+                                    check(
+                                        pointPrefix & "Selection preserved",
+                                        point.IsSelected =
+                                        originalPointSelection(i))
+
+                                    check(
+                                        pointPrefix & "Hover preserved",
+                                        point.IsHovered =
+                                        originalPointHover(i))
+
+                                Next
+                                '----------------------------------------
+                                ' Recover with valid replacement geometry.
+                                '----------------------------------------
+                                Dim recoveredGeometry As List(Of GeoEntity) =
+                                    PrepareSplitPartGeometry(
+                                        original,
+                                        validSegments)
+
+                                Dim recoverySucceeded As Boolean =
+                                    recoveredGeometry IsNot Nothing AndAlso
+                                    recoveredGeometry.Count = 2
+
+                                check(
+                                    casePrefix & "Valid recovery succeeds",
+                                    recoverySucceeded)
+
+                                check(
+                                    casePrefix & "Original ID retained by first replacement",
+                                    recoverySucceeded AndAlso
+                                    recoveredGeometry(0).ID = originalID)
+
+                                check(
+                                    casePrefix & "Replacement IDs are unique",
+                                    recoverySucceeded AndAlso
+                                    recoveredGeometry(0).ID <>
+                                    recoveredGeometry(1).ID)
+
+                                check(
+                                    casePrefix & "Recovery creates replacement objects",
+                                    recoverySucceeded AndAlso
+                                    recoveredGeometry.All(
+                                        Function(e) Not Object.ReferenceEquals(
+                                            e, original)))
+
+                                check(
+                                    casePrefix & "Replacement objects are distinct",
+                                    recoverySucceeded AndAlso
+                                    Not Object.ReferenceEquals(
+                                        recoveredGeometry(0),
+                                        recoveredGeometry(1)))
+
+                                check(
+                                    casePrefix & "Replacement geometry types correct",
+                                    recoverySucceeded AndAlso
+                                    recoveredGeometry.All(
+                                        Function(e)
+                                            If geometryType = "Line" Then
+                                                Return TypeOf e Is GeoLine
+                                            End If
+
+                                            Return TypeOf e Is GeoArc
+                                        End Function))
+
+                                '----------------------------------------
+                                ' Verify replacement associations and state.
+                                '----------------------------------------
+
+                                check(
+                                    casePrefix & "Replacement associations preserved",
+                                    recoverySucceeded AndAlso
+                                    recoveredGeometry.All(
+                                        Function(e) Object.ReferenceEquals(
+                                            e.Association,
+                                            originalAssociation)))
+
+                                check(
+                                    casePrefix & "Replacement entities unselected",
+                                    recoverySucceeded AndAlso
+                                    recoveredGeometry.All(
+                                        Function(e) Not e.IsSelected))
+
+                                check(
+                                    casePrefix & "Replacement entities not hovered",
+                                    recoverySucceeded AndAlso
+                                    recoveredGeometry.All(
+                                        Function(e) Not e.IsHovered))
+
+                                '========================================
+                                ' Verify recovered geometry.
+                                '========================================
+
+                                Select Case geometryType
+
+                                    Case "Line"
+
+                                        Dim lineRecoveryValid As Boolean =
+                                            recoverySucceeded AndAlso
+                                            TypeOf recoveredGeometry(0) Is GeoLine AndAlso
+                                            TypeOf recoveredGeometry(1) Is GeoLine
+
+                                        Dim firstLine As GeoLine = Nothing
+                                        Dim secondLine As GeoLine = Nothing
+
+                                        If lineRecoveryValid Then
+
+                                            firstLine =
+                                                DirectCast(
+                                                    recoveredGeometry(0),
+                                                    GeoLine)
+
+                                            secondLine =
+                                                DirectCast(
+                                                    recoveredGeometry(1),
+                                                    GeoLine)
+
+                                        End If
+
+                                        check(
+                                            casePrefix & "Recovery preserves original start reference",
+                                            lineRecoveryValid AndAlso
+                                            Object.ReferenceEquals(
+                                                firstLine.StartPoint,
+                                                originalStart))
+
+                                        check(
+                                            casePrefix & "Recovery preserves original end reference",
+                                            lineRecoveryValid AndAlso
+                                            Object.ReferenceEquals(
+                                                secondLine.EndPoint,
+                                                originalEnd))
+
+                                        check(
+                                            casePrefix & "Recovery shares junction reference",
+                                            lineRecoveryValid AndAlso
+                                            firstLine.EndPoint IsNot Nothing AndAlso
+                                            Object.ReferenceEquals(
+                                                firstLine.EndPoint,
+                                                secondLine.StartPoint))
+
+                                        check(
+                                            casePrefix & "Recovery creates new junction point",
+                                            lineRecoveryValid AndAlso
+                                            firstLine.EndPoint IsNot Nothing AndAlso
+                                            Not Object.ReferenceEquals(
+                                                firstLine.EndPoint,
+                                                originalStart) AndAlso
+                                            Not Object.ReferenceEquals(
+                                                firstLine.EndPoint,
+                                                originalEnd))
+
+                                        check(
+                                            casePrefix & "Recovery junction coordinates correct",
+                                            lineRecoveryValid AndAlso
+                                            firstLine.EndPoint IsNot Nothing AndAlso
+                                            Math.Abs(
+                                                firstLine.EndPoint.X -
+                                                validSegments(0).EndPointD.X) <= tolerance AndAlso
+                                            Math.Abs(
+                                                firstLine.EndPoint.Y -
+                                                validSegments(0).EndPointD.Y) <= tolerance)
+
+                                        check(
+                                            casePrefix & "Recovery junction association preserved",
+                                            lineRecoveryValid AndAlso
+                                            firstLine.EndPoint IsNot Nothing AndAlso
+                                            Object.ReferenceEquals(
+                                                firstLine.EndPoint.Association,
+                                                originalAssociation))
+
+                                        check(
+                                            casePrefix & "Recovery first line length correct",
+                                            lineRecoveryValid AndAlso
+                                            Math.Abs(
+                                                firstLine.Length -
+                                                validSegments(0).Length) <= tolerance)
+
+                                        check(
+                                            casePrefix & "Recovery second line length correct",
+                                            lineRecoveryValid AndAlso
+                                            Math.Abs(
+                                                secondLine.Length -
+                                                validSegments(1).Length) <= tolerance)
+
+                                        check(
+                                            casePrefix & "Recovery combined line length preserved",
+                                            lineRecoveryValid AndAlso
+                                            Math.Abs(
+                                                firstLine.Length +
+                                                secondLine.Length -
+                                                originalLength) <= tolerance)
+
+                                        check(
+                                            casePrefix & "Recovery line directions preserved",
+                                            lineRecoveryValid AndAlso
+                                            Math.Abs(
+                                                firstLine.Angle -
+                                                DirectCast(original, GeoLine).Angle) <= tolerance AndAlso
+                                            Math.Abs(
+                                                secondLine.Angle -
+                                                DirectCast(original, GeoLine).Angle) <= tolerance)
+
+                                    Case "Arc"
+
+                                        Dim arcRecoveryValid As Boolean =
+                                            recoverySucceeded AndAlso
+                                            TypeOf recoveredGeometry(0) Is GeoArc AndAlso
+                                            TypeOf recoveredGeometry(1) Is GeoArc
+
+                                        Dim firstArc As GeoArc = Nothing
+                                        Dim secondArc As GeoArc = Nothing
+
+                                        If arcRecoveryValid Then
+
+                                            firstArc =
+                                                DirectCast(
+                                                    recoveredGeometry(0),
+                                                    GeoArc)
+
+                                            secondArc =
+                                                DirectCast(
+                                                    recoveredGeometry(1),
+                                                    GeoArc)
+
+                                        End If
+
+                                        Dim expectedFirst As ArcSegment2D =
+                                            DirectCast(
+                                                validSegments(0),
+                                                ArcSegment2D)
+
+                                        Dim expectedSecond As ArcSegment2D =
+                                            DirectCast(
+                                                validSegments(1),
+                                                ArcSegment2D)
+
+                                        check(
+                                            casePrefix & "Recovery preserves original start reference",
+                                            arcRecoveryValid AndAlso
+                                            Object.ReferenceEquals(
+                                                firstArc.StartPoint,
+                                                originalStart))
+
+                                        check(
+                                            casePrefix & "Recovery preserves original end reference",
+                                            arcRecoveryValid AndAlso
+                                            Object.ReferenceEquals(
+                                                secondArc.EndPoint,
+                                                originalEnd))
+
+                                        check(
+                                            casePrefix & "Recovery preserves center references",
+                                            arcRecoveryValid AndAlso
+                                            Object.ReferenceEquals(
+                                                firstArc.Center,
+                                                originalCenter) AndAlso
+                                            Object.ReferenceEquals(
+                                                secondArc.Center,
+                                                originalCenter))
+
+                                        check(
+                                            casePrefix & "Recovery shares junction reference",
+                                            arcRecoveryValid AndAlso
+                                            firstArc.EndPoint IsNot Nothing AndAlso
+                                            Object.ReferenceEquals(
+                                                firstArc.EndPoint,
+                                                secondArc.StartPoint))
+
+                                        check(
+                                            casePrefix & "Recovery creates new junction point",
+                                            arcRecoveryValid AndAlso
+                                            firstArc.EndPoint IsNot Nothing AndAlso
+                                            Not Object.ReferenceEquals(
+                                                firstArc.EndPoint,
+                                                originalStart) AndAlso
+                                            Not Object.ReferenceEquals(
+                                                firstArc.EndPoint,
+                                                originalEnd) AndAlso
+                                            Not Object.ReferenceEquals(
+                                                firstArc.EndPoint,
+                                                originalCenter))
+
+                                        check(
+                                            casePrefix & "Recovery junction coordinates correct",
+                                            arcRecoveryValid AndAlso
+                                            firstArc.EndPoint IsNot Nothing AndAlso
+                                            Math.Abs(
+                                                firstArc.EndPoint.X -
+                                                expectedFirst.EndPointD.X) <= tolerance AndAlso
+                                            Math.Abs(
+                                                firstArc.EndPoint.Y -
+                                                expectedFirst.EndPointD.Y) <= tolerance)
+
+                                        check(
+                                            casePrefix & "Recovery junction association preserved",
+                                            arcRecoveryValid AndAlso
+                                            firstArc.EndPoint IsNot Nothing AndAlso
+                                            Object.ReferenceEquals(
+                                                firstArc.EndPoint.Association,
+                                                originalAssociation))
+
+                                        check(
+                                            casePrefix & "Recovery radii preserved",
+                                            arcRecoveryValid AndAlso
+                                            firstArc.Radius = originalRadius AndAlso
+                                            secondArc.Radius = originalRadius)
+
+                                        check(
+                                            casePrefix & "Recovery directions preserved",
+                                            arcRecoveryValid AndAlso
+                                            firstArc.IsClockwise = originalClockwise AndAlso
+                                            secondArc.IsClockwise = originalClockwise)
+
+                                        check(
+                                            casePrefix & "Recovery first arc angles correct",
+                                            arcRecoveryValid AndAlso
+                                            Math.Abs(
+                                                firstArc.StartAngle -
+                                                expectedFirst.StartAngle *
+                                                radiansToDegrees) <= tolerance AndAlso
+                                            Math.Abs(
+                                                firstArc.EndAngle -
+                                                expectedFirst.EndAngle *
+                                                radiansToDegrees) <= tolerance)
+
+                                        check(
+                                            casePrefix & "Recovery second arc angles correct",
+                                            arcRecoveryValid AndAlso
+                                            Math.Abs(
+                                                secondArc.StartAngle -
+                                                expectedSecond.StartAngle *
+                                                radiansToDegrees) <= tolerance AndAlso
+                                            Math.Abs(
+                                                secondArc.EndAngle -
+                                                expectedSecond.EndAngle *
+                                                radiansToDegrees) <= tolerance)
+
+                                        check(
+                                            casePrefix & "Recovery first arc length correct",
+                                            arcRecoveryValid AndAlso
+                                            Math.Abs(
+                                                firstArc.ArcLength -
+                                                expectedFirst.Length) <= tolerance)
+
+                                        check(
+                                            casePrefix & "Recovery second arc length correct",
+                                            arcRecoveryValid AndAlso
+                                            Math.Abs(
+                                                secondArc.ArcLength -
+                                                expectedSecond.Length) <= tolerance)
+
+                                        check(
+                                            casePrefix & "Recovery combined arc length preserved",
+                                            arcRecoveryValid AndAlso
+                                            Math.Abs(
+                                                firstArc.ArcLength +
+                                                secondArc.ArcLength -
+                                                originalSegment.Length) <= tolerance)
+
+                                End Select
+
+                                '----------------------------------------
+                                ' Verify source after successful recovery.
+                                '----------------------------------------
+
+
+                            Next
+
+                        Next
+                    Next
+                Next
+            Next
+        Next
+
+        Debug.WriteLine("------------------------------------")
+        Debug.WriteLine($"Passed: {passed}")
+        Debug.WriteLine($"Failed: {failed}")
+        Debug.WriteLine("====================================")
+
+    End Sub
+
+
     Private Function IsSplitReplacementGeometryValid(
     original As IPathSegment,
     splitSegments As IReadOnlyList(Of IPathSegment)) As Boolean
@@ -17350,7 +18616,41 @@ Public Module modEdit
 
             ' Circle seam relocation is permitted,
             ' provided the replacement circle closes.
+            '--------------------------------------------
+            ' Enforce canonical Circle replacement order.
+            '
+            ' CCW angles progress from 0 toward 2 PI.
+            ' CW angles progress from 0 toward -2 PI.
+            '
+            ' The first replacement must begin at the
+            ' earliest split location in the original
+            ' direction of travel.
+            '--------------------------------------------
 
+            Dim direction As Double =
+        If(original.IsClockwise, -1.0R, 1.0R)
+
+            Dim firstDirectedAngle As Double =
+        firstReplacement.StartAngle * direction
+
+            Dim secondDirectedAngle As Double =
+        lastReplacement.StartAngle * direction
+
+            If Not IsValidMoveNumber(firstDirectedAngle) OrElse
+       Not IsValidMoveNumber(secondDirectedAngle) Then
+
+                Return False
+
+            End If
+
+            If firstDirectedAngle < 0.0R OrElse
+       firstDirectedAngle >= twoPi OrElse
+       secondDirectedAngle <= firstDirectedAngle OrElse
+       secondDirectedAngle >= twoPi Then
+
+                Return False
+
+            End If
             Dim closingAngleDifference As Double =
                 lastReplacement.EndAngle -
                 firstReplacement.StartAngle
@@ -17548,6 +18848,7 @@ Public Module modEdit
         Return True
 
     End Function
+
     Private Function PrepareSplitManufacturingGeometry(
     original As ContourFeature,
     splitSegments As IReadOnlyList(Of IPathSegment),
@@ -22800,6 +24101,2718 @@ Public Module modEdit
         Debug.WriteLine($"Passed: {passed}")
         Debug.WriteLine($"Failed: {failed}")
         Debug.WriteLine("")
+
+    End Sub
+
+    Public Sub TestSplitInvalidLineReplacementGeometry()
+
+        Debug.Print(
+            "===== SPLIT GROUP E.1 - INVALID LINE REPLACEMENT GEOMETRY =====")
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Dim check As Action(Of String, Boolean) =
+            Sub(description As String, result As Boolean)
+
+                If result Then
+                    passed += 1
+                    Debug.Print("PASS | " & description)
+                Else
+                    failed += 1
+                    Debug.Print("FAIL | " & description)
+                End If
+
+            End Sub
+
+        Dim origins As Double() = {
+            0.0R,
+            1000000.0R,
+            -1000000.0R
+        }
+
+        Dim directions As (X As Double, Y As Double)() = {
+            (10.0R, 0.0R),
+            (0.0R, 10.0R),
+            (10.0R, 10.0R),
+            (10.0R, -10.0R)
+        }
+
+        For Each origin As Double In origins
+
+            For Each direction In directions
+
+                For Each reversed As Boolean In {False, True}
+
+                    Dim startPoint As New PointD(
+                        origin,
+                        origin)
+
+                    Dim endPoint As New PointD(
+                        origin + direction.X,
+                        origin + direction.Y)
+
+                    If reversed Then
+
+                        Dim temporary As PointD = startPoint
+
+                        startPoint = endPoint
+                        endPoint = temporary
+
+                    End If
+
+                    Dim dx As Double =
+                        endPoint.X - startPoint.X
+
+                    Dim dy As Double =
+                        endPoint.Y - startPoint.Y
+
+                    Dim midpoint As New PointD(
+                        startPoint.X + dx * 0.5R,
+                        startPoint.Y + dy * 0.5R)
+
+                    Dim quarterPoint As New PointD(
+                        startPoint.X + dx * 0.25R,
+                        startPoint.Y + dy * 0.25R)
+
+                    Dim threeQuarterPoint As New PointD(
+                        startPoint.X + dx * 0.75R,
+                        startPoint.Y + dy * 0.75R)
+
+                    Dim extendedPoint As New PointD(
+                        startPoint.X + dx * 1.25R,
+                        startPoint.Y + dy * 1.25R)
+
+                    Dim displacedPoint As New PointD(
+                        midpoint.X - dy * 0.01R,
+                        midpoint.Y + dx * 0.01R)
+
+                    Dim original As New LineSegment2D(
+                        startPoint,
+                        endPoint)
+
+                    Dim firstLine As New LineSegment2D(
+                        startPoint,
+                        midpoint)
+
+                    Dim secondLine As New LineSegment2D(
+                        midpoint,
+                        endPoint)
+
+                    Dim validSegments As IPathSegment() = {
+                        firstLine,
+                        secondLine
+                    }
+
+                    Dim prefix As String =
+                        $"Origin={origin} | " &
+                        $"DX={dx} | DY={dy} | " &
+                        $"Reversed={reversed} | "
+
+                    '----------------------------------------
+                    ' Establish valid baseline.
+                    '----------------------------------------
+
+                    check(
+                        prefix & "Valid baseline",
+                        IsSplitReplacementGeometryValid(
+                            original,
+                            validSegments))
+
+                    '----------------------------------------
+                    ' E.1.1 - Missing inputs.
+                    '----------------------------------------
+
+                    check(
+                        prefix & "Missing original rejected",
+                        Not IsSplitReplacementGeometryValid(
+                            Nothing,
+                            validSegments))
+
+                    check(
+                        prefix & "Missing collection rejected",
+                        Not IsSplitReplacementGeometryValid(
+                            original,
+                            Nothing))
+
+                    '----------------------------------------
+                    ' E.1.2 - Insufficient replacements.
+                    '----------------------------------------
+
+                    check(
+                        prefix & "Empty collection rejected",
+                        Not IsSplitReplacementGeometryValid(
+                            original,
+                            New IPathSegment() {}))
+
+                    check(
+                        prefix & "Single replacement rejected",
+                        Not IsSplitReplacementGeometryValid(
+                            original,
+                            New IPathSegment() {
+                                firstLine
+                            }))
+
+                    '----------------------------------------
+                    ' E.1.3 - Missing replacement.
+                    '----------------------------------------
+
+                    check(
+                        prefix & "Missing first replacement rejected",
+                        Not IsSplitReplacementGeometryValid(
+                            original,
+                            New IPathSegment() {
+                                Nothing,
+                                secondLine
+                            }))
+
+                    check(
+                        prefix & "Missing last replacement rejected",
+                        Not IsSplitReplacementGeometryValid(
+                            original,
+                            New IPathSegment() {
+                                firstLine,
+                                Nothing
+                            }))
+
+                    '----------------------------------------
+                    ' E.1.4 - Original reference reused.
+                    '----------------------------------------
+
+                    check(
+                        prefix & "Original reference rejected",
+                        Not IsSplitReplacementGeometryValid(
+                            original,
+                            New IPathSegment() {
+                                original,
+                                secondLine
+                            }))
+
+                    '----------------------------------------
+                    ' E.1.5 - Incorrect geometry type.
+                    '----------------------------------------
+
+                    Dim incorrectArc As New ArcSegment2D(
+                        midpoint,
+                        5.0R,
+                        0.0R,
+                        Math.PI,
+                        False)
+
+                    check(
+                        prefix & "Arc replacement rejected",
+                        Not IsSplitReplacementGeometryValid(
+                            original,
+                            New IPathSegment() {
+                                firstLine,
+                                incorrectArc
+                            }))
+
+                    '----------------------------------------
+                    ' E.1.6 - Duplicate references.
+                    '----------------------------------------
+
+                    check(
+                        prefix & "Duplicate reference rejected",
+                        Not IsSplitReplacementGeometryValid(
+                            original,
+                            New IPathSegment() {
+                                firstLine,
+                                firstLine
+                            }))
+
+                    '----------------------------------------
+                    ' E.1.7 - Collapsed geometry.
+                    '----------------------------------------
+
+                    Dim collapsedLine As New LineSegment2D(
+                        midpoint,
+                        midpoint)
+
+                    check(
+                        prefix & "Collapsed original rejected",
+                        Not IsSplitReplacementGeometryValid(
+                            collapsedLine,
+                            validSegments))
+
+                    check(
+                        prefix & "Collapsed replacement rejected",
+                        Not IsSplitReplacementGeometryValid(
+                            original,
+                            New IPathSegment() {
+                                firstLine,
+                                collapsedLine,
+                                secondLine
+                            }))
+
+                    '----------------------------------------
+                    ' E.1.8 - Nonfinite geometry.
+                    '----------------------------------------
+
+                    Dim nanLine As New LineSegment2D(
+                        startPoint,
+                        New PointD(Double.NaN, midpoint.Y))
+
+                    Dim infiniteLine As New LineSegment2D(
+                        midpoint,
+                        New PointD(
+                            Double.PositiveInfinity,
+                            endPoint.Y))
+
+                    check(
+                        prefix & "NaN original rejected",
+                        Not IsSplitReplacementGeometryValid(
+                            nanLine,
+                            validSegments))
+
+                    check(
+                        prefix & "NaN replacement rejected",
+                        Not IsSplitReplacementGeometryValid(
+                            original,
+                            New IPathSegment() {
+                                nanLine,
+                                secondLine
+                            }))
+
+                    check(
+                        prefix & "Infinite replacement rejected",
+                        Not IsSplitReplacementGeometryValid(
+                            original,
+                            New IPathSegment() {
+                                firstLine,
+                                infiniteLine
+                            }))
+
+                    '----------------------------------------
+                    ' E.1.9 - Changed external start.
+                    '----------------------------------------
+
+                    check(
+                        prefix & "Changed start rejected",
+                        Not IsSplitReplacementGeometryValid(
+                            original,
+                            New IPathSegment() {
+                                New LineSegment2D(
+                                    quarterPoint,
+                                    midpoint),
+                                secondLine
+                            }))
+
+                    '----------------------------------------
+                    ' E.1.10 - Changed external end.
+                    '----------------------------------------
+
+                    check(
+                        prefix & "Changed end rejected",
+                        Not IsSplitReplacementGeometryValid(
+                            original,
+                            New IPathSegment() {
+                                firstLine,
+                                New LineSegment2D(
+                                    midpoint,
+                                    threeQuarterPoint)
+                            }))
+
+                    '----------------------------------------
+                    ' E.1.11 - Internal gap.
+                    '----------------------------------------
+
+                    check(
+                        prefix & "Internal gap rejected",
+                        Not IsSplitReplacementGeometryValid(
+                            original,
+                            New IPathSegment() {
+                                firstLine,
+                                New LineSegment2D(
+                                    threeQuarterPoint,
+                                    endPoint)
+                            }))
+
+                    '----------------------------------------
+                    ' E.1.12 - Internal overlap.
+                    '----------------------------------------
+
+                    check(
+                        prefix & "Internal overlap rejected",
+                        Not IsSplitReplacementGeometryValid(
+                            original,
+                            New IPathSegment() {
+                                firstLine,
+                                New LineSegment2D(
+                                    quarterPoint,
+                                    endPoint)
+                            }))
+
+                    '----------------------------------------
+                    ' E.1.13 - Reversed internal direction.
+                    '----------------------------------------
+
+                    check(
+                        prefix & "Backward progression rejected",
+                        Not IsSplitReplacementGeometryValid(
+                            original,
+                            New IPathSegment() {
+                                firstLine,
+                                New LineSegment2D(
+                                    midpoint,
+                                    quarterPoint),
+                                New LineSegment2D(
+                                    quarterPoint,
+                                    endPoint)
+                            }))
+
+                    '----------------------------------------
+                    ' E.1.14 - Noncollinear junction.
+                    '----------------------------------------
+
+                    check(
+                        prefix & "Noncollinear junction rejected",
+                        Not IsSplitReplacementGeometryValid(
+                            original,
+                            New IPathSegment() {
+                                New LineSegment2D(
+                                    startPoint,
+                                    displacedPoint),
+                                New LineSegment2D(
+                                    displacedPoint,
+                                    endPoint)
+                            }))
+
+                    '----------------------------------------
+                    ' E.1.15 - Incorrect ordering.
+                    '----------------------------------------
+
+                    check(
+                        prefix & "Incorrect ordering rejected",
+                        Not IsSplitReplacementGeometryValid(
+                            original,
+                            New IPathSegment() {
+                                secondLine,
+                                firstLine
+                            }))
+
+                    '----------------------------------------
+                    ' E.1.16 - Extension beyond boundary.
+                    '----------------------------------------
+
+                    check(
+                        prefix & "Extension rejected",
+                        Not IsSplitReplacementGeometryValid(
+                            original,
+                            New IPathSegment() {
+                                New LineSegment2D(
+                                    startPoint,
+                                    extendedPoint),
+                                New LineSegment2D(
+                                    extendedPoint,
+                                    endPoint)
+                            }))
+
+                    '----------------------------------------
+                    ' E.1.17 - Valid recovery.
+                    '----------------------------------------
+
+                    check(
+                        prefix & "Valid two-segment recovery",
+                        IsSplitReplacementGeometryValid(
+                            original,
+                            validSegments))
+
+                    check(
+                        prefix & "Valid three-segment recovery",
+                        IsSplitReplacementGeometryValid(
+                            original,
+                            New IPathSegment() {
+                                New LineSegment2D(
+                                    startPoint,
+                                    quarterPoint),
+                                New LineSegment2D(
+                                    quarterPoint,
+                                    threeQuarterPoint),
+                                New LineSegment2D(
+                                    threeQuarterPoint,
+                                    endPoint)
+                            }))
+
+                Next
+
+            Next
+
+        Next
+
+        Debug.Print("------------------------------------")
+        Debug.Print($"Passed: {passed}")
+        Debug.Print($"Failed: {failed}")
+        Debug.Print("====================================")
+
+    End Sub
+
+    Public Sub TestSplitInvalidArcReplacementGeometry()
+
+        Debug.Print(
+            "===== SPLIT GROUP E.2 - INVALID ARC REPLACEMENT GEOMETRY =====")
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Dim check As Action(Of String, Boolean) =
+            Sub(description As String, result As Boolean)
+
+                If result Then
+                    passed += 1
+                    Debug.Print("PASS | " & description)
+                Else
+                    failed += 1
+                    Debug.Print("FAIL | " & description)
+                End If
+
+            End Sub
+
+        Dim origins As Double() = {
+            0.0R,
+            1000000.0R,
+            -1000000.0R
+        }
+
+        Dim radii As Double() = {
+            0.5R,
+            5.0R,
+            25.0R
+        }
+
+        Dim startDegrees As Double() = {
+            0.0R,
+            45.0R,
+            350.0R,
+            -30.0R
+        }
+
+        Dim sweepDegrees As Double() = {
+            30.0R,
+            90.0R,
+            180.0R,
+            270.0R
+        }
+
+        For Each origin As Double In origins
+
+            For Each radius As Double In radii
+
+                For Each clockwise As Boolean In {False, True}
+
+                    For Each startDegree As Double In startDegrees
+
+                        For Each sweepDegree As Double In sweepDegrees
+
+                            Dim center As New PointD(
+                                origin + 20.0R,
+                                origin + 30.0R)
+
+                            Dim direction As Double =
+                                If(clockwise, -1.0R, 1.0R)
+
+                            Dim startAngle As Double =
+                                startDegree * Math.PI / 180.0R
+
+                            Dim sweep As Double =
+                                sweepDegree * Math.PI / 180.0R
+
+                            Dim endAngle As Double =
+                                startAngle + direction * sweep
+
+                            Dim midpointAngle As Double =
+                                startAngle + direction * sweep * 0.5R
+
+                            Dim quarterAngle As Double =
+                                startAngle + direction * sweep * 0.25R
+
+                            Dim threeQuarterAngle As Double =
+                                startAngle + direction * sweep * 0.75R
+
+                            Dim extendedAngle As Double =
+                                startAngle + direction * sweep * 1.1R
+
+                            Dim original As New ArcSegment2D(
+                                center,
+                                radius,
+                                startAngle,
+                                endAngle,
+                                clockwise)
+
+                            Dim firstArc As New ArcSegment2D(
+                                center,
+                                radius,
+                                startAngle,
+                                midpointAngle,
+                                clockwise)
+
+                            Dim secondArc As New ArcSegment2D(
+                                center,
+                                radius,
+                                midpointAngle,
+                                endAngle,
+                                clockwise)
+
+                            Dim validSegments As IPathSegment() = {
+                                firstArc,
+                                secondArc
+                            }
+
+                            Dim prefix As String =
+                                $"Origin={origin} | " &
+                                $"Radius={radius} | " &
+                                $"CW={clockwise} | " &
+                                $"Start={startDegree} | " &
+                                $"Sweep={sweepDegree} | "
+
+                            '--------------------------------
+                            ' Establish valid baseline.
+                            '--------------------------------
+
+                            check(
+                                prefix & "Valid baseline",
+                                IsSplitReplacementGeometryValid(
+                                    original,
+                                    validSegments))
+
+                            '--------------------------------
+                            ' Changed center X.
+                            '--------------------------------
+
+                            check(
+                                prefix & "Changed center X rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    original,
+                                    New IPathSegment() {
+                                        firstArc,
+                                        New ArcSegment2D(
+                                            New PointD(
+                                                center.X + 0.01R,
+                                                center.Y),
+                                            radius,
+                                            midpointAngle,
+                                            endAngle,
+                                            clockwise)
+                                    }))
+
+                            '--------------------------------
+                            ' Changed center Y.
+                            '--------------------------------
+
+                            check(
+                                prefix & "Changed center Y rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    original,
+                                    New IPathSegment() {
+                                        firstArc,
+                                        New ArcSegment2D(
+                                            New PointD(
+                                                center.X,
+                                                center.Y + 0.01R),
+                                            radius,
+                                            midpointAngle,
+                                            endAngle,
+                                            clockwise)
+                                    }))
+
+                            '--------------------------------
+                            ' Changed radius.
+                            '--------------------------------
+
+                            check(
+                                prefix & "Changed radius rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    original,
+                                    New IPathSegment() {
+                                        firstArc,
+                                        New ArcSegment2D(
+                                            center,
+                                            radius * 1.01R,
+                                            midpointAngle,
+                                            endAngle,
+                                            clockwise)
+                                    }))
+
+                            '--------------------------------
+                            ' Changed direction.
+                            '--------------------------------
+
+                            check(
+                                prefix & "Changed direction rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    original,
+                                    New IPathSegment() {
+                                        firstArc,
+                                        New ArcSegment2D(
+                                            center,
+                                            radius,
+                                            midpointAngle,
+                                            endAngle,
+                                            Not clockwise)
+                                    }))
+
+                            '--------------------------------
+                            ' Changed external start.
+                            '--------------------------------
+
+                            check(
+                                prefix & "Changed start rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    original,
+                                    New IPathSegment() {
+                                        New ArcSegment2D(
+                                            center,
+                                            radius,
+                                            quarterAngle,
+                                            midpointAngle,
+                                            clockwise),
+                                        secondArc
+                                    }))
+
+                            '--------------------------------
+                            ' Changed external end.
+                            '--------------------------------
+
+                            check(
+                                prefix & "Changed end rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    original,
+                                    New IPathSegment() {
+                                        firstArc,
+                                        New ArcSegment2D(
+                                            center,
+                                            radius,
+                                            midpointAngle,
+                                            threeQuarterAngle,
+                                            clockwise)
+                                    }))
+
+                            '--------------------------------
+                            ' Internal angular gap.
+                            '--------------------------------
+
+                            check(
+                                prefix & "Internal gap rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    original,
+                                    New IPathSegment() {
+                                        firstArc,
+                                        New ArcSegment2D(
+                                            center,
+                                            radius,
+                                            threeQuarterAngle,
+                                            endAngle,
+                                            clockwise)
+                                    }))
+
+                            '--------------------------------
+                            ' Internal angular overlap.
+                            '--------------------------------
+
+                            check(
+                                prefix & "Internal overlap rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    original,
+                                    New IPathSegment() {
+                                        firstArc,
+                                        New ArcSegment2D(
+                                            center,
+                                            radius,
+                                            quarterAngle,
+                                            endAngle,
+                                            clockwise)
+                                    }))
+
+                            '--------------------------------
+                            ' Incorrect ordering.
+                            '--------------------------------
+
+                            check(
+                                prefix & "Incorrect ordering rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    original,
+                                    New IPathSegment() {
+                                        secondArc,
+                                        firstArc
+                                    }))
+
+                            '--------------------------------
+                            ' Zero-sweep replacement.
+                            '--------------------------------
+
+                            check(
+                                prefix & "Zero-sweep replacement rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    original,
+                                    New IPathSegment() {
+                                        firstArc,
+                                        New ArcSegment2D(
+                                            center,
+                                            radius,
+                                            midpointAngle,
+                                            midpointAngle,
+                                            clockwise),
+                                        secondArc
+                                    }))
+
+                            '--------------------------------
+                            ' Full-circle replacement.
+                            '--------------------------------
+
+                            check(
+                                prefix & "Full-circle replacement rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    original,
+                                    New IPathSegment() {
+                                        firstArc,
+                                        New ArcSegment2D(
+                                            center,
+                                            radius,
+                                            midpointAngle,
+                                            midpointAngle +
+                                                direction * 2.0R * Math.PI,
+                                            clockwise),
+                                        secondArc
+                                    }))
+
+                            '--------------------------------
+                            ' Incorrect replacement type.
+                            '--------------------------------
+
+                            check(
+                                prefix & "Line replacement rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    original,
+                                    New IPathSegment() {
+                                        firstArc,
+                                        New LineSegment2D(
+                                            secondArc.StartPointD,
+                                            secondArc.EndPointD)
+                                    }))
+
+                            '--------------------------------
+                            ' Duplicate replacement reference.
+                            '--------------------------------
+
+                            check(
+                                prefix & "Duplicate reference rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    original,
+                                    New IPathSegment() {
+                                        firstArc,
+                                        firstArc,
+                                        secondArc
+                                    }))
+
+                            '--------------------------------
+                            ' Original reference reused.
+                            '--------------------------------
+
+                            check(
+                                prefix & "Original reference rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    original,
+                                    New IPathSegment() {
+                                        original,
+                                        secondArc
+                                    }))
+
+                            '--------------------------------
+                            ' Nonfinite center.
+                            '--------------------------------
+
+                            check(
+                                prefix & "NaN center rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    original,
+                                    New IPathSegment() {
+                                        firstArc,
+                                        New ArcSegment2D(
+                                            New PointD(
+                                                Double.NaN,
+                                                center.Y),
+                                            radius,
+                                            midpointAngle,
+                                            endAngle,
+                                            clockwise)
+                                    }))
+
+                            '--------------------------------
+                            ' Nonfinite radius.
+                            '--------------------------------
+
+                            check(
+                                prefix & "Infinite radius rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    original,
+                                    New IPathSegment() {
+                                        firstArc,
+                                        New ArcSegment2D(
+                                            center,
+                                            Double.PositiveInfinity,
+                                            midpointAngle,
+                                            endAngle,
+                                            clockwise)
+                                    }))
+
+                            '--------------------------------
+                            ' Nonfinite angle.
+                            '--------------------------------
+
+                            check(
+                                prefix & "NaN angle rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    original,
+                                    New IPathSegment() {
+                                        firstArc,
+                                        New ArcSegment2D(
+                                            center,
+                                            radius,
+                                            midpointAngle,
+                                            Double.NaN,
+                                            clockwise)
+                                    }))
+
+                            '--------------------------------
+                            ' Zero radius.
+                            '--------------------------------
+
+                            check(
+                                prefix & "Zero radius rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    original,
+                                    New IPathSegment() {
+                                        firstArc,
+                                        New ArcSegment2D(
+                                            center,
+                                            0.0R,
+                                            midpointAngle,
+                                            endAngle,
+                                            clockwise)
+                                    }))
+
+                            '--------------------------------
+                            ' Negative radius.
+                            '--------------------------------
+
+                            check(
+                                prefix & "Negative radius rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    original,
+                                    New IPathSegment() {
+                                        firstArc,
+                                        New ArcSegment2D(
+                                            center,
+                                            -radius,
+                                            midpointAngle,
+                                            endAngle,
+                                            clockwise)
+                                    }))
+
+                            '--------------------------------
+                            ' Extension beyond original end.
+                            '--------------------------------
+
+                            check(
+                                prefix & "Extension rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    original,
+                                    New IPathSegment() {
+                                        firstArc,
+                                        New ArcSegment2D(
+                                            center,
+                                            radius,
+                                            midpointAngle,
+                                            extendedAngle,
+                                            clockwise)
+                                    }))
+
+                            '--------------------------------
+                            ' Excessive combined directed sweep.
+                            '
+                            ' External boundaries and internal
+                            ' junctions remain unchanged.
+                            '--------------------------------
+
+                            check(
+                                prefix & "Excessive combined sweep rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    original,
+                                    New IPathSegment() {
+                                        firstArc,
+                                        New ArcSegment2D(
+                                            center,
+                                            radius,
+                                            midpointAngle,
+                                            quarterAngle,
+                                            clockwise),
+                                        New ArcSegment2D(
+                                            center,
+                                            radius,
+                                            quarterAngle,
+                                            endAngle,
+                                            clockwise)
+                                    }))
+
+                            '--------------------------------
+                            ' Invalid original geometry.
+                            '--------------------------------
+
+                            check(
+                                prefix & "Zero-sweep original rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    New ArcSegment2D(
+                                        center,
+                                        radius,
+                                        startAngle,
+                                        startAngle,
+                                        clockwise),
+                                    validSegments))
+
+                            check(
+                                prefix & "Zero-radius original rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    New ArcSegment2D(
+                                        center,
+                                        0.0R,
+                                        startAngle,
+                                        endAngle,
+                                        clockwise),
+                                    validSegments))
+
+                            '--------------------------------
+                            ' Valid two-segment recovery.
+                            '--------------------------------
+
+                            check(
+                                prefix & "Valid two-segment recovery",
+                                IsSplitReplacementGeometryValid(
+                                    original,
+                                    validSegments))
+
+                            '--------------------------------
+                            ' Valid three-segment recovery.
+                            '--------------------------------
+
+                            check(
+                                prefix & "Valid three-segment recovery",
+                                IsSplitReplacementGeometryValid(
+                                    original,
+                                    New IPathSegment() {
+                                        New ArcSegment2D(
+                                            center,
+                                            radius,
+                                            startAngle,
+                                            quarterAngle,
+                                            clockwise),
+                                        New ArcSegment2D(
+                                            center,
+                                            radius,
+                                            quarterAngle,
+                                            threeQuarterAngle,
+                                            clockwise),
+                                        New ArcSegment2D(
+                                            center,
+                                            radius,
+                                            threeQuarterAngle,
+                                            endAngle,
+                                            clockwise)
+                                    }))
+
+                        Next
+
+                    Next
+
+                Next
+
+            Next
+
+        Next
+
+        Debug.Print("------------------------------------")
+        Debug.Print($"Passed: {passed}")
+        Debug.Print($"Failed: {failed}")
+        Debug.Print("====================================")
+
+    End Sub
+
+    Public Sub TestSplitInvalidCircleReplacementGeometry()
+
+        Debug.Print(
+            "===== SPLIT GROUP E.3 - INVALID CIRCLE REPLACEMENT GEOMETRY =====")
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Dim check As Action(Of String, Boolean) =
+            Sub(description As String, result As Boolean)
+
+                If result Then
+                    passed += 1
+                    Debug.Print("PASS | " & description)
+                Else
+                    failed += 1
+                    Debug.Print("FAIL | " & description)
+                End If
+
+            End Sub
+
+        Dim twoPi As Double = 2.0R * Math.PI
+
+        Dim origins As Double() = {
+            0.0R,
+            1000000.0R,
+            -1000000.0R
+        }
+
+        Dim radii As Double() = {
+            0.5R,
+            5.0R,
+            25.0R
+        }
+
+        Dim seamDegrees As Double() = {
+            0.0R,
+            45.0R,
+            90.0R,
+            180.0R,
+            270.0R
+        }
+
+        Dim splitDegrees As Double() = {
+            30.0R,
+            90.0R,
+            180.0R,
+            270.0R,
+            330.0R
+        }
+
+        For Each origin As Double In origins
+
+            For Each radius As Double In radii
+
+                For Each clockwise As Boolean In {False, True}
+
+                    For Each seamDegree As Double In seamDegrees
+
+                        For Each splitDegree As Double In splitDegrees
+
+                            Dim center As New PointD(
+                                origin + 20.0R,
+                                origin + 30.0R)
+
+                            Dim direction As Double =
+                                If(clockwise, -1.0R, 1.0R)
+
+                            Dim originalStart As Double =
+                                seamDegree * Math.PI / 180.0R
+
+                            Dim originalEnd As Double =
+                                originalStart + direction * twoPi
+
+                            Dim splitAngle As Double =
+                                direction * splitDegree *
+                                Math.PI / 180.0R
+
+                            Dim original As New ArcSegment2D(
+                                center,
+                                radius,
+                                originalStart,
+                                originalEnd,
+                                clockwise)
+
+                            Dim firstArc As New ArcSegment2D(
+                                center,
+                                radius,
+                                0.0R,
+                                splitAngle,
+                                clockwise)
+
+                            Dim secondArc As New ArcSegment2D(
+                                center,
+                                radius,
+                                splitAngle,
+                                0.0R,
+                                clockwise)
+
+                            Dim validSegments As IPathSegment() = {
+                                firstArc,
+                                secondArc
+                            }
+
+                            Dim prefix As String =
+                                $"Origin={origin} | " &
+                                $"Radius={radius} | " &
+                                $"CW={clockwise} | " &
+                                $"Seam={seamDegree} | " &
+                                $"Split={splitDegree} | "
+
+                            '--------------------------------
+                            ' Establish valid baseline.
+                            '--------------------------------
+
+                            check(
+                                prefix & "Valid baseline",
+                                IsSplitReplacementGeometryValid(
+                                    original,
+                                    validSegments))
+
+                            '--------------------------------
+                            ' E.3.1 - Replacement count.
+                            '--------------------------------
+
+                            check(
+                                prefix & "Single replacement rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    original,
+                                    New IPathSegment() {
+                                        firstArc
+                                    }))
+
+                            Dim intermediateAngle As Double =
+                                splitAngle * 0.5R
+
+                            check(
+                                prefix & "Three valid arcs rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    original,
+                                    New IPathSegment() {
+                                        New ArcSegment2D(
+                                            center,
+                                            radius,
+                                            0.0R,
+                                            intermediateAngle,
+                                            clockwise),
+                                        New ArcSegment2D(
+                                            center,
+                                            radius,
+                                            intermediateAngle,
+                                            splitAngle,
+                                            clockwise),
+                                        secondArc
+                                    }))
+
+                            '--------------------------------
+                            ' E.3.2 - Changed center.
+                            '--------------------------------
+
+                            check(
+                                prefix & "Changed center X rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    original,
+                                    New IPathSegment() {
+                                        firstArc,
+                                        New ArcSegment2D(
+                                            New PointD(
+                                                center.X + 0.01R,
+                                                center.Y),
+                                            radius,
+                                            splitAngle,
+                                            0.0R,
+                                            clockwise)
+                                    }))
+
+                            check(
+                                prefix & "Changed center Y rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    original,
+                                    New IPathSegment() {
+                                        firstArc,
+                                        New ArcSegment2D(
+                                            New PointD(
+                                                center.X,
+                                                center.Y + 0.01R),
+                                            radius,
+                                            splitAngle,
+                                            0.0R,
+                                            clockwise)
+                                    }))
+
+                            '--------------------------------
+                            ' E.3.3 - Changed radius.
+                            '--------------------------------
+
+                            check(
+                                prefix & "Changed radius rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    original,
+                                    New IPathSegment() {
+                                        firstArc,
+                                        New ArcSegment2D(
+                                            center,
+                                            radius * 1.01R,
+                                            splitAngle,
+                                            0.0R,
+                                            clockwise)
+                                    }))
+
+                            '--------------------------------
+                            ' E.3.4 - Changed direction.
+                            '--------------------------------
+
+                            check(
+                                prefix & "Changed direction rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    original,
+                                    New IPathSegment() {
+                                        firstArc,
+                                        New ArcSegment2D(
+                                            center,
+                                            radius,
+                                            splitAngle,
+                                            0.0R,
+                                            Not clockwise)
+                                    }))
+
+                            '--------------------------------
+                            ' E.3.5 - Zero-sweep replacements.
+                            '--------------------------------
+
+                            check(
+                                prefix & "Zero-sweep first arc rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    original,
+                                    New IPathSegment() {
+                                        New ArcSegment2D(
+                                            center,
+                                            radius,
+                                            0.0R,
+                                            0.0R,
+                                            clockwise),
+                                        secondArc
+                                    }))
+
+                            check(
+                                prefix & "Zero-sweep second arc rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    original,
+                                    New IPathSegment() {
+                                        firstArc,
+                                        New ArcSegment2D(
+                                            center,
+                                            radius,
+                                            splitAngle,
+                                            splitAngle,
+                                            clockwise)
+                                    }))
+
+                            '--------------------------------
+                            ' E.3.6 - Full-circle replacements.
+                            '--------------------------------
+
+                            check(
+                                prefix & "Full-circle first arc rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    original,
+                                    New IPathSegment() {
+                                        New ArcSegment2D(
+                                            center,
+                                            radius,
+                                            0.0R,
+                                            direction * twoPi,
+                                            clockwise),
+                                        secondArc
+                                    }))
+
+                            check(
+                                prefix & "Full-circle second arc rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    original,
+                                    New IPathSegment() {
+                                        firstArc,
+                                        New ArcSegment2D(
+                                            center,
+                                            radius,
+                                            splitAngle,
+                                            splitAngle + direction * twoPi,
+                                            clockwise)
+                                    }))
+
+                            '--------------------------------
+                            ' E.3.7 - Internal continuity.
+                            '--------------------------------
+
+                            Dim angularOffset As Double =
+                                direction * Math.PI / 180.0R
+
+                            check(
+                                prefix & "Internal gap rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    original,
+                                    New IPathSegment() {
+                                        firstArc,
+                                        New ArcSegment2D(
+                                            center,
+                                            radius,
+                                            splitAngle + angularOffset,
+                                            0.0R,
+                                            clockwise)
+                                    }))
+
+                            check(
+                                prefix & "Internal overlap rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    original,
+                                    New IPathSegment() {
+                                        firstArc,
+                                        New ArcSegment2D(
+                                            center,
+                                            radius,
+                                            splitAngle - angularOffset,
+                                            0.0R,
+                                            clockwise)
+                                    }))
+
+                            '--------------------------------
+                            ' E.3.8 - Closing continuity.
+                            '--------------------------------
+
+                            check(
+                                prefix & "Closing gap rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    original,
+                                    New IPathSegment() {
+                                        firstArc,
+                                        New ArcSegment2D(
+                                            center,
+                                            radius,
+                                            splitAngle,
+                                            -angularOffset,
+                                            clockwise)
+                                    }))
+
+                            check(
+                                prefix & "Closing overlap rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    original,
+                                    New IPathSegment() {
+                                        firstArc,
+                                        New ArcSegment2D(
+                                            center,
+                                            radius,
+                                            splitAngle,
+                                            angularOffset,
+                                            clockwise)
+                                    }))
+
+                            '--------------------------------
+                            ' E.3.9 - Incorrect combined sweep.
+                            '
+                            ' Equal and opposite boundary errors
+                            ' preserve the combined sweep but
+                            ' introduce a gap and an overlap.
+                            '--------------------------------
+
+                            check(
+                                prefix & "Compensating angular errors rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    original,
+                                    New IPathSegment() {
+                                        firstArc,
+                                        New ArcSegment2D(
+                                            center,
+                                            radius,
+                                            splitAngle + angularOffset,
+                                            angularOffset,
+                                            clockwise)
+                                    }))
+
+                            '--------------------------------
+                            ' E.3.10 - Incorrect circumference.
+                            '
+                            ' Both replacements form a complete
+                            ' circle, but at a different radius.
+                            '--------------------------------
+
+                            check(
+                                prefix & "Different circumference rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    original,
+                                    New IPathSegment() {
+                                        New ArcSegment2D(
+                                            center,
+                                            radius * 1.01R,
+                                            0.0R,
+                                            splitAngle,
+                                            clockwise),
+                                        New ArcSegment2D(
+                                            center,
+                                            radius * 1.01R,
+                                            splitAngle,
+                                            0.0R,
+                                            clockwise)
+                                    }))
+
+                            '--------------------------------
+                            ' Additional common validation.
+                            '--------------------------------
+
+                            check(
+                                prefix & "Duplicate reference rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    original,
+                                    New IPathSegment() {
+                                        firstArc,
+                                        firstArc
+                                    }))
+
+                            check(
+                                prefix & "Original reference rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    original,
+                                    New IPathSegment() {
+                                        original,
+                                        secondArc
+                                    }))
+
+                            check(
+                                prefix & "Line replacement rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    original,
+                                    New IPathSegment() {
+                                        firstArc,
+                                        New LineSegment2D(
+                                            secondArc.StartPointD,
+                                            secondArc.EndPointD)
+                                    }))
+
+                            check(
+                                prefix & "Nonfinite radius rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    original,
+                                    New IPathSegment() {
+                                        firstArc,
+                                        New ArcSegment2D(
+                                            center,
+                                            Double.NaN,
+                                            splitAngle,
+                                            0.0R,
+                                            clockwise)
+                                    }))
+
+                            check(
+                                prefix & "Nonfinite angle rejected",
+                                Not IsSplitReplacementGeometryValid(
+                                    original,
+                                    New IPathSegment() {
+                                        firstArc,
+                                        New ArcSegment2D(
+                                            center,
+                                            radius,
+                                            splitAngle,
+                                            Double.PositiveInfinity,
+                                            clockwise)
+                                    }))
+
+                            '--------------------------------
+                            ' E.3.11 - Canonical seam recovery.
+                            '--------------------------------
+
+                            check(
+                                prefix & "Canonical seam recovery",
+                                IsSplitReplacementGeometryValid(
+                                    original,
+                                    validSegments))
+
+                            '--------------------------------
+                            ' E.3.12 - Relocated seam recovery.
+                            '
+                            ' Neither split boundary is located
+                            ' at the canonical 3 o'clock position.
+                            '--------------------------------
+
+                            Dim relocatedStart As Double =
+                                direction * Math.PI / 12.0R
+
+                            Dim relocatedSplit As Double =
+                                relocatedStart + splitAngle
+
+                            Dim relocatedSegments As IPathSegment() = {
+                                New ArcSegment2D(
+                                    center,
+                                    radius,
+                                    relocatedStart,
+                                    relocatedSplit,
+                                    clockwise),
+                                New ArcSegment2D(
+                                    center,
+                                    radius,
+                                    relocatedSplit,
+                                    relocatedStart,
+                                    clockwise)
+                            }
+
+                            check(
+                                prefix & "Relocated seam recovery",
+                                IsSplitReplacementGeometryValid(
+                                    original,
+                                    relocatedSegments))
+
+                            '--------------------------------
+                            ' Verify valid combined length.
+                            '--------------------------------
+
+                            Dim combinedLength As Double =
+                                relocatedSegments(0).Length +
+                                relocatedSegments(1).Length
+
+                            Dim lengthTolerance As Double =
+                                0.000000000001R *
+                                Math.Max(1.0R, original.Length)
+
+                            check(
+                                prefix & "Circumference preserved",
+                                Math.Abs(
+                                    combinedLength -
+                                    original.Length) <= lengthTolerance)
+
+                        Next
+
+                    Next
+
+                Next
+
+            Next
+
+        Next
+
+        Debug.Print("------------------------------------")
+        Debug.Print($"Passed: {passed}")
+        Debug.Print($"Failed: {failed}")
+        Debug.Print("====================================")
+
+    End Sub
+
+    Public Sub TestSplitCanonicalCircleReplacementGeometry()
+
+        Debug.WriteLine(
+            "===== SPLIT GROUP E.4 - CANONICAL CIRCLE REPLACEMENTS =====")
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Dim check As Action(Of String, Boolean) =
+            Sub(description As String, condition As Boolean)
+
+                If condition Then
+                    passed += 1
+                    Debug.WriteLine("PASS | " & description)
+                Else
+                    failed += 1
+                    Debug.WriteLine("FAIL | " & description)
+                End If
+
+            End Sub
+
+        Const twoPi As Double = 2.0R * Math.PI
+
+        Dim origins As Double() = {0.0R, 1000000.0R, -1000000.0R}
+        Dim radii As Double() = {0.5R, 5.0R, 25.0R}
+        Dim directions As Boolean() = {False, True}
+        Dim seamDegrees As Double() = {0.0R, 45.0R, 90.0R, 180.0R, 270.0R}
+        Dim firstDegrees As Double() = {0.0R, 30.0R, 90.0R}
+        Dim secondDegrees As Double() = {120.0R, 180.0R, 270.0R, 330.0R}
+
+        For Each origin As Double In origins
+            For Each radius As Double In radii
+                For Each clockwise As Boolean In directions
+                    For Each seamDegree As Double In seamDegrees
+                        For Each firstDegree As Double In firstDegrees
+                            For Each secondDegree As Double In secondDegrees
+
+                                Dim direction As Double =
+                                    If(clockwise, -1.0R, 1.0R)
+
+                                Dim center As New PointD(
+                                    origin + 20.0R,
+                                    origin + 30.0R)
+
+                                Dim originalStart As Double =
+                                    seamDegree * Math.PI / 180.0R
+
+                                Dim originalEnd As Double =
+                                    originalStart + direction * twoPi
+
+                                Dim firstAngle As Double =
+                                    direction * firstDegree * Math.PI / 180.0R
+
+                                Dim secondAngle As Double =
+                                    direction * secondDegree * Math.PI / 180.0R
+
+                                Dim prefix As String =
+                                    $"Origin={origin} | Radius={radius} | " &
+                                    $"CW={clockwise} | Seam={seamDegree} | " &
+                                    $"First={firstDegree} | Second={secondDegree} | "
+
+                                Dim original As New ArcSegment2D(
+                                    center,
+                                    radius,
+                                    originalStart,
+                                    originalEnd,
+                                    clockwise)
+
+                                Dim firstArc As New ArcSegment2D(
+                                    center,
+                                    radius,
+                                    firstAngle,
+                                    secondAngle,
+                                    clockwise)
+
+                                Dim secondArc As New ArcSegment2D(
+                                    center,
+                                    radius,
+                                    secondAngle,
+                                    firstAngle,
+                                    clockwise)
+
+                                Dim validSegments As IPathSegment() = {
+                                    firstArc,
+                                    secondArc
+                                }
+
+                                '============================================
+                                ' E.4.1 - E.4.3
+                                ' Canonical start and directed ordering.
+                                '============================================
+
+                                check(
+                                    prefix & "Canonical replacement accepted",
+                                    IsSplitReplacementGeometryValid(
+                                        original,
+                                        validSegments))
+
+                                '============================================
+                                ' Prepare original ManufacturingGeo.
+                                '============================================
+
+                                Dim originalPath As New Path2D
+                                originalPath.Add(original)
+
+                                Dim originalFeature As New ContourFeature With {
+                                    .ID = 500,
+                                    .Description = "Split Group E.4",
+                                    .Path = originalPath,
+                                    .IsLogicallyClosed = True
+                                }
+
+                                Dim replacements As List(Of ContourFeature) =
+                                    PrepareSplitManufacturingGeometry(
+                                        originalFeature,
+                                        validSegments,
+                                        501)
+
+                                Dim constructionValid As Boolean =
+                                    replacements IsNot Nothing AndAlso
+                                    replacements.Count = 2
+
+                                check(
+                                    prefix & "Canonical construction succeeds",
+                                    constructionValid)
+
+                                '============================================
+                                ' E.4.4 - E.4.5
+                                ' Original ID retention.
+                                '============================================
+
+                                Dim expectedFirstID As Integer =
+                                    If(firstDegree = 0.0R, 500, 501)
+
+                                Dim expectedSecondID As Integer =
+                                    If(firstDegree = 0.0R, 501, 500)
+
+                                check(
+                                    prefix & "First replacement ID correct",
+                                    constructionValid AndAlso
+                                    replacements(0).ID = expectedFirstID)
+
+                                check(
+                                    prefix & "Second replacement ID correct",
+                                    constructionValid AndAlso
+                                    replacements(1).ID = expectedSecondID)
+
+                                check(
+                                    prefix & "Replacement order preserved",
+                                    constructionValid AndAlso
+                                    Object.ReferenceEquals(
+                                        replacements(0).Path.Segments.First(),
+                                        firstArc) AndAlso
+                                    Object.ReferenceEquals(
+                                        replacements(1).Path.Segments.First(),
+                                        secondArc))
+
+                                check(
+                                    prefix & "Replacement arcs logically open",
+                                    constructionValid AndAlso
+                                    Not replacements(0).IsLogicallyClosed AndAlso
+                                    Not replacements(1).IsLogicallyClosed)
+
+                                '============================================
+                                ' E.4.6
+                                ' Equivalent closing angle.
+                                '============================================
+
+                                Dim equivalentClosingArc As New ArcSegment2D(
+                                    center,
+                                    radius,
+                                    secondAngle,
+                                    firstAngle + direction * twoPi,
+                                    clockwise)
+
+                                Dim equivalentClosingSegments As IPathSegment() = {
+                                    firstArc,
+                                    equivalentClosingArc
+                                }
+
+                                check(
+                                    prefix & "Equivalent closing angle accepted",
+                                    IsSplitReplacementGeometryValid(
+                                        original,
+                                        equivalentClosingSegments))
+
+                                Dim equivalentReplacements As List(Of ContourFeature) =
+                                    PrepareSplitManufacturingGeometry(
+                                        originalFeature,
+                                        equivalentClosingSegments,
+                                        501)
+
+                                check(
+                                    prefix & "Equivalent closure preserves IDs",
+                                    equivalentReplacements IsNot Nothing AndAlso
+                                    equivalentReplacements.Count = 2 AndAlso
+                                    equivalentReplacements(0).ID = expectedFirstID AndAlso
+                                    equivalentReplacements(1).ID = expectedSecondID)
+
+                                '============================================
+                                ' E.4.7
+                                ' Noncanonical ordering.
+                                '============================================
+
+                                Dim reversedSegments As IPathSegment() = {
+                                    secondArc,
+                                    firstArc
+                                }
+
+                                check(
+                                    prefix & "Reversed ordering rejected",
+                                    Not IsSplitReplacementGeometryValid(
+                                        original,
+                                        reversedSegments))
+
+                                check(
+                                    prefix & "Reversed construction rejected",
+                                    PrepareSplitManufacturingGeometry(
+                                        originalFeature,
+                                        reversedSegments,
+                                        501) Is Nothing)
+
+                                '--------------------------------------------
+                                ' Shift both replacement arcs by one
+                                ' complete revolution.
+                                '--------------------------------------------
+
+                                Dim shiftedFirstArc As New ArcSegment2D(
+                                    center,
+                                    radius,
+                                    firstAngle + direction * twoPi,
+                                    secondAngle + direction * twoPi,
+                                    clockwise)
+
+                                Dim shiftedSecondArc As New ArcSegment2D(
+                                    center,
+                                    radius,
+                                    secondAngle + direction * twoPi,
+                                    firstAngle + direction * twoPi,
+                                    clockwise)
+
+                                Dim shiftedSegments As IPathSegment() = {
+                                    shiftedFirstArc,
+                                    shiftedSecondArc
+                                }
+
+                                check(
+                                    prefix & "Positive directed revolution rejected",
+                                    Not IsSplitReplacementGeometryValid(
+                                        original,
+                                        shiftedSegments))
+
+                                check(
+                                    prefix & "Shifted construction rejected",
+                                    PrepareSplitManufacturingGeometry(
+                                        originalFeature,
+                                        shiftedSegments,
+                                        501) Is Nothing)
+
+                                '--------------------------------------------
+                                ' Shift in the opposite direction.
+                                '--------------------------------------------
+
+                                Dim negativeFirstArc As New ArcSegment2D(
+                                    center,
+                                    radius,
+                                    firstAngle - direction * twoPi,
+                                    secondAngle - direction * twoPi,
+                                    clockwise)
+
+                                Dim negativeSecondArc As New ArcSegment2D(
+                                    center,
+                                    radius,
+                                    secondAngle - direction * twoPi,
+                                    firstAngle - direction * twoPi,
+                                    clockwise)
+
+                                Dim negativeSegments As IPathSegment() = {
+                                    negativeFirstArc,
+                                    negativeSecondArc
+                                }
+
+                                check(
+                                    prefix & "Negative directed revolution rejected",
+                                    Not IsSplitReplacementGeometryValid(
+                                        original,
+                                        negativeSegments))
+
+                                '============================================
+                                ' E.4.8
+                                ' Noncanonical internal junction.
+                                '============================================
+
+                                Dim shiftedJunctionArc As New ArcSegment2D(
+                                    center,
+                                    radius,
+                                    secondAngle + direction * twoPi,
+                                    firstAngle + direction * twoPi,
+                                    clockwise)
+
+                                Dim shiftedJunctionSegments As IPathSegment() = {
+                                    firstArc,
+                                    shiftedJunctionArc
+                                }
+
+                                check(
+                                    prefix & "Equivalent internal angle rejected",
+                                    Not IsSplitReplacementGeometryValid(
+                                        original,
+                                        shiftedJunctionSegments))
+
+                                check(
+                                    prefix & "Noncanonical junction construction rejected",
+                                    PrepareSplitManufacturingGeometry(
+                                        originalFeature,
+                                        shiftedJunctionSegments,
+                                        501) Is Nothing)
+
+                                '============================================
+                                ' E.4.9
+                                ' Angular equivalence does not override
+                                ' actual directed sweep requirements.
+                                '============================================
+
+                                Dim excessiveSweepArc As New ArcSegment2D(
+                                    center,
+                                    radius,
+                                    secondAngle,
+                                    firstAngle + direction * twoPi * 2.0R,
+                                    clockwise)
+
+                                Dim excessiveSweepSegments As IPathSegment() = {
+                                    firstArc,
+                                    excessiveSweepArc
+                                }
+
+                                check(
+                                    prefix & "Equivalent closure with excessive sweep rejected",
+                                    Not IsSplitReplacementGeometryValid(
+                                        original,
+                                        excessiveSweepSegments))
+
+                                check(
+                                    prefix & "Excessive sweep construction rejected",
+                                    PrepareSplitManufacturingGeometry(
+                                        originalFeature,
+                                        excessiveSweepSegments,
+                                        501) Is Nothing)
+
+                                '============================================
+                                ' Original feature integrity.
+                                '============================================
+
+                                check(
+                                    prefix & "Original feature ID preserved",
+                                    originalFeature.ID = 500)
+
+                                check(
+                                    prefix & "Original path reference preserved",
+                                    Object.ReferenceEquals(
+                                        originalFeature.Path,
+                                        originalPath))
+
+                                check(
+                                    prefix & "Original segment preserved",
+                                    originalFeature.Path.Segments.Count() = 1 AndAlso
+                                    Object.ReferenceEquals(
+                                        originalFeature.Path.Segments.First(),
+                                        original))
+
+                                check(
+                                    prefix & "Original logical closure preserved",
+                                    originalFeature.IsLogicallyClosed)
+
+                                '============================================
+                                ' Valid recovery after rejected solutions.
+                                '============================================
+
+                                Dim recovered As List(Of ContourFeature) =
+                                    PrepareSplitManufacturingGeometry(
+                                        originalFeature,
+                                        validSegments,
+                                        501)
+
+                                check(
+                                    prefix & "Canonical recovery succeeds",
+                                    recovered IsNot Nothing AndAlso
+                                    recovered.Count = 2)
+
+                                check(
+                                    prefix & "Recovery preserves correct IDs",
+                                    recovered IsNot Nothing AndAlso
+                                    recovered.Count = 2 AndAlso
+                                    recovered(0).ID = expectedFirstID AndAlso
+                                    recovered(1).ID = expectedSecondID)
+
+                            Next
+                        Next
+                    Next
+                Next
+            Next
+        Next
+
+        Debug.WriteLine("------------------------------------")
+        Debug.WriteLine($"Passed: {passed}")
+        Debug.WriteLine($"Failed: {failed}")
+        Debug.WriteLine("====================================")
+
+    End Sub
+
+    Public Sub TestSplitManufacturingRejectionIntegrity()
+
+        Debug.WriteLine(
+            "===== SPLIT GROUP E.5 - MANUFACTURING REJECTION INTEGRITY =====")
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Dim check As Action(Of String, Boolean) =
+            Sub(description As String, condition As Boolean)
+
+                If condition Then
+                    passed += 1
+                    Debug.WriteLine("PASS | " & description)
+                Else
+                    failed += 1
+                    Debug.WriteLine("FAIL | " & description)
+                End If
+
+            End Sub
+
+        Dim origins As Double() = {0.0R, 1000000.0R, -1000000.0R}
+        Dim geometryTypes As String() = {"Line", "Arc", "Circle"}
+        Dim directions As Boolean() = {False, True}
+        Dim closureStates As Boolean() = {False, True}
+        Dim targetPositions As Integer() = {0, 1, 2}
+
+        For Each origin As Double In origins
+            For Each geometryType As String In geometryTypes
+                For Each clockwise As Boolean In directions
+                    For Each logicalClosure As Boolean In closureStates
+                        For Each targetPosition As Integer In targetPositions
+
+                            Dim prefix As String =
+                                $"Origin={origin} | Type={geometryType} | " &
+                                $"CW={clockwise} | Closed={logicalClosure} | " &
+                                $"Position={targetPosition} | "
+
+                            Dim original As IPathSegment = Nothing
+
+                            Dim validSegments As IPathSegment() = Nothing
+
+                            Dim invalidCases As New List(
+                                Of (Description As String,
+                                    Segments As IPathSegment()))
+
+                            Dim direction As Double =
+                                If(clockwise, -1.0R, 1.0R)
+
+                            Dim center As New PointD(
+                                origin + 20.0R,
+                                origin + 30.0R)
+
+                            '============================================
+                            ' Construct target and replacement geometry.
+                            '============================================
+
+                            Select Case geometryType
+
+                                Case "Line"
+
+                                    Dim startPoint As New PointD(
+                                        origin + 10.0R,
+                                        origin + 10.0R)
+
+                                    Dim endPoint As New PointD(
+                                        origin + 20.0R,
+                                        origin + 10.0R)
+
+                                    If clockwise Then
+
+                                        Dim temporaryPoint As PointD =
+                                            startPoint
+
+                                        startPoint = endPoint
+                                        endPoint = temporaryPoint
+
+                                    End If
+
+                                    Dim midpoint As New PointD(
+                                        origin + 15.0R,
+                                        origin + 10.0R)
+
+                                    original =
+                                        New LineSegment2D(
+                                            startPoint,
+                                            endPoint)
+
+                                    Dim firstLine As New LineSegment2D(
+                                        startPoint,
+                                        midpoint)
+
+                                    Dim secondLine As New LineSegment2D(
+                                        midpoint,
+                                        endPoint)
+
+                                    validSegments = {
+                                        firstLine,
+                                        secondLine
+                                    }
+
+                                    Dim displacedPoint As New PointD(
+                                        midpoint.X,
+                                        midpoint.Y + 0.01R)
+
+                                    invalidCases.Add(
+                                        ("Noncollinear replacement",
+                                         New IPathSegment() {
+                                             New LineSegment2D(
+                                                 startPoint,
+                                                 displacedPoint),
+                                             New LineSegment2D(
+                                                 displacedPoint,
+                                                 endPoint)
+                                         }))
+
+                                    invalidCases.Add(
+                                        ("Changed external endpoint",
+                                         New IPathSegment() {
+                                             firstLine,
+                                             New LineSegment2D(
+                                                 midpoint,
+                                                 New PointD(
+                                                     endPoint.X + 0.01R,
+                                                     endPoint.Y))
+                                         }))
+
+                                Case "Arc", "Circle"
+
+                                    Dim radius As Double = 5.0R
+
+                                    Dim startAngle As Double = 0.0R
+
+                                    Dim endAngle As Double =
+                                        If(geometryType = "Circle",
+                                           direction * 2.0R * Math.PI,
+                                           direction * Math.PI)
+
+                                    Dim splitAngle As Double =
+                                        endAngle / 2.0R
+
+                                    original =
+                                        New ArcSegment2D(
+                                            center,
+                                            radius,
+                                            startAngle,
+                                            endAngle,
+                                            clockwise)
+
+                                    Dim firstArc As New ArcSegment2D(
+                                        center,
+                                        radius,
+                                        startAngle,
+                                        splitAngle,
+                                        clockwise)
+
+                                    Dim secondArc As New ArcSegment2D(
+                                        center,
+                                        radius,
+                                        splitAngle,
+                                        If(geometryType = "Circle",
+                                           startAngle,
+                                           endAngle),
+                                        clockwise)
+
+                                    validSegments = {
+                                        firstArc,
+                                        secondArc
+                                    }
+
+                                    invalidCases.Add(
+                                        ("Changed radius",
+                                         New IPathSegment() {
+                                             firstArc,
+                                             New ArcSegment2D(
+                                                 center,
+                                                 radius + 0.01R,
+                                                 secondArc.StartAngle,
+                                                 secondArc.EndAngle,
+                                                 clockwise)
+                                         }))
+
+                                    invalidCases.Add(
+                                        ("Changed center",
+                                         New IPathSegment() {
+                                             firstArc,
+                                             New ArcSegment2D(
+                                                 New PointD(
+                                                     center.X + 0.01R,
+                                                     center.Y),
+                                                 radius,
+                                                 secondArc.StartAngle,
+                                                 secondArc.EndAngle,
+                                                 clockwise)
+                                         }))
+
+                            End Select
+
+                            '============================================
+                            ' Common invalid replacement collections.
+                            '============================================
+
+                            invalidCases.Add(
+                                ("Missing collection",
+                                 Nothing))
+
+                            invalidCases.Add(
+                                ("Empty collection",
+                                 New IPathSegment() {}))
+
+                            invalidCases.Add(
+                                ("Single replacement",
+                                 New IPathSegment() {
+                                     validSegments(0)
+                                 }))
+
+                            invalidCases.Add(
+                                ("Missing replacement",
+                                 New IPathSegment() {
+                                     validSegments(0),
+                                     Nothing
+                                 }))
+
+                            invalidCases.Add(
+                                ("Duplicate replacement",
+                                 New IPathSegment() {
+                                     validSegments(0),
+                                     validSegments(0)
+                                 }))
+
+                            invalidCases.Add(
+                                ("Original segment reused",
+                                 New IPathSegment() {
+                                     original,
+                                     validSegments(1)
+                                 }))
+
+                            invalidCases.Add(
+                                ("Reversed replacement order",
+                                 New IPathSegment() {
+                                     validSegments(1),
+                                     validSegments(0)
+                                 }))
+
+                            '============================================
+                            ' Construct independent ManufacturingGeo.
+                            '============================================
+
+                            Dim independentPath As New Path2D
+                            independentPath.Add(original)
+
+                            Dim independentFeature As New ContourFeature With {
+                                .ID = 500,
+                                .Description = "Split E.5 Independent",
+                                .ToolSetupMemberID = 37,
+                                .OverLap = 0.125R,
+                                .DOff = 2,
+                                .ToolIndexAngle = 45.0R,
+                                .Path = independentPath,
+                                .IsLogicallyClosed = logicalClosure,
+                                .IsSelected = True,
+                                .IsHovered = True
+                            }
+
+                            Dim originalFeatureType =
+                                independentFeature.FeatureType
+
+                            '============================================
+                            ' Construct multi-segment ManufacturingGeo.
+                            '
+                            ' Unrelated closed contours prevent accidental
+                            ' connectivity changes at the target.
+                            '============================================
+
+                            Dim adjacentA As New ArcSegment2D(
+                                New PointD(
+                                    origin - 100.0R,
+                                    origin - 100.0R),
+                                10.0R,
+                                0.0R,
+                                2.0R * Math.PI,
+                                False)
+
+                            Dim adjacentB As New ArcSegment2D(
+                                New PointD(
+                                    origin + 100.0R,
+                                    origin + 100.0R),
+                                15.0R,
+                                0.0R,
+                                -2.0R * Math.PI,
+                                True)
+
+                            Dim multiPath As New Path2D
+
+                            Select Case targetPosition
+
+                                Case 0
+
+                                    multiPath.Add(original)
+                                    multiPath.Add(adjacentA)
+                                    multiPath.Add(adjacentB)
+
+                                Case 1
+
+                                    multiPath.Add(adjacentA)
+                                    multiPath.Add(original)
+                                    multiPath.Add(adjacentB)
+
+                                Case 2
+
+                                    multiPath.Add(adjacentA)
+                                    multiPath.Add(adjacentB)
+                                    multiPath.Add(original)
+
+                            End Select
+
+                            Dim originalMultiSegments As List(Of IPathSegment) =
+                                multiPath.Segments.ToList()
+
+                            Dim independentWasClosed As Boolean =
+                                independentPath.IsClosed
+
+                            Dim multiWasClosed As Boolean =
+                                multiPath.IsClosed
+
+                            Dim originalStart As PointD =
+                                original.StartPointD
+
+                            Dim originalEnd As PointD =
+                                original.EndPointD
+
+                            Dim originalLength As Double =
+                                original.Length
+
+                            Dim originalArc As ArcSegment2D =
+                                TryCast(original, ArcSegment2D)
+
+                            Dim originalCenter As PointD =
+                                center
+
+                            Dim originalRadius As Double = 0.0R
+                            Dim originalStartAngle As Double = 0.0R
+                            Dim originalEndAngle As Double = 0.0R
+                            Dim originalClockwise As Boolean = False
+
+                            If originalArc IsNot Nothing Then
+
+                                originalCenter = originalArc.CenterD
+                                originalRadius = originalArc.Radius
+                                originalStartAngle = originalArc.StartAngle
+                                originalEndAngle = originalArc.EndAngle
+                                originalClockwise = originalArc.IsClockwise
+
+                            End If
+
+                            '============================================
+                            ' Reject and recover repeatedly.
+                            '============================================
+
+                            For Each invalidCase In invalidCases
+
+                                Dim casePrefix As String =
+                                    prefix &
+                                    invalidCase.Description &
+                                    " | "
+
+                                '----------------------------------------
+                                ' Reject independent replacement.
+                                '----------------------------------------
+
+                                Dim rejectedFeatures As List(Of ContourFeature) =
+                                    PrepareSplitManufacturingGeometry(
+                                        independentFeature,
+                                        invalidCase.Segments,
+                                        501)
+
+                                check(
+                                    casePrefix & "Independent replacement rejected",
+                                    rejectedFeatures Is Nothing)
+
+                                '----------------------------------------
+                                ' Reject multi-segment replacement.
+                                '----------------------------------------
+
+                                Dim rejectedPath As Path2D =
+                                    PrepareSplitManufacturingPath(
+                                        multiPath,
+                                        targetPosition,
+                                        invalidCase.Segments)
+
+                                check(
+                                    casePrefix & "Multi-segment replacement rejected",
+                                    rejectedPath Is Nothing)
+
+                                '----------------------------------------
+                                ' Independent feature integrity.
+                                '----------------------------------------
+
+                                check(
+                                    casePrefix & "Original feature ID preserved",
+                                    independentFeature.ID = 500)
+
+                                check(
+                                    casePrefix & "Description preserved",
+                                    independentFeature.Description =
+                                    "Split E.5 Independent")
+
+                                check(
+                                    casePrefix & "Feature type preserved",
+                                    independentFeature.FeatureType =
+                                    originalFeatureType)
+
+                                check(
+                                    casePrefix & "Tool association preserved",
+                                    independentFeature.ToolSetupMemberID = 37)
+
+                                check(
+                                    casePrefix & "Overlap preserved",
+                                    independentFeature.OverLap = 0.125R)
+
+                                check(
+                                    casePrefix & "DOff preserved",
+                                    independentFeature.DOff = 2)
+
+                                check(
+                                    casePrefix & "Index angle preserved",
+                                    independentFeature.ToolIndexAngle.HasValue AndAlso
+                                    independentFeature.ToolIndexAngle.Value = 45.0R)
+
+                                check(
+                                    casePrefix & "Logical closure preserved",
+                                    independentFeature.IsLogicallyClosed =
+                                    logicalClosure)
+
+                                check(
+                                    casePrefix & "Selection preserved",
+                                    independentFeature.IsSelected)
+
+                                check(
+                                    casePrefix & "Hover preserved",
+                                    independentFeature.IsHovered)
+
+                                check(
+                                    casePrefix & "Independent path reference preserved",
+                                    Object.ReferenceEquals(
+                                        independentFeature.Path,
+                                        independentPath))
+
+                                check(
+                                    casePrefix & "Independent segment preserved",
+                                    independentPath.Segments.Count() = 1 AndAlso
+                                    Object.ReferenceEquals(
+                                        independentPath.Segments.First(),
+                                        original))
+
+                                check(
+                                    casePrefix & "Independent geometric closure preserved",
+                                    independentPath.IsClosed =
+                                    independentWasClosed)
+
+                                '----------------------------------------
+                                ' Multi-segment path integrity.
+                                '----------------------------------------
+
+                                Dim currentMultiSegments As List(Of IPathSegment) =
+                                    multiPath.Segments.ToList()
+
+                                check(
+                                    casePrefix & "Multi-segment count preserved",
+                                    currentMultiSegments.Count =
+                                    originalMultiSegments.Count)
+
+                                Dim segmentOrderPreserved As Boolean =
+                                    currentMultiSegments.Count =
+                                    originalMultiSegments.Count
+
+                                If segmentOrderPreserved Then
+
+                                    For i As Integer = 0 To originalMultiSegments.Count - 1
+
+                                        If Not Object.ReferenceEquals(
+                                            currentMultiSegments(i),
+                                            originalMultiSegments(i)) Then
+
+                                            segmentOrderPreserved = False
+                                            Exit For
+
+                                        End If
+
+                                    Next
+
+                                End If
+
+                                check(
+                                    casePrefix & "Multi-segment references and order preserved",
+                                    segmentOrderPreserved)
+
+                                check(
+                                    casePrefix & "Multi-segment closure preserved",
+                                    multiPath.IsClosed = multiWasClosed)
+
+                                '----------------------------------------
+                                ' Original geometry integrity.
+                                '----------------------------------------
+
+                                check(
+                                    casePrefix & "Original start point preserved",
+                                    original.StartPointD.X = originalStart.X AndAlso
+                                    original.StartPointD.Y = originalStart.Y)
+
+                                check(
+                                    casePrefix & "Original end point preserved",
+                                    original.EndPointD.X = originalEnd.X AndAlso
+                                    original.EndPointD.Y = originalEnd.Y)
+
+                                check(
+                                    casePrefix & "Original length preserved",
+                                    original.Length = originalLength)
+
+                                If originalArc IsNot Nothing Then
+
+                                    check(
+                                        casePrefix & "Original center preserved",
+                                        originalArc.CenterD.X = originalCenter.X AndAlso
+                                        originalArc.CenterD.Y = originalCenter.Y)
+
+                                    check(
+                                        casePrefix & "Original radius preserved",
+                                        originalArc.Radius = originalRadius)
+
+                                    check(
+                                        casePrefix & "Original angles preserved",
+                                        originalArc.StartAngle = originalStartAngle AndAlso
+                                        originalArc.EndAngle = originalEndAngle)
+
+                                    check(
+                                        casePrefix & "Original direction preserved",
+                                        originalArc.IsClockwise = originalClockwise)
+
+                                End If
+
+                                '========================================
+                                ' Recover with valid independent solution.
+                                '========================================
+
+                                Dim recoveredFeatures As List(Of ContourFeature) =
+                                    PrepareSplitManufacturingGeometry(
+                                        independentFeature,
+                                        validSegments,
+                                        501)
+
+                                Dim independentRecovered As Boolean =
+                                    recoveredFeatures IsNot Nothing AndAlso
+                                    recoveredFeatures.Count = 2
+
+                                check(
+                                    casePrefix & "Independent recovery succeeds",
+                                    independentRecovered)
+
+                                check(
+                                    casePrefix & "Recovery feature IDs correct",
+                                    independentRecovered AndAlso
+                                    recoveredFeatures(0).ID = 500 AndAlso
+                                    recoveredFeatures(1).ID = 501)
+
+                                check(
+                                    casePrefix & "Recovery segment references correct",
+                                    independentRecovered AndAlso
+                                    Object.ReferenceEquals(
+                                        recoveredFeatures(0).Path.Segments.First(),
+                                        validSegments(0)) AndAlso
+                                    Object.ReferenceEquals(
+                                        recoveredFeatures(1).Path.Segments.First(),
+                                        validSegments(1)))
+
+                                check(
+                                    casePrefix & "Recovery creates independent features",
+                                    independentRecovered AndAlso
+                                    Not Object.ReferenceEquals(
+                                        recoveredFeatures(0),
+                                        independentFeature) AndAlso
+                                    Not Object.ReferenceEquals(
+                                        recoveredFeatures(1),
+                                        independentFeature))
+
+                                '========================================
+                                ' Recover with valid multi-segment solution.
+                                '========================================
+
+                                Dim recoveredPath As Path2D =
+                                    PrepareSplitManufacturingPath(
+                                        multiPath,
+                                        targetPosition,
+                                        validSegments)
+
+                                Dim multiRecovered As Boolean =
+                                    recoveredPath IsNot Nothing AndAlso
+                                    recoveredPath.Segments.Count() = 4
+
+                                check(
+                                    casePrefix & "Multi-segment recovery succeeds",
+                                    multiRecovered)
+
+                                check(
+                                    casePrefix & "Recovery creates new path",
+                                    multiRecovered AndAlso
+                                    Not Object.ReferenceEquals(
+                                        recoveredPath,
+                                        multiPath))
+
+                                check(
+                                    casePrefix & "Recovery preserves path closure",
+                                    multiRecovered AndAlso
+                                    recoveredPath.IsClosed = multiWasClosed)
+
+                                Dim recoveredOrderValid As Boolean =
+                                    multiRecovered
+
+                                If multiRecovered Then
+
+                                    Dim recoveredSegments As List(Of IPathSegment) =
+                                        recoveredPath.Segments.ToList()
+
+                                    Dim resultIndex As Integer = 0
+
+                                    For i As Integer = 0 To originalMultiSegments.Count - 1
+
+                                        If i = targetPosition Then
+
+                                            If Not Object.ReferenceEquals(
+                                                recoveredSegments(resultIndex),
+                                                validSegments(0)) OrElse
+                                                Not Object.ReferenceEquals(
+                                                    recoveredSegments(resultIndex + 1),
+                                                    validSegments(1)) Then
+
+                                                recoveredOrderValid = False
+
+                                            End If
+
+                                            resultIndex += 2
+
+                                        Else
+
+                                            If Not Object.ReferenceEquals(
+                                                recoveredSegments(resultIndex),
+                                                originalMultiSegments(i)) Then
+
+                                                recoveredOrderValid = False
+
+                                            End If
+
+                                            resultIndex += 1
+
+                                        End If
+
+                                    Next
+
+                                End If
+
+                                check(
+                                    casePrefix & "Recovery preserves replacement and adjacent order",
+                                    recoveredOrderValid)
+
+                                '----------------------------------------
+                                ' Verify source after successful recovery.
+                                '----------------------------------------
+
+                                check(
+                                    casePrefix & "Recovery preserves independent source",
+                                    independentFeature.ID = 500 AndAlso
+                                    Object.ReferenceEquals(
+                                        independentFeature.Path,
+                                        independentPath) AndAlso
+                                    independentPath.Segments.Count() = 1 AndAlso
+                                    Object.ReferenceEquals(
+                                        independentPath.Segments.First(),
+                                        original))
+
+                                Dim finalSourceSegments As List(Of IPathSegment) =
+                                    multiPath.Segments.ToList()
+
+                                Dim finalSourceValid As Boolean =
+                                    finalSourceSegments.Count =
+                                    originalMultiSegments.Count
+
+                                If finalSourceValid Then
+
+                                    For i As Integer = 0 To originalMultiSegments.Count - 1
+
+                                        If Not Object.ReferenceEquals(
+                                            finalSourceSegments(i),
+                                            originalMultiSegments(i)) Then
+
+                                            finalSourceValid = False
+                                            Exit For
+
+                                        End If
+
+                                    Next
+
+                                End If
+
+                                check(
+                                    casePrefix & "Recovery preserves multi-segment source",
+                                    finalSourceValid AndAlso
+                                    multiPath.IsClosed = multiWasClosed)
+
+                            Next
+
+                        Next
+                    Next
+                Next
+            Next
+        Next
+
+        Debug.WriteLine("------------------------------------")
+        Debug.WriteLine($"Passed: {passed}")
+        Debug.WriteLine($"Failed: {failed}")
+        Debug.WriteLine("====================================")
 
     End Sub
 

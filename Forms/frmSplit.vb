@@ -561,6 +561,8 @@ Public Class frmSplit
 
         ElseIf TypeOf entity Is GeoArc Then
 
+        ElseIf TypeOf entity Is GeoArc Then
+
             Dim arc As GeoArc =
                 DirectCast(entity, GeoArc)
 
@@ -572,6 +574,8 @@ Public Class frmSplit
 
             End If
 
+            Const radiansPerDegree As Double = Math.PI / 180.0R
+
             Return (
                 "Arc",
                 arc.StartPoint.X,
@@ -581,8 +585,8 @@ Public Class frmSplit
                 arc.Center.X,
                 arc.Center.Y,
                 arc.Radius,
-                arc.StartAngle * Math.PI / 180.0R,
-                arc.EndAngle * Math.PI / 180.0R,
+                arc.StartAngle * radiansPerDegree,
+                arc.EndAngle * radiansPerDegree,
                 arc.IsClockwise)
 
         ElseIf TypeOf entity Is GeoCircle Then

@@ -34,8 +34,13 @@ Partial Class frmWorkZones
         Me.cmdAdd = New DevExpress.XtraEditors.SimpleButton()
         Me.sbSetCurrent = New DevExpress.XtraEditors.SimpleButton()
         Me.sbClearCurrent = New DevExpress.XtraEditors.SimpleButton()
+        Me.PanelControl1 = New DevExpress.XtraEditors.PanelControl()
+        Me.SpinEdit1 = New DevExpress.XtraEditors.SpinEdit()
         CType(Me.grdWorkZones, System.ComponentModel.ISupportInitialize).BeginInit()
         CType(Me.grdWorkZonesView, System.ComponentModel.ISupportInitialize).BeginInit()
+        CType(Me.PanelControl1, System.ComponentModel.ISupportInitialize).BeginInit()
+        Me.PanelControl1.SuspendLayout()
+        CType(Me.SpinEdit1.Properties, System.ComponentModel.ISupportInitialize).BeginInit()
         Me.SuspendLayout()
         '
         'grdWorkZones
@@ -109,7 +114,7 @@ Partial Class frmWorkZones
         '
         'cmdCancel
         '
-        Me.cmdCancel.Location = New System.Drawing.Point(312, 244)
+        Me.cmdCancel.Location = New System.Drawing.Point(342, 244)
         Me.cmdCancel.Name = "cmdCancel"
         Me.cmdCancel.Size = New System.Drawing.Size(101, 22)
         Me.cmdCancel.TabIndex = 22
@@ -163,11 +168,34 @@ Partial Class frmWorkZones
         Me.sbClearCurrent.TabIndex = 24
         Me.sbClearCurrent.Text = "Clear Current"
         '
+        'PanelControl1
+        '
+        Me.PanelControl1.BorderStyle = DevExpress.XtraEditors.Controls.BorderStyles.NoBorder
+        Me.PanelControl1.Controls.Add(Me.SpinEdit1)
+        Me.PanelControl1.Location = New System.Drawing.Point(236, 218)
+        Me.PanelControl1.Name = "PanelControl1"
+        Me.PanelControl1.Size = New System.Drawing.Size(78, 48)
+        Me.PanelControl1.TabIndex = 25
+        '
+        'SpinEdit1
+        '
+        Me.SpinEdit1.EditValue = New Decimal(New Integer() {0, 0, 0, 0})
+        Me.SpinEdit1.Location = New System.Drawing.Point(3, 0)
+        Me.SpinEdit1.Name = "SpinEdit1"
+        Me.SpinEdit1.Properties.Appearance.Font = New System.Drawing.Font("Tahoma", 25.0!)
+        Me.SpinEdit1.Properties.Appearance.Options.UseFont = True
+        Me.SpinEdit1.Properties.AutoHeight = False
+        Me.SpinEdit1.Properties.Buttons.AddRange(New DevExpress.XtraEditors.Controls.EditorButton() {New DevExpress.XtraEditors.Controls.EditorButton(DevExpress.XtraEditors.Controls.ButtonPredefines.Combo)})
+        Me.SpinEdit1.Properties.TextEditStyle = DevExpress.XtraEditors.Controls.TextEditStyles.HideTextEditor
+        Me.SpinEdit1.Size = New System.Drawing.Size(53, 48)
+        Me.SpinEdit1.TabIndex = 21
+        '
         'frmWorkZones
         '
         Me.AutoScaleDimensions = New System.Drawing.SizeF(6.0!, 13.0!)
         Me.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font
         Me.ClientSize = New System.Drawing.Size(455, 344)
+        Me.Controls.Add(Me.PanelControl1)
         Me.Controls.Add(Me.sbClearCurrent)
         Me.Controls.Add(Me.sbSetCurrent)
         Me.Controls.Add(Me.cmdCancel)
@@ -180,6 +208,9 @@ Partial Class frmWorkZones
         Me.Text = "frmWorkZones"
         CType(Me.grdWorkZones, System.ComponentModel.ISupportInitialize).EndInit()
         CType(Me.grdWorkZonesView, System.ComponentModel.ISupportInitialize).EndInit()
+        CType(Me.PanelControl1, System.ComponentModel.ISupportInitialize).EndInit()
+        Me.PanelControl1.ResumeLayout(False)
+        CType(Me.SpinEdit1.Properties, System.ComponentModel.ISupportInitialize).EndInit()
         Me.ResumeLayout(False)
 
     End Sub
@@ -199,4 +230,6 @@ Partial Class frmWorkZones
     Friend WithEvents colZone As DevExpress.XtraGrid.Columns.GridColumn
     Friend WithEvents sbSetCurrent As SimpleButton
     Friend WithEvents sbClearCurrent As SimpleButton
+    Friend WithEvents PanelControl1 As PanelControl
+    Friend WithEvents SpinEdit1 As SpinEdit
 End Class
