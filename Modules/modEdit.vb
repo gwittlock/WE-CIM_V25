@@ -17810,7 +17810,9 @@ Public Module modEdit
 
                                 Dim recoverySucceeded As Boolean =
                                     recoveredGeometry IsNot Nothing AndAlso
-                                    recoveredGeometry.Count = 2
+                                    recoveredGeometry.Count = 2 AndAlso
+                                    recoveredGeometry(0) IsNot Nothing AndAlso
+                                    recoveredGeometry(1) IsNot Nothing
 
                                 check(
                                     casePrefix & "Valid recovery succeeds",
@@ -18148,13 +18150,322 @@ Public Module modEdit
                                                 secondArc.ArcLength -
                                                 originalSegment.Length) <= tolerance)
 
+                                    Case "Circle"
+
+                                        Dim circleRecoveryValid As Boolean =
+                                            recoverySucceeded AndAlso
+                                            TypeOf recoveredGeometry(0) Is GeoArc AndAlso
+                                            TypeOf recoveredGeometry(1) Is GeoArc
+
+                                        Dim firstArc As GeoArc = Nothing
+                                        Dim secondArc As GeoArc = Nothing
+
+                                        If circleRecoveryValid Then
+
+                                            firstArc =
+                                                DirectCast(
+                                                    recoveredGeometry(0),
+                                                    GeoArc)
+
+                                            secondArc =
+                                                DirectCast(
+                                                    recoveredGeometry(1),
+                                                    GeoArc)
+
+                                        End If
+
+                                        Dim expectedFirst As ArcSegment2D =
+                                            DirectCast(
+                                                validSegments(0),
+                                                ArcSegment2D)
+
+                                        Dim expectedSecond As ArcSegment2D =
+                                            DirectCast(
+                                                validSegments(1),
+                                                ArcSegment2D)
+
+                                        check(
+                                            casePrefix & "Recovery preserves center references",
+                                            circleRecoveryValid AndAlso
+                                            Object.ReferenceEquals(
+                                                firstArc.Center,
+                                                originalCenter) AndAlso
+                                            Object.ReferenceEquals(
+                                                secondArc.Center,
+                                                originalCenter))
+
+                                        check(
+                                            casePrefix & "Recovery shares internal junction",
+                                            circleRecoveryValid AndAlso
+                                            firstArc.EndPoint IsNot Nothing AndAlso
+                                            Object.ReferenceEquals(
+                                                firstArc.EndPoint,
+                                                secondArc.StartPoint))
+
+                                        check(
+                                            casePrefix & "Recovery shares closing junction",
+                                            circleRecoveryValid AndAlso
+                                            firstArc.StartPoint IsNot Nothing AndAlso
+                                            Object.ReferenceEquals(
+                                                secondArc.EndPoint,
+                                                firstArc.StartPoint))
+
+                                        check(
+                                            casePrefix & "Recovery junction objects distinct",
+                                            circleRecoveryValid AndAlso
+                                            firstArc.StartPoint IsNot Nothing AndAlso
+                                            firstArc.EndPoint IsNot Nothing AndAlso
+                                            Not Object.ReferenceEquals(
+                                                firstArc.StartPoint,
+                                                firstArc.EndPoint))
+
+                                        check(
+                                            casePrefix & "Recovery junction IDs unique",
+                                            circleRecoveryValid AndAlso
+                                            firstArc.StartPoint IsNot Nothing AndAlso
+                                            firstArc.EndPoint IsNot Nothing AndAlso
+                                            firstArc.StartPoint.ID <>
+                                            firstArc.EndPoint.ID)
+
+                                        check(
+                                            casePrefix & "Recovery junctions distinct from center",
+                                            circleRecoveryValid AndAlso
+                                            firstArc.StartPoint IsNot Nothing AndAlso
+                                            firstArc.EndPoint IsNot Nothing AndAlso
+                                            Not Object.ReferenceEquals(
+                                                firstArc.StartPoint,
+                                                originalCenter) AndAlso
+                                            Not Object.ReferenceEquals(
+                                                firstArc.EndPoint,
+                                                originalCenter))
+
+                                        check(
+                                            casePrefix & "Recovery first junction coordinates correct",
+                                            circleRecoveryValid AndAlso
+                                            firstArc.StartPoint IsNot Nothing AndAlso
+                                            Math.Abs(
+                                                firstArc.StartPoint.X -
+                                                expectedFirst.StartPointD.X) <= tolerance AndAlso
+                                            Math.Abs(
+                                                firstArc.StartPoint.Y -
+                                                expectedFirst.StartPointD.Y) <= tolerance)
+
+                                        check(
+                                            casePrefix & "Recovery second junction coordinates correct",
+                                            circleRecoveryValid AndAlso
+                                            firstArc.EndPoint IsNot Nothing AndAlso
+                                            Math.Abs(
+                                                firstArc.EndPoint.X -
+                                                expectedFirst.EndPointD.X) <= tolerance AndAlso
+                                            Math.Abs(
+                                                firstArc.EndPoint.Y -
+                                                expectedFirst.EndPointD.Y) <= tolerance)
+
+                                        check(
+                                            casePrefix & "Recovery junction associations preserved",
+                                            circleRecoveryValid AndAlso
+                                            firstArc.StartPoint IsNot Nothing AndAlso
+                                            firstArc.EndPoint IsNot Nothing AndAlso
+                                            Object.ReferenceEquals(
+                                                firstArc.StartPoint.Association,
+                                                originalAssociation) AndAlso
+                                            Object.ReferenceEquals(
+                                                firstArc.EndPoint.Association,
+                                                originalAssociation))
+
+                                        check(
+                                            casePrefix & "Recovery radii preserved",
+                                            circleRecoveryValid AndAlso
+                                            firstArc.Radius = originalRadius AndAlso
+                                            secondArc.Radius = originalRadius)
+
+                                        check(
+                                            casePrefix & "Recovery directions preserved",
+                                            circleRecoveryValid AndAlso
+                                            firstArc.IsClockwise = originalClockwise AndAlso
+                                            secondArc.IsClockwise = originalClockwise)
+
+                                        check(
+                                            casePrefix & "Recovery first arc angles correct",
+                                            circleRecoveryValid AndAlso
+                                            Math.Abs(
+                                                firstArc.StartAngle -
+                                                expectedFirst.StartAngle *
+                                                radiansToDegrees) <= tolerance AndAlso
+                                            Math.Abs(
+                                                firstArc.EndAngle -
+                                                expectedFirst.EndAngle *
+                                                radiansToDegrees) <= tolerance)
+
+                                        check(
+                                            casePrefix & "Recovery second arc angles correct",
+                                            circleRecoveryValid AndAlso
+                                            Math.Abs(
+                                                secondArc.StartAngle -
+                                                expectedSecond.StartAngle *
+                                                radiansToDegrees) <= tolerance AndAlso
+                                            Math.Abs(
+                                                secondArc.EndAngle -
+                                                expectedSecond.EndAngle *
+                                                radiansToDegrees) <= tolerance)
+
+                                        check(
+                                            casePrefix & "Recovery first arc length correct",
+                                            circleRecoveryValid AndAlso
+                                            Math.Abs(
+                                                firstArc.ArcLength -
+                                                expectedFirst.Length) <= tolerance)
+
+                                        check(
+                                            casePrefix & "Recovery second arc length correct",
+                                            circleRecoveryValid AndAlso
+                                            Math.Abs(
+                                                secondArc.ArcLength -
+                                                expectedSecond.Length) <= tolerance)
+
+                                        check(
+                                            casePrefix & "Recovery circumference preserved",
+                                            circleRecoveryValid AndAlso
+                                            Math.Abs(
+                                                firstArc.ArcLength +
+                                                secondArc.ArcLength -
+                                                2.0R * Math.PI *
+                                                originalRadius) <= tolerance)
                                 End Select
 
                                 '----------------------------------------
                                 ' Verify source after successful recovery.
                                 '----------------------------------------
+                                check(
+                                    casePrefix & "Recovery preserves original ID",
+                                    original.ID = originalID)
 
+                                check(
+                                    casePrefix & "Recovery preserves original association",
+                                    Object.ReferenceEquals(
+                                        original.Association,
+                                        originalAssociation))
 
+                                check(
+                                    casePrefix & "Recovery preserves original selection",
+                                    original.IsSelected = originalSelected)
+
+                                check(
+                                    casePrefix & "Recovery preserves original hover",
+                                    original.IsHovered = originalHovered)
+
+                                Select Case geometryType
+
+                                    Case "Line"
+
+                                        Dim line As GeoLine =
+                                            DirectCast(original, GeoLine)
+
+                                        check(
+                                            casePrefix & "Recovery preserves source line references",
+                                            Object.ReferenceEquals(
+                                                line.StartPoint,
+                                                originalStart) AndAlso
+                                            Object.ReferenceEquals(
+                                                line.EndPoint,
+                                                originalEnd))
+
+                                        check(
+                                            casePrefix & "Recovery preserves source line length",
+                                            line.Length = originalLength)
+
+                                    Case "Arc"
+
+                                        Dim arc As GeoArc =
+                                            DirectCast(original, GeoArc)
+
+                                        check(
+                                            casePrefix & "Recovery preserves source arc references",
+                                            Object.ReferenceEquals(
+                                                arc.StartPoint,
+                                                originalStart) AndAlso
+                                            Object.ReferenceEquals(
+                                                arc.EndPoint,
+                                                originalEnd) AndAlso
+                                            Object.ReferenceEquals(
+                                                arc.Center,
+                                                originalCenter))
+
+                                        check(
+                                            casePrefix & "Recovery preserves source arc radius",
+                                            arc.Radius = originalRadius)
+
+                                        check(
+                                            casePrefix & "Recovery preserves source arc angles",
+                                            arc.StartAngle = originalStartAngle AndAlso
+                                            arc.EndAngle = originalEndAngle)
+
+                                        check(
+                                            casePrefix & "Recovery preserves source arc direction",
+                                            arc.IsClockwise = originalClockwise)
+
+                                    Case "Circle"
+
+                                        Dim circle As GeoCircle =
+                                            DirectCast(original, GeoCircle)
+
+                                        check(
+                                            casePrefix & "Recovery preserves source circle center",
+                                            Object.ReferenceEquals(
+                                                circle.Center,
+                                                originalCenter))
+
+                                        check(
+                                            casePrefix & "Recovery preserves source circle radius",
+                                            circle.Radius = originalRadius)
+
+                                        check(
+                                            casePrefix & "Recovery preserves source circle direction",
+                                            circle.IsClockwise = originalClockwise)
+
+                                End Select
+
+                                '----------------------------------------
+                                ' Verify source point state after recovery.
+                                '----------------------------------------
+
+                                For i As Integer = 0 To originalPoints.Count - 1
+
+                                    Dim point As GeoPoint =
+                                        originalPoints(i)
+
+                                    Dim pointPrefix As String =
+                                        casePrefix & $"Point {i + 1} | "
+
+                                    check(
+                                        pointPrefix & "Recovery preserves source point ID",
+                                        point.ID = originalPointIDs(i))
+
+                                    check(
+                                        pointPrefix & "Recovery preserves source point X",
+                                        point.X = originalPointX(i))
+
+                                    check(
+                                        pointPrefix & "Recovery preserves source point Y",
+                                        point.Y = originalPointY(i))
+
+                                    check(
+                                        pointPrefix & "Recovery preserves source point association",
+                                        Object.ReferenceEquals(
+                                            point.Association,
+                                            originalPointAssociations(i)))
+
+                                    check(
+                                        pointPrefix & "Recovery preserves source point selection",
+                                        point.IsSelected =
+                                        originalPointSelection(i))
+
+                                    check(
+                                        pointPrefix & "Recovery preserves source point hover",
+                                        point.IsHovered =
+                                        originalPointHover(i))
+
+                                Next
                             Next
 
                         Next

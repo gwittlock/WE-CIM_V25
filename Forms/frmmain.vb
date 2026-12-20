@@ -7662,6 +7662,7 @@ Public Class frmMain
         modEdit.TestSplitInvalidCircleReplacementGeometry()
         modEdit.TestSplitCanonicalCircleReplacementGeometry()
         modEdit.TestSplitManufacturingRejectionIntegrity()
+        TestSplitPartRejectionIntegrity()
 
 
 
