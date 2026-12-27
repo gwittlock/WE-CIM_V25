@@ -191,6 +191,18 @@ Public Class frmSplit
 
     End Property
 
+    Public ReadOnly Property RequiresIntersector As Boolean
+
+        Get
+
+            Return Convert.ToString(
+            rowSplitMethod.Properties.Value) =
+            "Split At Intersector"
+
+        End Get
+
+    End Property
+
     Public Sub ResetOperation(
         Optional resetMethod As Boolean = True)
 
@@ -558,8 +570,6 @@ Public Class frmSplit
                 0.0R,
                 0.0R,
                 False)
-
-        ElseIf TypeOf entity Is GeoArc Then
 
         ElseIf TypeOf entity Is GeoArc Then
 
@@ -1996,10 +2006,11 @@ Public Class frmSplit
                 Return
 
             End If
-
             ' Store the completed temporary solution.
             _splitLocations.AddRange(solutionLocations)
             _splitSegments.AddRange(solutionSegments)
+
+            sbAccept.Enabled = _splitSegments.Count >= 2
 
             lblSplitStatus.Text = $"Split solution ready. {_splitSegments.Count} resulting entities."
 

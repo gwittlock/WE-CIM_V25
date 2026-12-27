@@ -118,8 +118,10 @@ Public Class frmMain
     Private _currentTool As String = "None"
 
     Private _isMeasuring As Boolean = False
-    Private _measureStartWorld As PointF
-    Private _measureEndWorld As PointF
+    Private _measureVisible As Boolean = False
+
+    Private _measureStartWorld As PointD
+    Private _measureEndWorld As PointD
     Private _measureTooltip As String = ""
 
 
@@ -383,6 +385,9 @@ Public Class frmMain
             If Not Object.ReferenceEquals(
             previousJob, CurrentProductionJob) Then
 
+                ' Clear the measurement from the previous model.
+                ClearMeasurement()
+
                 HandleClearCurrentWorkZoneRequested()
 
                 InvalidateModelEditHistory()
@@ -539,22 +544,10 @@ Public Class frmMain
         ' --------------------------------------------
         RenderScene(e.Graphics) ' Draw sheets, workzones, clamps, entities, etc.
 
+
         ' --------------------------------------------
         ' 4) Draw overlays in proper order
         ' --------------------------------------------
-
-        ' ViewWindow rubber-band
-        If _windowSelecting Then
-            DrawRubberBand(_windowStart, _windowEnd, e.Graphics)
-        End If
-
-        ' Measure line & tooltip
-        If _isMeasuring Then
-            DrawMeasureLine(_measureStartWorld, _measureEndWorld, e.Graphics)
-            DrawOverlayText(e.Graphics, _measureTooltip, _measureEndWorld)
-        End If
-
-        ' Any additional overlays
         DrawOverlay(e.Graphics)
 
         ' White assignment confirmation lasts for one repaint.
@@ -580,10 +573,22 @@ Public Class frmMain
         ' --------------------------
         ' 2) Measurement line + tooltip
         ' --------------------------
-        If _isMeasuring Then
-            DrawMeasureLine(_measureStartWorld, _measureEndWorld, g)
-            DrawOverlayText(g, _measureTooltip, WorldToScreen(_measureEndWorld.X, _measureEndWorld.Y,
-                                                          myTransform, pnlPicmodeler.Height))
+        If _measureVisible Then
+
+            DrawMeasureLine(
+        _measureStartWorld,
+        _measureEndWorld,
+        g)
+
+            DrawOverlayText(
+        g,
+        _measureTooltip,
+        WorldToScreen(
+            _measureEndWorld.X,
+            _measureEndWorld.Y,
+            myTransform,
+            pnlPicmodeler.Height))
+
         End If
 
         ' --------------------------
@@ -2834,8 +2839,8 @@ Public Class frmMain
 
         If _activeSnap.HasValue Then
             _snapScreenPoint = WorldToScreen(
-            _activeSnap.Value.WorldPoint.X,
-            _activeSnap.Value.WorldPoint.Y,
+            _activeSnap.Value.WorldPointD.X,
+            _activeSnap.Value.WorldPointD.Y,
             myTransform,
             pnlPicmodeler.Height)
 
@@ -2855,15 +2860,15 @@ Public Class frmMain
         ' 5) Measurement tool
         ' --------------------------
         If _isMeasuring Then
-            _measureEndWorld = If(_activeSnap.HasValue,
-                             _activeSnap.Value.WorldPoint,
-                             modelPt)
+
+            _measureEndWorld = GetGraphicWorldPoint(e.Location)
 
             Dim dx As Double = _measureEndWorld.X - _measureStartWorld.X
             Dim dy As Double = _measureEndWorld.Y - _measureStartWorld.Y
             Dim dist As Double = Math.Sqrt(dx * dx + dy * dy)
 
             _measureTooltip = $"ΔX={dx:F3}, ΔY={dy:F3}, Δ={dist:F3}"
+
         End If
 
         ' --------------------------
@@ -2937,6 +2942,7 @@ Public Class frmMain
         Dim dy = p1.Y - p2.Y
         Return CSng(Math.Sqrt(dx * dx + dy * dy))
     End Function
+
 
     '------------------------------------------
     ' Distance from point to line segment
@@ -3299,6 +3305,8 @@ Public Class frmMain
         End Select
 
     End Function
+
+
     Private Sub pnlPicmodeler_MouseDown(sender As Object, e As MouseEventArgs) Handles pnlPicmodeler.MouseDown
 
         Debug.Print("LET'S LOOK AT THIS CUZ! WE CAN SEE WHAT IT WAS ON THE MOUSE DOWN>")
@@ -3386,14 +3394,14 @@ Public Class frmMain
         If _currentTool = "Measure" AndAlso e.Button = MouseButtons.Left Then
 
             _isMeasuring = True
+            _measureVisible = True
             _windowSelecting = False
 
-            _measureStartWorld =
-            If(_activeSnap.HasValue,
-               _activeSnap.Value.WorldPoint,
-               ScreenToWorld(e.Location, myTransform, pnlPicmodeler.ClientSize.Height))
+            _measureStartWorld = GetGraphicWorldPoint(e.Location)
 
             _measureEndWorld = _measureStartWorld
+
+            _measureTooltip = "ΔX=0.000, ΔY=0.000, Δ=0.000"
 
             pnlPicmodeler.Invalidate()
             Return
@@ -4405,6 +4413,29 @@ Public Class frmMain
                     Return
 
                 End If
+                ' Exit Measure mode or clear a retained measurement.
+                If _currentTool = "Measure" OrElse _measureVisible Then
+
+                    _isMeasuring = False
+                    _measureVisible = False
+                    _measureTooltip = String.Empty
+
+                    If _currentTool = "Measure" Then
+                        _currentTool = "None"
+
+                        pnlPicmodeler.Cursor = Cursors.Default
+                        pnlPicmodeler.Invalidate()
+
+                        e.Handled = True
+                        e.SuppressKeyPress = True
+                        Return
+                    End If
+
+                    pnlPicmodeler.Invalidate()
+
+                End If
+
+
 
                 ' Exit persistent Window Selection mode.
                 If _selectWindowActive AndAlso
@@ -4587,7 +4618,7 @@ Public Class frmMain
             g.DrawRectangle(Pens.Black, Rectangle.Round(r))
             g.DrawString(text, f, fg, r.Left + 3, r.Top + 2)
         End Using
-        DrawHoverLineArrow(g)
+
 
     End Sub
     Private Sub DrawSnapIndicator(
@@ -4599,8 +4630,8 @@ Public Class frmMain
         End If
 
         Dim pt As PointF = WorldToScreen(
-        snap.WorldPoint.X,
-        snap.WorldPoint.Y,
+        snap.WorldPointD.X,
+        snap.WorldPointD.Y,
         myTransform,
         pnlPicmodeler.ClientSize.Height)
 
@@ -4632,80 +4663,81 @@ Public Class frmMain
 
         pnlPicmodeler.Invalidate()
     End Sub
-
     Private Sub ConsiderManufacturingHoleSnap(
-    candidate As PointF,
+    candidate As PointD,
     mouseWorld As PointF,
     toleranceWorld As Single,
     ByRef closestSnap As SnapResult?,
-    ByRef closestDistance As Single)
+    ByRef closestDistance As Double)
 
-        Dim dx As Single = candidate.X - mouseWorld.X
-        Dim dy As Single = candidate.Y - mouseWorld.Y
+        Dim distance As Double =
+        Me.Distance(mouseWorld, candidate)
 
-        Dim distance As Single =
-        CSng(Math.Sqrt((dx * dx) + (dy * dy)))
+        If Double.IsNaN(distance) OrElse
+       Double.IsInfinity(distance) Then
+
+            Return
+
+        End If
 
         If distance > toleranceWorld OrElse
        distance >= closestDistance Then
 
             Return
+
         End If
 
         closestDistance = distance
 
         closestSnap = New SnapResult With {
         .Type = SnapType.Center,
-        .WorldPoint = candidate,
+        .WorldPointD = candidate,
         .Entity = Nothing,
         .Distance = distance
     }
 
     End Sub
-
     Private Sub ConsiderManufacturingContourSnap(
-    candidate As PointF,
+    candidate As PointD,
     snapKind As SnapType,
     mouseWorld As PointF,
     toleranceWorld As Single,
     ByRef closestSnap As SnapResult?,
-    ByRef closestDistance As Single)
+    ByRef closestDistance As Double)
 
-        Dim dx As Single = candidate.X - mouseWorld.X
-        Dim dy As Single = candidate.Y - mouseWorld.Y
+        Dim distance As Double =
+        Me.Distance(mouseWorld, candidate)
 
-        Dim distance As Single =
-        CSng(Math.Sqrt((dx * dx) + (dy * dy)))
-
-        If Single.IsNaN(distance) OrElse
-       Single.IsInfinity(distance) Then
+        If Double.IsNaN(distance) OrElse
+       Double.IsInfinity(distance) Then
 
             Return
+
         End If
 
         If distance > toleranceWorld OrElse
        distance >= closestDistance Then
 
             Return
+
         End If
 
         closestDistance = distance
 
         closestSnap = New SnapResult With {
         .Type = snapKind,
-        .WorldPoint = candidate,
+        .WorldPointD = candidate,
         .Entity = Nothing,
         .Distance = distance
     }
 
     End Sub
-
     Private Function GetManufacturingContourSnap(
     mouseWorld As PointF,
     toleranceWorld As Single) As SnapResult?
 
         Dim closestSnap As SnapResult? = Nothing
-        Dim closestDistance As Single = Single.MaxValue
+        Dim closestDistance As Double = Double.MaxValue
 
         If CurrentProductionJob Is Nothing OrElse
        CurrentProductionJob.JobSheets Is Nothing Then
@@ -4743,37 +4775,40 @@ Public Class frmMain
                     If line Is Nothing Then Continue For
 
                     ' Start endpoint.
+                    ' Start endpoint.
                     ConsiderManufacturingContourSnap(
-                    line.StartPoint,
-                    SnapType.Endpoint,
-                    mouseWorld,
-                    toleranceWorld,
-                    closestSnap,
-                    closestDistance)
+                        line.StartPointD,
+                        SnapType.Endpoint,
+                        mouseWorld,
+                        toleranceWorld,
+                        closestSnap,
+                        closestDistance)
 
                     ' End endpoint.
+                    ' End endpoint.
                     ConsiderManufacturingContourSnap(
-                    line.EndPoint,
-                    SnapType.Endpoint,
-                    mouseWorld,
-                    toleranceWorld,
-                    closestSnap,
-                    closestDistance)
+                        line.EndPointD,
+                        SnapType.Endpoint,
+                        mouseWorld,
+                        toleranceWorld,
+                        closestSnap,
+                        closestDistance)
 
                     ' Midpoint.
-                    Dim midpoint As New PointF(
-                    CSng((line.StartPointD.X +
-                          line.EndPointD.X) / 2.0),
-                    CSng((line.StartPointD.Y +
-                          line.EndPointD.Y) / 2.0))
+                    ' Midpoint.
+                    Dim midpoint As New PointD(
+                        (line.StartPointD.X +
+                         line.EndPointD.X) / 2.0R,
+                        (line.StartPointD.Y +
+                         line.EndPointD.Y) / 2.0R)
 
                     ConsiderManufacturingContourSnap(
-                    midpoint,
-                    SnapType.Midpoint,
-                    mouseWorld,
-                    toleranceWorld,
-                    closestSnap,
-                    closestDistance)
+                            midpoint,
+                            SnapType.Midpoint,
+                            mouseWorld,
+                            toleranceWorld,
+                            closestSnap,
+                            closestDistance)
 
                 Next
 
@@ -4790,7 +4825,7 @@ Public Class frmMain
     toleranceWorld As Single) As SnapResult?
 
         Dim closestSnap As SnapResult? = Nothing
-        Dim closestDistance As Single = Single.MaxValue
+        Dim closestDistance As Double = Double.MaxValue
 
         If CurrentProductionJob Is Nothing Then
             Return Nothing
@@ -4812,13 +4847,11 @@ Public Class frmMain
                     Dim hole = DirectCast(feature, HoleFeature)
 
                     ConsiderManufacturingHoleSnap(
-                    New PointF(
-                        CSng(hole.X),
-                        CSng(hole.Y)),
-                    mouseWorld,
-                    toleranceWorld,
-                    closestSnap,
-                    closestDistance)
+                            New PointD(hole.X, hole.Y),
+                            mouseWorld,
+                            toleranceWorld,
+                            closestSnap,
+                            closestDistance)
 
                 ElseIf HolePatternGeometry.IsHoleArrangement(feature) Then
 
@@ -4829,11 +4862,11 @@ Public Class frmMain
                         matWidth)
 
                         ConsiderManufacturingHoleSnap(
-                        New PointF(CSng(holeCenter.X), CSng(holeCenter.Y)),
-                        mouseWorld,
-                        toleranceWorld,
-                        closestSnap,
-                        closestDistance)
+                                holeCenter,
+                                mouseWorld,
+                                toleranceWorld,
+                                closestSnap,
+                                closestDistance)
 
                     Next
 
@@ -4902,10 +4935,10 @@ Public Class frmMain
 
                 If result.Type <> SnapType.None Then
 
-                    result.WorldPoint = hotSpot.WorldPoint
+                   result.WorldPointD = hotSpot.WorldPointD
                     result.Entity = hotSpot.Entity1
                     result.Distance =
-                    Distance(mouseWorld, hotSpot.WorldPoint)
+                        Distance(mouseWorld, hotSpot.WorldPointD)
 
                     cadSnap = result
 
@@ -4972,15 +5005,42 @@ Public Class frmMain
         pnlPicmodeler.Invalidate()
 
     End Sub
+    Private Sub DrawMeasureLine(
+    startPt As PointD,
+    endPt As PointD,
+    g As Graphics)
 
-    Private Sub DrawMeasureLine(startPt As PointF, endPt As PointF, g As Graphics)
-        ' Convert world → screen
-        Dim p1 = WorldToScreen(startPt.X, startPt.Y, myTransform, pnlPicmodeler.ClientSize.Height)
-        Dim p2 = WorldToScreen(endPt.X, endPt.Y, myTransform, pnlPicmodeler.ClientSize.Height)
+        ' Convert world coordinates to screen coordinates.
+        Dim p1 = WorldToScreen(
+        startPt.X,
+        startPt.Y,
+        myTransform,
+        pnlPicmodeler.ClientSize.Height)
+
+        Dim p2 = WorldToScreen(
+        endPt.X,
+        endPt.Y,
+        myTransform,
+        pnlPicmodeler.ClientSize.Height)
 
         Using pen As New Pen(System.Drawing.Color.Red, 1)
             g.DrawLine(pen, p1, p2)
         End Using
+
+    End Sub
+
+    Public Sub ClearMeasurement()
+
+        _isMeasuring = False
+        _measureVisible = False
+        _measureTooltip = String.Empty
+
+        If _currentTool = "Measure" Then
+            _currentTool = "None"
+        End If
+
+        pnlPicmodeler.Invalidate()
+
     End Sub
 
     Private Sub DrawRubberBand(startPt As Point, endPt As Point, g As Graphics)
@@ -7664,6 +7724,13 @@ Public Class frmMain
         modEdit.TestSplitManufacturingRejectionIntegrity()
         TestSplitPartRejectionIntegrity()
         modEdit.TestSplitPartProfileRejectionIntegrity()
+        modEdit.TestSplitWorkZoneInheritance()
+        modEdit.TestSplitStructuralStateCapture()
+        modEdit.TestSplitGeometryWithUndo()
+        modEdit.TestSplitGeometryWithUndo()
+        HotSpotManager.DebugTestLineHotSpots()
+
+
 
 
 
@@ -8792,7 +8859,237 @@ Public Class frmMain
 
     End Sub
 
+    Private Function CommitCreatedLine(
+    x1 As Double,
+    y1 As Double,
+    x2 As Double,
+    y2 As Double) As Boolean
 
+        If _modelEditHistory.IsBusy Then Return False
+
+        '--------------------------------------------------
+        ' Validate the calculated geometry.
+        '--------------------------------------------------
+
+        If Double.IsNaN(x1) OrElse
+       Double.IsInfinity(x1) OrElse
+       Double.IsNaN(y1) OrElse
+       Double.IsInfinity(y1) OrElse
+       Double.IsNaN(x2) OrElse
+       Double.IsInfinity(x2) OrElse
+       Double.IsNaN(y2) OrElse
+       Double.IsInfinity(y2) Then
+
+            MessageBox.Show(
+            "The specified parameters do not produce a valid line.",
+            "Create Line",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
+
+            Return False
+
+        End If
+
+        If x1 = x2 AndAlso y1 = y2 Then
+
+            MessageBox.Show(
+            "Start Point and End Point cannot be identical.",
+            "Create Line",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
+
+            Return False
+
+        End If
+
+        '--------------------------------------------------
+        ' Validate the production model.
+        '--------------------------------------------------
+
+        Dim targetSheet As JobSheet = GetCurrentJobSheet()
+
+        If targetSheet Is Nothing Then
+
+            MessageBox.Show(
+            "A production job with exactly one sheet is required.",
+            "Create Line",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
+
+            Return False
+
+        End If
+
+        Dim mm As MM3 = targetSheet.ManufacturingModel
+
+        If mm Is Nothing Then
+
+            MessageBox.Show(
+            "The current sheet has no Manufacturing Model.",
+            "Create Line",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
+
+            Return False
+
+        End If
+
+        If targetSheet.Parts Is Nothing OrElse
+       targetSheet.Parts.Count <> 1 OrElse
+       targetSheet.Parts(0) Is Nothing Then
+
+            MessageBox.Show(
+            "The current sheet must contain exactly one Part.",
+            "Create Line",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
+
+            Return False
+
+        End If
+
+        Dim targetPart As Part = targetSheet.Parts(0)
+
+        If targetPart.Geometry Is Nothing OrElse
+       mm.ManufacturingGeometry Is Nothing Then
+
+            MessageBox.Show(
+            "The production geometry collections are not available.",
+            "Create Line",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
+
+            Return False
+
+        End If
+
+        '--------------------------------------------------
+        ' Create ManufacturingGeo when the active
+        ' association is a Tool.
+        '--------------------------------------------------
+
+        If TypeOf _activeAssociation Is Tool Then
+
+            Dim factory As New ManufacturingFeatureFactory()
+
+            Dim activeTool As Tool =
+            DirectCast(_activeAssociation, Tool)
+
+            '--------------------------------------------
+            ' Resolve tool index angle.
+            '--------------------------------------------
+            Dim indexAngle As Double = _activeToolIndexAngle
+
+            Dim member As ToolSetupMember =
+    AppData.ToolSetupMembers.FirstOrDefault(
+        Function(m) m.ID = _activeToolSetupMemberID)
+
+            If member Is Nothing Then
+                MessageBox.Show(
+        "The active tool setup member could not be found.",
+        "Create Line",
+        MessageBoxButtons.OK,
+        MessageBoxIcon.Warning)
+
+                Return False
+            End If
+
+            Dim station =
+    AppData.StationList.FirstOrDefault(
+        Function(s) s.ID = member.StationID)
+
+            If station Is Nothing Then
+                MessageBox.Show(
+        "The active tool station could not be found.",
+        "Create Line",
+        MessageBoxButtons.OK,
+        MessageBoxIcon.Warning)
+
+                Return False
+            End If
+
+            If station.AutoIndex.GetValueOrDefault(False) Then
+
+                indexAngle =
+        Math.Atan2(y2 - y1, x2 - x1) *
+        180.0R / Math.PI
+
+                If indexAngle < 0.0R Then
+                    indexAngle += 360.0R
+                End If
+
+            End If
+
+            Dim shape As ToolShapes.ToolShape =
+            ToolShapes.ToolShapeFactory.Create(activeTool)
+
+            Dim contour As ContourFeature
+
+            Try
+
+                contour = factory.CreateLinearContour(
+                x1,
+                y1,
+                x2,
+                y2,
+                shape,
+                indexAngle,
+                _activeCutSide,
+                _activeDistance)
+
+            Catch ex As ArgumentException
+
+                MessageBox.Show(
+                ex.Message,
+                "Create Line",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
+
+                Return False
+
+            End Try
+
+            contour.ID = mm.GetNextFeatureID()
+            contour.ToolSetupMemberID = _activeToolSetupMemberID
+            contour.OverLap = _activeOverlap
+            contour.DOff = _activeDOff
+
+            Return CommitCreatedManufacturingGeometry(
+            mm,
+            New MachiningFeature() {contour},
+            "Create Line")
+
+        End If
+
+        '--------------------------------------------------
+        ' Create nominal PartGeo.
+        '--------------------------------------------------
+
+        Dim creator As New CreateGeo()
+
+        Dim newLine As GeoLine =
+        creator.CreateLine(x1, y1, x2, y2)
+
+        If newLine Is Nothing Then
+
+            MessageBox.Show(
+            "The specified parameters do not produce a valid line.",
+            "Create Line",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning)
+
+            Return False
+
+        End If
+
+        newLine.Association = _activeAssociation
+
+        Return CommitCreatedPartGeometry(
+        targetPart,
+        newLine,
+        "Create Line")
+
+    End Function
     Private Sub AcceptLine2Pt()
 
         If _modelEditHistory.IsBusy Then Return
@@ -8848,7 +9145,10 @@ Public Class frmMain
             Dim y2 As Double =
             Convert.ToDouble(_holeParameterValues("pe_y").EvaluatedValue)
 
-            'Reject zero-length lines.
+            '--------------------------------------------------
+            ' Reject zero-length lines and preserve grid focus.
+            '--------------------------------------------------
+
             If x1 = x2 AndAlso y1 = y2 Then
 
                 MessageBox.Show(
@@ -8868,165 +9168,20 @@ Public Class frmMain
 
             End If
 
-            Dim targetSheet As JobSheet = GetCurrentJobSheet()
+            '--------------------------------------------------
+            ' Commit through the common line creation function.
+            '--------------------------------------------------
 
-            If targetSheet Is Nothing Then
-
-                MessageBox.Show(
-                "A production job with exactly one sheet is required.",
-                "Create Line",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Warning)
-
+            If Not CommitCreatedLine(x1, y1, x2, y2) Then
                 Return
-
             End If
 
-            Dim mm As MM3 = targetSheet.ManufacturingModel
+            creationRecorded = _expectedEditState IsNot Nothing
 
-            If mm Is Nothing Then
+            '--------------------------------------------------
+            ' Preserve coordinates and return to Start Pt.
+            '--------------------------------------------------
 
-                MessageBox.Show(
-                "The current sheet has no Manufacturing Model.",
-                "Create Line",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Warning)
-
-                Return
-
-            End If
-
-            If targetSheet.Parts Is Nothing OrElse
-           targetSheet.Parts.Count <> 1 OrElse
-           targetSheet.Parts(0) Is Nothing Then
-
-                MessageBox.Show(
-                "The current sheet must contain exactly one Part.",
-                "Create Line",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Warning)
-
-                Return
-
-            End If
-
-            Dim targetPart As Part = targetSheet.Parts(0)
-
-            If targetPart.Geometry Is Nothing OrElse
-           mm.ManufacturingGeometry Is Nothing Then
-
-                MessageBox.Show(
-                "The production geometry collections are not available.",
-                "Create Line",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Warning)
-
-                Return
-
-            End If
-
-            If TypeOf _activeAssociation Is Tool Then
-
-                'Create ManufacturingGeo.
-                Dim factory As New ManufacturingFeatureFactory()
-
-                Dim activeTool As Tool =
-                DirectCast(_activeAssociation, Tool)
-
-                Dim shape As ToolShapes.ToolShape =
-                ToolShapes.ToolShapeFactory.Create(activeTool)
-
-                Dim contour As ContourFeature
-
-                Try
-
-                    contour = factory.CreateLinearContour(
-                    x1,
-                    y1,
-                    x2,
-                    y2,
-                    shape,
-                    _activeToolIndexAngle,
-                    _activeCutSide,
-                    _activeDistance)
-
-                Catch ex As ArgumentException
-
-                    MessageBox.Show(
-                    ex.Message,
-                    "Create Line",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Warning)
-
-                    Return
-
-                End Try
-
-                contour.ID = mm.GetNextFeatureID()
-                contour.ToolSetupMemberID = _activeToolSetupMemberID
-                contour.OverLap = _activeOverlap
-                contour.DOff = _activeDOff
-
-                If Not CommitCreatedManufacturingGeometry(
-    mm,
-    New MachiningFeature() {contour},
-    "Create Line") Then
-
-                    Return
-
-                End If
-
-                creationRecorded = _expectedEditState IsNot Nothing
-
-            Else
-
-                'Create nominal PartGeo.
-                Dim creator As New CreateGeo()
-
-                Dim newLine As GeoLine =
-                creator.CreateLine(x1, y1, x2, y2)
-
-                If newLine Is Nothing Then
-
-                    MessageBox.Show(
-                    "The specified parameters do not produce a valid line.",
-                    "Create Line",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Warning)
-
-                    Return
-
-                End If
-
-                newLine.Association = _activeAssociation
-
-                If Not CommitCreatedPartGeometry(
-    targetPart,
-    newLine,
-    "Create Line") Then
-
-                    Return
-
-                End If
-
-                creationRecorded = _expectedEditState IsNot Nothing
-
-            End If
-
-            ''ManufacturingGeo still uses the direct transaction.
-            ''PartGeo is committed and refreshed by
-            ''CommitCreatedPartGeometry().
-            'If TypeOf _activeAssociation Is Tool Then
-
-            '    RememberModelHistoryState()
-
-            '    creationRecorded = _expectedEditState IsNot Nothing
-
-            '    RefreshAfterModelEdit()
-
-            'End If
-
-            'Preserve coordinates and return to Start Pt.
             Dim startPointRow = FindHoleGridRow("catHoleSection1")
 
             If startPointRow IsNot Nothing Then
@@ -9125,61 +9280,8 @@ Public Class frmMain
         Dim x2 As Double = x1 + length * Math.Cos(radians)
         Dim y2 As Double = y1 + length * Math.Sin(radians)
 
-        Dim targetSheet As JobSheet = GetCurrentJobSheet()
-
-        If targetSheet Is Nothing Then
-
-            MessageBox.Show(
-            "A production job with exactly one sheet is required.",
-            "Create Line",
-            MessageBoxButtons.OK,
-            MessageBoxIcon.Warning)
-
+        If Not CommitCreatedLine(x1, y1, x2, y2) Then
             Return
-
-        End If
-
-        If targetSheet.Parts Is Nothing OrElse
-       targetSheet.Parts.Count <> 1 Then
-
-            MessageBox.Show(
-            "The current sheet must contain exactly one Part.",
-            "Create Line",
-            MessageBoxButtons.OK,
-            MessageBoxIcon.Warning)
-
-            Return
-
-        End If
-
-        Dim targetPart As Part = targetSheet.Parts(0)
-
-        Dim creator As New CreateGeo()
-
-        Dim newLine As GeoLine =
-        creator.CreateLine(x1, y1, x2, y2)
-
-        If newLine Is Nothing Then
-
-            MessageBox.Show(
-            "The specified parameters do not produce a valid line.",
-            "Create Line",
-            MessageBoxButtons.OK,
-            MessageBoxIcon.Warning)
-
-            Return
-
-        End If
-
-        newLine.Association = _activeAssociation
-
-        If Not CommitCreatedPartGeometry(
-        targetPart,
-        newLine,
-        "Create Line") Then
-
-            Return
-
         End If
 
         'Return focus to Start Pt.
@@ -9270,61 +9372,8 @@ Public Class frmMain
 
         End If
 
-        Dim targetSheet As JobSheet = GetCurrentJobSheet()
-
-        If targetSheet Is Nothing Then
-
-            MessageBox.Show(
-            "A production job with exactly one sheet is required.",
-            "Create Line",
-            MessageBoxButtons.OK,
-            MessageBoxIcon.Warning)
-
+        If Not CommitCreatedLine(x1, y1, x2, y2) Then
             Return
-
-        End If
-
-        If targetSheet.Parts Is Nothing OrElse
-       targetSheet.Parts.Count <> 1 Then
-
-            MessageBox.Show(
-            "The current sheet must contain exactly one Part.",
-            "Create Line",
-            MessageBoxButtons.OK,
-            MessageBoxIcon.Warning)
-
-            Return
-
-        End If
-
-        Dim targetPart As Part = targetSheet.Parts(0)
-
-        Dim creator As New CreateGeo()
-
-        Dim newLine As GeoLine =
-        creator.CreateLine(x1, y1, x2, y2)
-
-        If newLine Is Nothing Then
-
-            MessageBox.Show(
-            "The specified parameters do not produce a valid line.",
-            "Create Line",
-            MessageBoxButtons.OK,
-            MessageBoxIcon.Warning)
-
-            Return
-
-        End If
-
-        newLine.Association = _activeAssociation
-
-        If Not CommitCreatedPartGeometry(
-        targetPart,
-        newLine,
-        "Create Line") Then
-
-            Return
-
         End If
 
         'Return focus to Start Pt.
@@ -10055,6 +10104,28 @@ Public Class frmMain
 
     End Sub
 
+    Private Function GetGraphicWorldPoint(
+    mouseScreen As Point) As PointD
+
+        If _activeSnap.HasValue Then
+
+            Return _activeSnap.Value.WorldPointD
+
+        End If
+
+        Dim worldPoint As PointF =
+        ScreenToWorld(
+            mouseScreen,
+            myTransform,
+            pnlPicmodeler.ClientSize.Height)
+
+        Return New PointD(
+        CDbl(worldPoint.X),
+        CDbl(worldPoint.Y))
+
+    End Function
+
+
     Private Function TryReturnGraphicPointToHoleControl(
     mouseScreen As Point) As Boolean
 
@@ -10098,13 +10169,7 @@ Public Class frmMain
             Return False
         End If
 
-        Dim worldPoint As PointF =
-            If(_activeSnap.HasValue,
-               _activeSnap.Value.WorldPoint,
-               ScreenToWorld(
-                   mouseScreen,
-                   myTransform,
-                   pnlPicmodeler.ClientSize.Height))
+        Dim worldPoint As PointD = GetGraphicWorldPoint(mouseScreen)
 
         If returnX Then
             SetHoleCoordinateFromGraphic("ps_x", worldPoint.X)
@@ -10209,13 +10274,7 @@ Public Class frmMain
             Return False
         End If
 
-        Dim worldPoint As PointF =
-        If(_activeSnap.HasValue,
-           _activeSnap.Value.WorldPoint,
-           ScreenToWorld(
-               mouseScreen,
-               myTransform,
-               pnlPicmodeler.ClientSize.Height))
+        Dim worldPoint As PointD = GetGraphicWorldPoint(mouseScreen)
 
         If xName IsNot Nothing Then
             SetHoleCoordinateFromGraphic(xName, worldPoint.X)
@@ -10326,13 +10385,7 @@ Public Class frmMain
             Return False
         End If
 
-        Dim worldPoint As PointF =
-        If(_activeSnap.HasValue,
-           _activeSnap.Value.WorldPoint,
-           ScreenToWorld(
-               mouseScreen,
-               myTransform,
-               pnlPicmodeler.ClientSize.Height))
+        Dim worldPoint As PointD = GetGraphicWorldPoint(mouseScreen)
 
         If xName IsNot Nothing Then
             SetHoleCoordinateFromGraphic(xName, worldPoint.X)
@@ -12370,6 +12423,11 @@ Public Class frmMain
                 Return
             End If
 
+
+            ' Clear the measurement from the previous model.
+            ClearMeasurement()
+
+
             ' Reset the Current WorkZone for the new model.
             HandleClearCurrentWorkZoneRequested()
 
@@ -12588,61 +12646,8 @@ Public Class frmMain
 
         End If
 
-        Dim targetSheet As JobSheet = GetCurrentJobSheet()
-
-        If targetSheet Is Nothing Then
-
-            MessageBox.Show(
-            "A production job with exactly one sheet is required.",
-            "Create Line",
-            MessageBoxButtons.OK,
-            MessageBoxIcon.Warning)
-
+        If Not CommitCreatedLine(x1, y1, x2, y2) Then
             Return
-
-        End If
-
-        If targetSheet.Parts Is Nothing OrElse
-       targetSheet.Parts.Count <> 1 Then
-
-            MessageBox.Show(
-            "The current sheet must contain exactly one Part.",
-            "Create Line",
-            MessageBoxButtons.OK,
-            MessageBoxIcon.Warning)
-
-            Return
-
-        End If
-
-        Dim targetPart As Part = targetSheet.Parts(0)
-
-        Dim creator As New CreateGeo()
-
-        Dim newLine As GeoLine =
-        creator.CreateLine(x1, y1, x2, y2)
-
-        If newLine Is Nothing Then
-
-            MessageBox.Show(
-            "The specified parameters do not produce a valid line.",
-            "Create Line",
-            MessageBoxButtons.OK,
-            MessageBoxIcon.Warning)
-
-            Return
-
-        End If
-
-        newLine.Association = _activeAssociation
-
-        If Not CommitCreatedPartGeometry(
-        targetPart,
-        newLine,
-        "Create Line") Then
-
-            Return
-
         End If
 
         'Return focus to Start Tan.
@@ -12731,61 +12736,8 @@ Public Class frmMain
 
         End If
 
-        Dim targetSheet As JobSheet = GetCurrentJobSheet()
-
-        If targetSheet Is Nothing Then
-
-            MessageBox.Show(
-            "A production job with exactly one sheet is required.",
-            "Create Line",
-            MessageBoxButtons.OK,
-            MessageBoxIcon.Warning)
-
+        If Not CommitCreatedLine(x1, y1, x2, y2) Then
             Return
-
-        End If
-
-        If targetSheet.Parts Is Nothing OrElse
-       targetSheet.Parts.Count <> 1 Then
-
-            MessageBox.Show(
-            "The current sheet must contain exactly one Part.",
-            "Create Line",
-            MessageBoxButtons.OK,
-            MessageBoxIcon.Warning)
-
-            Return
-
-        End If
-
-        Dim targetPart As Part = targetSheet.Parts(0)
-
-        Dim creator As New CreateGeo()
-
-        Dim newLine As GeoLine =
-        creator.CreateLine(x1, y1, x2, y2)
-
-        If newLine Is Nothing Then
-
-            MessageBox.Show(
-            "The specified parameters do not produce a valid line.",
-            "Create Line",
-            MessageBoxButtons.OK,
-            MessageBoxIcon.Warning)
-
-            Return
-
-        End If
-
-        newLine.Association = _activeAssociation
-
-        If Not CommitCreatedPartGeometry(
-        targetPart,
-        newLine,
-        "Create Line") Then
-
-            Return
-
         End If
 
         'Return focus to Start Tan.
@@ -15018,17 +14970,12 @@ Public Class frmMain
 
         End If
 
-        Dim worldPoint As PointF =
-            If(_activeSnap.HasValue,
-               _activeSnap.Value.WorldPoint,
-               ScreenToWorld(
-                   mouseScreen,
-                   myTransform,
-                   pnlPicmodeler.ClientSize.Height))
+        Dim worldPoint As PointD =
+    GetGraphicWorldPoint(mouseScreen)
 
         If Not _moveForm.ReceiveGraphicPoint(
-            CDbl(worldPoint.X),
-            CDbl(worldPoint.Y)) Then
+    worldPoint.X,
+    worldPoint.Y) Then
 
             Return False
 
@@ -15110,17 +15057,11 @@ Public Class frmMain
         If Not dpModify.Visible OrElse
            Not _copyForm.Visible Then Return False
 
-        Dim worldPoint As PointF =
-            If(_activeSnap.HasValue,
-               _activeSnap.Value.WorldPoint,
-               ScreenToWorld(
-                   mouseScreen,
-                   myTransform,
-                   pnlPicmodeler.ClientSize.Height))
+        Dim worldPoint As PointD = GetGraphicWorldPoint(mouseScreen)
 
         If Not _copyForm.ReceiveGraphicPoint(
-            CDbl(worldPoint.X),
-            CDbl(worldPoint.Y)) Then Return False
+            worldPoint.X,
+            worldPoint.Y) Then Return False
 
         pnlPicmodeler.Invalidate()
 
@@ -15995,11 +15936,234 @@ Public Class frmMain
     sender As Object,
     e As EventArgs)
 
-        If sender IsNot _splitForm Then Return
-
         If _modelEditHistory.IsBusy Then Return
 
-        ' Split implementation to follow.
+        If Not Object.ReferenceEquals(
+        sender, _splitForm) Then Return
+
+        If _splitForm Is Nothing OrElse
+       _splitForm.IsDisposed Then Return
+
+        Try
+
+            '--------------------------------------------
+            ' Validate the current production model.
+            '--------------------------------------------
+
+            Dim sheet As JobSheet = GetCurrentJobSheet()
+
+            If sheet Is Nothing OrElse
+           sheet.Parts Is Nothing OrElse
+           sheet.Parts.Count <> 1 OrElse
+           sheet.Parts(0) Is Nothing OrElse
+           sheet.ManufacturingModel Is Nothing Then
+
+                MessageBox.Show(
+                Me,
+                "Split requires a production job " &
+                "with one sheet and one Part.",
+                "Split",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
+
+                Return
+
+            End If
+
+            Dim part As Part = sheet.Parts(0)
+            Dim mm As MM3 = sheet.ManufacturingModel
+
+            If part.Geometry Is Nothing OrElse
+           part.GeoProfiles Is Nothing OrElse
+           mm.ManufacturingGeometry Is Nothing OrElse
+           mm.WorkZoneAssignments Is Nothing Then
+
+                MessageBox.Show(
+                Me,
+                "The production geometry collections " &
+                "are not available.",
+                "Split",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
+
+                Return
+
+            End If
+
+            '--------------------------------------------
+            ' Determine required entity selections.
+            '--------------------------------------------
+
+            Dim requiredEntityCount As Integer =
+            If(_splitForm.RequiresIntersector, 2, 1)
+
+            Dim targetPartEntity As GeoEntity = Nothing
+            Dim targetContour As ContourFeature = Nothing
+            Dim targetSegmentIndex As Integer = -1
+
+            '--------------------------------------------
+            ' Validate selection and model ownership.
+            '--------------------------------------------
+
+            For entitySlot As Integer = 1 To requiredEntityCount
+
+                Dim entityDescription As String =
+                If(entitySlot = 1, "Target", "Intersector")
+
+                If Not _splitForm.IsSelectedEntityStillValid(
+                entitySlot) Then
+
+                    MessageBox.Show(
+                    Me,
+                    entityDescription &
+                    " geometry is no longer valid or has changed." &
+                    Environment.NewLine &
+                    "Please select the entity again.",
+                    "Split",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning)
+
+                    Return
+
+                End If
+
+                Dim partEntity As GeoEntity = Nothing
+                Dim manufacturingContour As ContourFeature = Nothing
+                Dim segmentIndex As Integer = -1
+
+                If Not _splitForm.TryGetSelectedEntity(
+                entitySlot,
+                partEntity,
+                manufacturingContour,
+                segmentIndex) Then
+
+                    Return
+
+                End If
+
+                Dim belongsToCurrentModel As Boolean = False
+
+                If partEntity IsNot Nothing Then
+
+                    belongsToCurrentModel =
+                    part.Geometry.Any(
+                        Function(entity)
+                            Return Object.ReferenceEquals(
+                                entity, partEntity)
+                        End Function)
+
+                ElseIf manufacturingContour IsNot Nothing Then
+
+                    belongsToCurrentModel =
+                    mm.ManufacturingGeometry.Any(
+                        Function(feature)
+                            Return Object.ReferenceEquals(
+                                feature, manufacturingContour)
+                        End Function)
+
+                End If
+
+                If Not belongsToCurrentModel Then
+
+                    MessageBox.Show(
+                    Me,
+                    entityDescription &
+                    " geometry no longer belongs to " &
+                    "the current production model." &
+                    Environment.NewLine &
+                    "Please select the entity again.",
+                    "Split",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning)
+
+                    Return
+
+                End If
+
+                ' Only the target participates in the
+                ' geometry replacement transaction.
+
+                If entitySlot = 1 Then
+
+                    targetPartEntity = partEntity
+                    targetContour = manufacturingContour
+                    targetSegmentIndex = segmentIndex
+
+                End If
+
+            Next
+
+            '--------------------------------------------
+            ' Retrieve the prepared Split solution.
+            '--------------------------------------------
+
+            Dim splitSegments As IReadOnlyList(Of IPathSegment) =
+            _splitForm.GetSplitSegments()
+
+            If splitSegments Is Nothing OrElse
+           splitSegments.Count < 2 Then
+
+                MessageBox.Show(
+                Me,
+                "A valid Split solution is not available.",
+                "Split",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning)
+
+                Return
+
+            End If
+
+            '--------------------------------------------
+            ' Execute the model editing transaction.
+            '--------------------------------------------
+
+            CheckModelHistoryState()
+
+            If Not modEdit.SplitGeometryWithUndo(
+            _modelEditHistory,
+            sheet,
+            targetPartEntity,
+            targetContour,
+            targetSegmentIndex,
+            splitSegments) Then
+
+                MessageBox.Show(
+                Me,
+                "Split could not be completed. " &
+                "No geometry was changed.",
+                "Split",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information)
+
+                Return
+
+            End If
+
+            '--------------------------------------------
+            ' Synchronize history and refresh the model.
+            '--------------------------------------------
+
+            RememberModelHistoryState()
+
+            _splitForm.ResetOperation(resetMethod:=False)
+
+            RefreshAfterModelEdit()
+
+        Catch ex As Exception
+
+            MessageBox.Show(
+            Me,
+            ex.Message,
+            "Split",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Error)
+
+        Finally
+
+            UpdateModelHistoryButtons()
+
+        End Try
 
     End Sub
 
@@ -16205,17 +16369,11 @@ Public Class frmMain
 
         End If
 
-        Dim worldPoint As PointF =
-            If(_activeSnap.HasValue,
-               _activeSnap.Value.WorldPoint,
-               ScreenToWorld(
-                   mouseScreen,
-                   myTransform,
-                   pnlPicmodeler.ClientSize.Height))
+        Dim worldPoint As PointD = GetGraphicWorldPoint(mouseScreen)
 
         If Not _rotateForm.ReceiveGraphicPoint(
-            CDbl(worldPoint.X),
-            CDbl(worldPoint.Y)) Then
+            worldPoint.X,
+            worldPoint.Y) Then
 
             Return False
 
@@ -16331,17 +16489,11 @@ Public Class frmMain
         If Not dpModify.Visible OrElse
            Not _mirrorForm.Visible Then Return False
 
-        Dim worldPoint As PointF =
-            If(_activeSnap.HasValue,
-               _activeSnap.Value.WorldPoint,
-               ScreenToWorld(
-                   mouseScreen,
-                   myTransform,
-                   pnlPicmodeler.ClientSize.Height))
+        Dim worldPoint As PointD = GetGraphicWorldPoint(mouseScreen)
 
         If Not _mirrorForm.ReceiveGraphicPoint(
-            CDbl(worldPoint.X),
-            CDbl(worldPoint.Y)) Then Return False
+            worldPoint.X,
+            worldPoint.Y) Then Return False
 
         pnlPicmodeler.Invalidate()
 
@@ -16663,17 +16815,11 @@ Public Class frmMain
         If Not dpModify.Visible OrElse
        Not _scaleForm.Visible Then Return False
 
-        Dim worldPoint As PointF =
-        If(_activeSnap.HasValue,
-           _activeSnap.Value.WorldPoint,
-           ScreenToWorld(
-               mouseScreen,
-               myTransform,
-               pnlPicmodeler.ClientSize.Height))
+        Dim worldPoint As PointD = GetGraphicWorldPoint(mouseScreen)
 
         If Not _scaleForm.ReceiveGraphicPoint(
-        CDbl(worldPoint.X),
-        CDbl(worldPoint.Y)) Then Return False
+                worldPoint.X,
+                worldPoint.Y) Then Return False
 
         pnlPicmodeler.Invalidate()
 
@@ -17211,13 +17357,7 @@ Public Class frmMain
 
         If nearPointParameter <> String.Empty Then
 
-            Dim nearPoint As PointF =
-        If(_activeSnap.HasValue,
-           _activeSnap.Value.WorldPoint,
-           ScreenToWorld(
-               mouseScreen,
-               myTransform,
-               pnlPicmodeler.ClientSize.Height))
+            Dim nearPoint As PointD = GetGraphicWorldPoint(mouseScreen)
 
             _splitForm.SetNearPointFromGraphic(
         nearPoint.X,
@@ -17293,6 +17433,10 @@ Public Class frmMain
     End Function
 
     Private Sub BarShowWorkzones_CheckedChanged(sender As Object, e As ItemClickEventArgs) Handles BarShowWorkzones.CheckedChanged
+
+    End Sub
+
+    Private Sub pnlPicmodeler_Enter(sender As Object, e As EventArgs) Handles pnlPicmodeler.Enter
 
     End Sub
 End Class

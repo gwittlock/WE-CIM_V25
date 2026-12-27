@@ -1,5 +1,4 @@
-﻿Imports System.Drawing
-Imports FabV25_WIN8.ToolShapes
+﻿Imports FabV25_WIN8.ToolShapes
 
 Public Class PathSegmentMapper
 
@@ -17,10 +16,10 @@ Public Class PathSegmentMapper
 
             Return New PathSegmentRecord With {
                 .SegmentType = PathSegmentType.Line,
-                .StartX = line.StartPoint.X,
-                .StartY = line.StartPoint.Y,
-                .EndX = line.EndPoint.X,
-                .EndY = line.EndPoint.Y
+                .StartX = line.StartPointD.X,
+                .StartY = line.StartPointD.Y,
+                .EndX = line.EndPointD.X,
+                .EndY = line.EndPointD.Y
             }
 
         ElseIf TypeOf segment Is ArcSegment2D Then
@@ -30,8 +29,8 @@ Public Class PathSegmentMapper
 
             Return New PathSegmentRecord With {
                 .SegmentType = PathSegmentType.Arc,
-                .CenterX = arc.Center.X,
-                .CenterY = arc.Center.Y,
+                .CenterX = arc.CenterD.X,
+                .CenterY = arc.CenterD.Y,
                 .Radius = arc.Radius,
                 .StartAngle = arc.StartAngle,
                 .EndAngle = arc.EndAngle,
@@ -60,19 +59,19 @@ Public Class PathSegmentMapper
             Case PathSegmentType.Line
 
                 Return New LineSegment2D(
-                    New PointF(
-                        CSng(record.StartX),
-                        CSng(record.StartY)),
-                    New PointF(
-                        CSng(record.EndX),
-                        CSng(record.EndY)))
+                    New PointD(
+                        record.StartX,
+                        record.StartY),
+                    New PointD(
+                        record.EndX,
+                        record.EndY))
 
             Case PathSegmentType.Arc
 
                 Return New ArcSegment2D(
-                    New PointF(
-                        CSng(record.CenterX),
-                        CSng(record.CenterY)),
+                    New PointD(
+                        record.CenterX,
+                        record.CenterY),
                     record.Radius,
                     record.StartAngle,
                     record.EndAngle,

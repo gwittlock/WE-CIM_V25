@@ -126,8 +126,8 @@ Public Class ManufacturingFeatureFactory
 
         path.Add(
             New LineSegment2D(
-                New PointF(CSng(x1), CSng(y1)),
-                New PointF(CSng(x2), CSng(y2))))
+            New PointD(x1, y1),
+            New PointD(x2, y2)))
 
         Return New ContourFeature With {
             .Path = path,
@@ -148,7 +148,14 @@ Public Class ManufacturingFeatureFactory
     distance As Double) As ContourFeature
 
         If cutSide = "Center" Then
-            Return CreateLinearContour(x1, y1, x2, y2)
+
+            Dim contour As ContourFeature =
+        CreateLinearContour(x1, y1, x2, y2)
+
+            contour.ToolIndexAngle = indexAngle
+
+            Return contour
+
         End If
 
         If shape Is Nothing Then
@@ -225,7 +232,12 @@ Public Class ManufacturingFeatureFactory
         Dim ey As Double =
             y2 - uy * endComp + ny * offset
 
-        Return CreateLinearContour(sx, sy, ex, ey)
+        Dim compensatedContour As ContourFeature =
+    CreateLinearContour(sx, sy, ex, ey)
+
+        compensatedContour.ToolIndexAngle = indexAngle
+
+        Return compensatedContour
 
     End Function
 

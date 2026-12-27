@@ -9948,6 +9948,568 @@ Public Module modEdit
 
     End Function
 
+    Private Function CaptureSplitState(
+    sheet As JobSheet) As Func(Of Boolean)
+
+        Dim part As Part = sheet.Parts(0)
+        Dim mm As MM3 = sheet.ManufacturingModel
+
+        '====================================================
+        ' Preserve actual collection references.
+        '====================================================
+
+        Dim geometry = part.Geometry
+        Dim profiles = part.GeoProfiles
+        Dim manufacturing = mm.ManufacturingGeometry
+        Dim partFeatures = part.Features
+        Dim assignments = mm.WorkZoneAssignments
+
+        '====================================================
+        ' Capture collection membership and ordering.
+        '====================================================
+
+        Dim savedGeometry = geometry.ToList()
+        Dim savedProfiles = profiles.ToList()
+        Dim savedManufacturing = manufacturing.ToList()
+        Dim savedAssignments = assignments.ToList()
+
+        Dim savedPartFeatures =
+        If(partFeatures Is Nothing,
+           Nothing,
+           partFeatures.ToList())
+
+        Dim restoreActions As New List(Of Action)
+
+        '====================================================
+        ' Capture ManufacturingGeo contour path references.
+        '====================================================
+
+        For Each feature As MachiningFeature In savedManufacturing
+
+            Dim contour As ContourFeature =
+        TryCast(feature, ContourFeature)
+
+            If contour Is Nothing Then Continue For
+
+            Dim savedContour As ContourFeature = contour
+            Dim savedPath = contour.Path
+
+            restoreActions.Add(
+        Sub()
+
+            savedContour.Path = savedPath
+
+        End Sub)
+
+        Next
+
+        '====================================================
+        ' Capture GeoProfile membership and topology.
+        '====================================================
+
+        For Each profile As GeoProfile In savedProfiles
+
+            Dim savedProfile As GeoProfile = profile
+
+            Dim profileEntities = profile.Entities
+            Dim profileSegments = profile.Segments
+
+            Dim savedEntities = profileEntities.ToList()
+            Dim savedSegments = profileSegments.ToList()
+
+            Dim savedIsClosed As Boolean = profile.IsClosed
+            Dim savedSignedArea As Double = profile.SignedArea
+
+            restoreActions.Add(
+            Sub()
+
+                profileEntities.Clear()
+                profileEntities.AddRange(savedEntities)
+
+                profileSegments.Clear()
+                profileSegments.AddRange(savedSegments)
+
+                savedProfile.IsClosed = savedIsClosed
+                savedProfile.SignedArea = savedSignedArea
+
+            End Sub)
+
+        Next
+
+        '====================================================
+        ' Return the structural restoration function.
+        '====================================================
+
+        Return Function()
+
+                   geometry.Clear()
+                   geometry.AddRange(savedGeometry)
+
+                   profiles.Clear()
+                   profiles.AddRange(savedProfiles)
+
+                   manufacturing.Clear()
+                   manufacturing.AddRange(savedManufacturing)
+
+                   If partFeatures IsNot Nothing AndAlso
+                   Not Object.ReferenceEquals(
+                       partFeatures, manufacturing) Then
+
+                       partFeatures.Clear()
+                       partFeatures.AddRange(savedPartFeatures)
+
+                   End If
+
+                   assignments.Clear()
+                   assignments.AddRange(savedAssignments)
+
+                   For Each restoreAction As Action In restoreActions
+
+                       restoreAction.Invoke()
+
+                   Next
+
+                   Return True
+
+               End Function
+
+    End Function
+
+    Public Function SplitGeometryWithUndo(
+    history As UndoRedoHistory,
+    sheet As JobSheet,
+    originalPartEntity As GeoEntity,
+    originalContour As ContourFeature,
+    segmentIndex As Integer,
+    splitSegments As IReadOnlyList(Of IPathSegment)
+) As Boolean
+
+        '====================================================
+        ' Validate transaction inputs.
+        '====================================================
+
+        If history Is Nothing OrElse history.IsBusy Then
+            Return False
+        End If
+
+        If sheet Is Nothing OrElse
+        sheet.Parts Is Nothing OrElse
+        sheet.Parts.Count <> 1 OrElse
+        sheet.ManufacturingModel Is Nothing OrElse
+        splitSegments Is Nothing OrElse
+        splitSegments.Count < 2 Then
+
+            Return False
+
+        End If
+
+        ' Exactly one target domain is required.
+
+        If (originalPartEntity Is Nothing) =
+        (originalContour Is Nothing) Then
+
+            Return False
+
+        End If
+
+        Dim part As Part = sheet.Parts(0)
+        Dim mm As MM3 = sheet.ManufacturingModel
+
+        If part Is Nothing OrElse
+        part.Geometry Is Nothing OrElse
+        part.GeoProfiles Is Nothing OrElse
+        mm.ManufacturingGeometry Is Nothing OrElse
+        mm.WorkZoneAssignments Is Nothing Then
+
+            Return False
+
+        End If
+
+        '====================================================
+        ' Prepared transaction state.
+        '====================================================
+
+        Dim replacementEntities As List(Of GeoEntity) = Nothing
+
+        Dim replacementContours As List(Of ContourFeature) = Nothing
+
+        Dim replacementPath As Path2D = Nothing
+
+        Dim affectedProfile As GeoProfile = Nothing
+
+        Dim preparedProfileEntities As List(Of GeoEntity) = Nothing
+
+        Dim preparedProfileSegments As List(Of GeoProfileSegment) = Nothing
+
+        Dim preparedAssignments As List(Of MM3WorkZoneAssignment) = Nothing
+
+        Dim partEntityIndex As Integer = -1
+
+        Dim manufacturingIndex As Integer = -1
+
+        Dim partFeatureIndex As Integer = -1
+
+        '====================================================
+        ' Prepare PartGeo replacement transaction.
+        '====================================================
+
+        If originalPartEntity IsNot Nothing Then
+
+            '------------------------------------------------
+            ' Verify authoritative PartGeo ownership.
+            '------------------------------------------------
+
+            partEntityIndex =
+        part.Geometry.FindIndex(
+            Function(entity)
+                Return Object.ReferenceEquals(
+                    entity, originalPartEntity)
+            End Function)
+
+            If partEntityIndex < 0 Then Return False
+
+            If part.Geometry.Where(
+    Function(entity)
+        Return Object.ReferenceEquals(
+            entity, originalPartEntity)
+    End Function).Count() <> 1 Then
+
+                Return False
+
+            End If
+
+
+            '------------------------------------------------
+            ' Prepare geometrically equivalent replacements.
+            '------------------------------------------------
+
+            replacementEntities =
+        PrepareSplitPartGeometry(
+            originalPartEntity,
+            splitSegments)
+
+            If replacementEntities Is Nothing OrElse
+        replacementEntities.Count < 2 Then
+
+                Return False
+
+            End If
+
+            '------------------------------------------------
+            ' Prepare profile membership, when applicable.
+            '------------------------------------------------
+
+            If Not TryPrepareSplitPartProfile(
+        part.GeoProfiles,
+        originalPartEntity,
+        replacementEntities,
+        affectedProfile,
+        preparedProfileEntities,
+        preparedProfileSegments) Then
+
+                Return False
+
+            End If
+
+            '------------------------------------------------
+            ' Prepare inherited WorkZone assignments.
+            '------------------------------------------------
+
+            If Not TryPrepareSplitWorkZoneAssignments(
+        mm.WorkZoneAssignments,
+        originalPartEntity,
+        replacementEntities.Cast(Of isSelectable)(),
+        preparedAssignments) Then
+
+                Return False
+
+            End If
+
+        End If
+
+        '====================================================
+        ' Prepare ManufacturingGeo replacement transaction.
+        '====================================================
+
+        If originalContour IsNot Nothing Then
+
+            '------------------------------------------------
+            ' Verify authoritative ManufacturingGeo ownership.
+            '------------------------------------------------
+
+            manufacturingIndex =
+        mm.ManufacturingGeometry.FindIndex(
+            Function(feature)
+                Return Object.ReferenceEquals(
+                    feature, originalContour)
+            End Function)
+
+            If manufacturingIndex < 0 Then Return False
+
+            If mm.ManufacturingGeometry.Where(
+        Function(feature)
+            Return Object.ReferenceEquals(
+                feature, originalContour)
+        End Function).Count() <> 1 Then
+
+                Return False
+
+            End If
+
+            '------------------------------------------------
+            ' Validate original path and target segment.
+            '------------------------------------------------
+
+            If originalContour.Path Is Nothing OrElse
+        originalContour.Path.Segments Is Nothing OrElse
+        originalContour.ID <= 0 Then
+
+                Return False
+
+            End If
+
+            Dim segmentCount As Integer =
+        originalContour.Path.Segments.Count()
+
+            If segmentIndex < 0 OrElse
+        segmentIndex >= segmentCount Then
+
+                Return False
+
+            End If
+
+            '------------------------------------------------
+            ' Locate optional independent Part.Features
+            ' membership.
+            '------------------------------------------------
+
+            If part.Features IsNot Nothing AndAlso
+        Not Object.ReferenceEquals(
+            part.Features,
+            mm.ManufacturingGeometry) Then
+
+                partFeatureIndex =
+            part.Features.FindIndex(
+                Function(feature)
+                    Return Object.ReferenceEquals(
+                        feature, originalContour)
+                End Function)
+
+                If part.Features.Where(
+            Function(feature)
+                Return Object.ReferenceEquals(
+                    feature, originalContour)
+            End Function).Count() > 1 Then
+
+                    Return False
+
+                End If
+
+            End If
+
+            If segmentCount = 1 Then
+
+                '--------------------------------------------
+                ' Prepare independent replacement contours.
+                '--------------------------------------------
+
+                If mm.ManufacturingGeometry.Any(
+            Function(feature) feature Is Nothing) Then
+
+                    Return False
+
+                End If
+
+                If mm.ManufacturingGeometry.Max(
+            Function(feature) feature.ID) =
+            Integer.MaxValue Then
+
+                    Return False
+
+                End If
+
+                Dim nextFeatureID As Integer =
+            mm.GetNextFeatureID()
+
+                replacementContours =
+            PrepareSplitManufacturingGeometry(
+                originalContour,
+                splitSegments,
+                nextFeatureID)
+
+                If replacementContours Is Nothing OrElse
+            replacementContours.Count < 2 Then
+
+                    Return False
+
+                End If
+
+                '--------------------------------------------
+                ' Prepare inherited WorkZone assignments.
+                '--------------------------------------------
+
+                If Not TryPrepareSplitWorkZoneAssignments(
+            mm.WorkZoneAssignments,
+            originalContour,
+            replacementContours.Cast(Of isSelectable)(),
+            preparedAssignments) Then
+
+                    Return False
+
+                End If
+
+            Else
+
+                '--------------------------------------------
+                ' Prepare reconstructed multi-segment path.
+                ' Retain the existing contour object.
+                '--------------------------------------------
+
+                replacementPath =
+            PrepareSplitManufacturingContourPath(
+                originalContour,
+                segmentIndex,
+                splitSegments)
+
+                If replacementPath Is Nothing Then
+                    Return False
+                End If
+
+            End If
+
+        End If
+        '====================================================
+        ' Capture original structural state.
+        '====================================================
+
+        Dim restoreOriginal As Func(Of Boolean) =
+    CaptureSplitState(sheet)
+
+        Dim committed As Boolean = False
+
+        Try
+
+            If originalPartEntity IsNot Nothing Then
+
+                '============================================
+                ' Commit PartGeo replacement geometry.
+                '============================================
+
+                part.Geometry.RemoveAt(partEntityIndex)
+
+                part.Geometry.InsertRange(
+            partEntityIndex,
+            replacementEntities)
+
+                '--------------------------------------------
+                ' Commit prepared profile membership.
+                '--------------------------------------------
+
+                If affectedProfile IsNot Nothing Then
+
+                    affectedProfile.Entities.Clear()
+
+                    affectedProfile.Entities.AddRange(
+                preparedProfileEntities)
+
+                    affectedProfile.Segments.Clear()
+
+                    affectedProfile.Segments.AddRange(
+                preparedProfileSegments)
+
+                End If
+
+            ElseIf replacementContours IsNot Nothing Then
+
+                '============================================
+                ' Commit independent ManufacturingGeo
+                ' replacement contours.
+                '============================================
+
+                mm.ManufacturingGeometry.RemoveAt(
+            manufacturingIndex)
+
+                mm.ManufacturingGeometry.InsertRange(
+            manufacturingIndex,
+            replacementContours)
+
+                '--------------------------------------------
+                ' Preserve independent Part.Features
+                ' membership and ordering.
+                '--------------------------------------------
+
+                If partFeatureIndex >= 0 Then
+
+                    part.Features.RemoveAt(partFeatureIndex)
+
+                    part.Features.InsertRange(
+                partFeatureIndex,
+                replacementContours)
+
+                End If
+
+            ElseIf replacementPath IsNot Nothing Then
+
+                '============================================
+                ' Commit reconstructed ManufacturingGeo path.
+                ' Preserve original contour identity.
+                '============================================
+
+                originalContour.Path = replacementPath
+
+            Else
+
+                Return False
+
+            End If
+
+            '================================================
+            ' Commit prepared WorkZone assignments.
+            '================================================
+
+            If preparedAssignments IsNot Nothing Then
+
+                mm.WorkZoneAssignments.Clear()
+
+                mm.WorkZoneAssignments.AddRange(
+            preparedAssignments)
+
+            End If
+
+            '================================================
+            ' Capture resulting structural state.
+            '================================================
+
+            Dim restoreResult As Func(Of Boolean) =
+        CaptureSplitState(sheet)
+
+            '================================================
+            ' Register one atomic Undo/Redo operation.
+            '================================================
+
+            committed =
+        history.RecordAppliedEdit(
+            "Split Geometry",
+            restoreOriginal,
+            restoreResult)
+
+            Return committed
+
+        Finally
+
+            '================================================
+            ' Restore original state if commit did not succeed.
+            '================================================
+
+            If Not committed Then
+
+                restoreOriginal.Invoke()
+
+            End If
+
+        End Try
+
+    End Function
     Public Function RemoveWorkZoneWithUndo(
     history As UndoRedoHistory,
     sheet As JobSheet,
@@ -12564,6 +13126,90 @@ Public Module modEdit
         affectedProfile = foundProfile
         preparedEntities = newEntities
         preparedSegments = newSegments
+
+        Return True
+
+    End Function
+
+    Private Function TryPrepareSplitWorkZoneAssignments(
+    assignments As IEnumerable(Of MM3WorkZoneAssignment),
+    original As isSelectable,
+    replacements As IEnumerable(Of isSelectable),
+    ByRef preparedAssignments As List(Of MM3WorkZoneAssignment)) As Boolean
+
+        preparedAssignments = Nothing
+
+        If assignments Is Nothing OrElse
+        original Is Nothing OrElse
+        replacements Is Nothing Then Return False
+
+        Dim replacementList = replacements.ToList()
+
+        If replacementList.Count < 2 Then Return False
+
+        '--------------------------------------------
+        ' Validate replacement references.
+        '--------------------------------------------
+
+        Dim validatedReplacements As New List(Of isSelectable)
+
+        For Each replacement In replacementList
+
+            If replacement Is Nothing OrElse
+            Object.ReferenceEquals(replacement, original) Then Return False
+
+            If validatedReplacements.Any(
+            Function(e) Object.ReferenceEquals(e, replacement)) Then Return False
+
+            validatedReplacements.Add(replacement)
+
+        Next
+
+        '--------------------------------------------
+        ' Locate the original assignment and validate
+        ' replacement ownership.
+        '--------------------------------------------
+
+        Dim originalAssignment As MM3WorkZoneAssignment = Nothing
+        Dim result As New List(Of MM3WorkZoneAssignment)
+
+        For Each assignment In assignments
+
+            If assignment Is Nothing OrElse
+            assignment.Entity Is Nothing Then Return False
+
+            If validatedReplacements.Any(
+            Function(e) Object.ReferenceEquals(e, assignment.Entity)) Then Return False
+
+            If Object.ReferenceEquals(assignment.Entity, original) Then
+
+                If originalAssignment IsNot Nothing Then Return False
+
+                originalAssignment = assignment
+
+                For Each replacement In validatedReplacements
+
+                    result.Add(
+                    New MM3WorkZoneAssignment With {
+                        .Entity = replacement,
+                        .WorkZoneIndex = assignment.WorkZoneIndex
+                    })
+
+                Next
+
+            Else
+
+                result.Add(assignment)
+
+            End If
+
+        Next
+
+        '--------------------------------------------
+        ' Publish the prepared assignment collection.
+        '--------------------------------------------
+
+        preparedAssignments = result
 
         Return True
 
@@ -29330,5 +29976,2268 @@ Public Module modEdit
 
     End Sub
 
+    Public Sub TestSplitWorkZoneInheritance()
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Dim check As Action(Of Boolean, String) =
+            Sub(condition As Boolean, description As String)
+
+                If condition Then
+                    passed += 1
+                    Debug.WriteLine("PASS | " & description)
+                Else
+                    failed += 1
+                    Debug.WriteLine("FAIL | " & description)
+                End If
+
+            End Sub
+
+        Debug.WriteLine("===== SPLIT WORKZONE INHERITANCE TEST =====")
+
+        '--------------------------------------------
+        ' Test both geometry domains.
+        '--------------------------------------------
+
+        For Each manufacturing As Boolean In New Boolean() {False, True}
+
+            Dim domain As String =
+                If(manufacturing, "ManufacturingGeo", "PartGeo")
+
+            Dim original As isSelectable
+            Dim replacement1 As isSelectable
+            Dim replacement2 As isSelectable
+            Dim replacement3 As isSelectable
+            Dim unaffected1 As isSelectable
+            Dim unaffected2 As isSelectable
+
+            If manufacturing Then
+
+                original = New ContourFeature()
+                replacement1 = New ContourFeature()
+                replacement2 = New ContourFeature()
+                replacement3 = New ContourFeature()
+                unaffected1 = New ContourFeature()
+                unaffected2 = New ContourFeature()
+
+            Else
+
+                original = New GeoLine()
+                replacement1 = New GeoLine()
+                replacement2 = New GeoLine()
+                replacement3 = New GeoLine()
+                unaffected1 = New GeoLine()
+                unaffected2 = New GeoLine()
+
+            End If
+
+            Dim beforeAssignment As New MM3WorkZoneAssignment With {
+                .Entity = unaffected1,
+                .WorkZoneIndex = 1
+            }
+
+            Dim originalAssignment As New MM3WorkZoneAssignment With {
+                .Entity = original,
+                .WorkZoneIndex = 2
+            }
+
+            Dim afterAssignment As New MM3WorkZoneAssignment With {
+                .Entity = unaffected2,
+                .WorkZoneIndex = 3
+            }
+
+            Dim assignments As New List(Of MM3WorkZoneAssignment) From {
+                beforeAssignment,
+                originalAssignment,
+                afterAssignment
+            }
+
+            Dim replacements As New List(Of isSelectable) From {
+                replacement1,
+                replacement2,
+                replacement3
+            }
+
+            Dim prepared As List(Of MM3WorkZoneAssignment) = Nothing
+
+            '--------------------------------------------
+            ' Valid inheritance configurations.
+            '--------------------------------------------
+
+            For Each zone As Integer? In New Integer?() {1, 2, 3, Nothing}
+
+                originalAssignment.WorkZoneIndex = zone
+
+                Dim prefix As String =
+                    domain & " | Zone=" &
+                    If(zone.HasValue, zone.GetValueOrDefault().ToString(), "Nothing")
+
+                Dim succeeded As Boolean =
+                    TryPrepareSplitWorkZoneAssignments(
+                        assignments,
+                        original,
+                        replacements,
+                        prepared)
+
+                check(succeeded, prefix & " | Preparation succeeds")
+
+                check(prepared IsNot Nothing,
+                      prefix & " | Prepared collection exists")
+
+                If prepared IsNot Nothing Then
+
+                    check(Not Object.ReferenceEquals(prepared, assignments),
+                          prefix & " | Independent collection")
+
+                    check(prepared.Count = 5,
+                          prefix & " | Prepared assignment count")
+
+                    If prepared.Count = 5 Then
+
+                        check(Object.ReferenceEquals(prepared(0), beforeAssignment),
+                              prefix & " | Preceding assignment preserved")
+
+                        check(Object.ReferenceEquals(prepared(4), afterAssignment),
+                              prefix & " | Following assignment preserved")
+
+                        For i As Integer = 0 To replacements.Count - 1
+
+                            Dim item = prepared(i + 1)
+
+                            check(item IsNot Nothing,
+                                  prefix & " | Replacement assignment exists " & i)
+
+                            If item IsNot Nothing Then
+
+                                check(Object.ReferenceEquals(item.Entity, replacements(i)),
+                                      prefix & " | Replacement reference " & i)
+
+                                check(Nullable.Equals(item.WorkZoneIndex, zone),
+                                      prefix & " | Inherited WorkZone " & i)
+
+                                check(Not Object.ReferenceEquals(item, originalAssignment),
+                                      prefix & " | Independent assignment object " & i)
+
+                            End If
+
+                        Next
+
+                        check(Not prepared.Any(
+                              Function(a) Object.ReferenceEquals(a.Entity, original)),
+                              prefix & " | Original reference removed")
+
+                    End If
+
+                End If
+
+                check(assignments.Count = 3,
+                      prefix & " | Original collection count preserved")
+
+                If assignments.Count = 3 Then
+
+                    check(Object.ReferenceEquals(assignments(0), beforeAssignment),
+                          prefix & " | Original preceding reference preserved")
+
+                    check(Object.ReferenceEquals(assignments(1), originalAssignment),
+                          prefix & " | Original assignment reference preserved")
+
+                    check(Object.ReferenceEquals(assignments(2), afterAssignment),
+                          prefix & " | Original following reference preserved")
+
+                End If
+
+                check(Object.ReferenceEquals(originalAssignment.Entity, original),
+                      prefix & " | Original entity reference preserved")
+
+                check(Nullable.Equals(originalAssignment.WorkZoneIndex, zone),
+                      prefix & " | Original WorkZone preserved")
+
+            Next
+
+            '--------------------------------------------
+            ' Original has no assignment record.
+            '--------------------------------------------
+
+            assignments.Remove(originalAssignment)
+
+            Dim noAssignmentSucceeded As Boolean =
+                TryPrepareSplitWorkZoneAssignments(
+                    assignments,
+                    original,
+                    replacements,
+                    prepared)
+
+            check(noAssignmentSucceeded,
+                  domain & " | Missing original assignment accepted")
+
+            check(prepared IsNot Nothing AndAlso prepared.Count = 2,
+                  domain & " | No replacement assignments created")
+
+            If prepared IsNot Nothing AndAlso prepared.Count = 2 Then
+
+                check(Object.ReferenceEquals(prepared(0), beforeAssignment),
+                      domain & " | Unaffected preceding assignment preserved")
+
+                check(Object.ReferenceEquals(prepared(1), afterAssignment),
+                      domain & " | Unaffected following assignment preserved")
+
+            End If
+
+            check(assignments.Count = 2,
+                  domain & " | Unassigned source collection preserved")
+
+            assignments.Insert(1, originalAssignment)
+            originalAssignment.WorkZoneIndex = 2
+
+            '--------------------------------------------
+            ' Rejection and immediate recovery helper.
+            '--------------------------------------------
+
+            Dim verifyRejection As Action(
+                Of String,
+                IEnumerable(Of MM3WorkZoneAssignment),
+                isSelectable,
+                IEnumerable(Of isSelectable)) =
+                Sub(description, candidateAssignments,
+                    candidateOriginal, candidateReplacements)
+
+                    Dim prefix As String = domain & " | " & description
+
+                    Dim sourceSnapshot As List(Of MM3WorkZoneAssignment) =
+                        If(candidateAssignments Is Nothing,
+                           Nothing,
+                           candidateAssignments.ToList())
+
+                    Dim entitySnapshot As List(Of isSelectable) = Nothing
+                    Dim zoneSnapshot As List(Of Integer?) = Nothing
+
+                    If sourceSnapshot IsNot Nothing Then
+
+                        entitySnapshot = sourceSnapshot.Select(
+                            Function(a) If(a Is Nothing, Nothing, a.Entity)).ToList()
+
+                        zoneSnapshot = sourceSnapshot.Select(
+                            Function(a) If(a Is Nothing,
+                                           CType(Nothing, Integer?),
+                                           a.WorkZoneIndex)).ToList()
+
+                    End If
+
+                    Dim rejectedOutput As New List(Of MM3WorkZoneAssignment) From {
+                        beforeAssignment
+                    }
+
+                    Dim succeeded As Boolean =
+                        TryPrepareSplitWorkZoneAssignments(
+                            candidateAssignments,
+                            candidateOriginal,
+                            candidateReplacements,
+                            rejectedOutput)
+
+                    check(Not succeeded,
+                          prefix & " | Rejected")
+
+                    check(rejectedOutput Is Nothing,
+                          prefix & " | Output cleared")
+
+                    If sourceSnapshot IsNot Nothing Then
+
+                        Dim currentAssignments = candidateAssignments.ToList()
+
+                        check(currentAssignments.Count = sourceSnapshot.Count,
+                              prefix & " | Source count preserved")
+
+                        If currentAssignments.Count = sourceSnapshot.Count Then
+
+                            For i As Integer = 0 To sourceSnapshot.Count - 1
+
+                                Dim item = currentAssignments(i)
+
+                                check(Object.ReferenceEquals(item, sourceSnapshot(i)),
+                                      prefix & " | Assignment reference preserved " & i)
+
+                                If item IsNot Nothing Then
+
+                                    check(Object.ReferenceEquals(item.Entity, entitySnapshot(i)),
+                                          prefix & " | Entity reference preserved " & i)
+
+                                    check(Nullable.Equals(item.WorkZoneIndex, zoneSnapshot(i)),
+                                          prefix & " | WorkZone preserved " & i)
+
+                                End If
+
+                            Next
+
+                        End If
+
+                    End If
+
+                    Dim recovered As List(Of MM3WorkZoneAssignment) = Nothing
+
+                    Dim recoverySucceeded As Boolean =
+                        TryPrepareSplitWorkZoneAssignments(
+                            assignments,
+                            original,
+                            replacements,
+                            recovered)
+
+                    check(recoverySucceeded,
+                          prefix & " | Valid recovery succeeds")
+
+                    check(recovered IsNot Nothing AndAlso recovered.Count = 5,
+                          prefix & " | Recovery assignment count")
+
+                    If recovered IsNot Nothing AndAlso recovered.Count = 5 Then
+
+                        For i As Integer = 0 To replacements.Count - 1
+
+                            check(recovered(i + 1) IsNot Nothing AndAlso
+                                  Object.ReferenceEquals(
+                                      recovered(i + 1).Entity, replacements(i)) AndAlso
+                                  Nullable.Equals(
+                                      recovered(i + 1).WorkZoneIndex,
+                                      originalAssignment.WorkZoneIndex),
+                                  prefix & " | Recovered replacement " & i)
+
+                        Next
+
+                    End If
+
+                    check(assignments.Count = 3 AndAlso
+                          Object.ReferenceEquals(assignments(0), beforeAssignment) AndAlso
+                          Object.ReferenceEquals(assignments(1), originalAssignment) AndAlso
+                          Object.ReferenceEquals(assignments(2), afterAssignment),
+                          prefix & " | Valid source collection preserved")
+
+                    check(Object.ReferenceEquals(originalAssignment.Entity, original) AndAlso
+                          Nullable.Equals(originalAssignment.WorkZoneIndex,
+                                          CType(2, Integer?)),
+                          prefix & " | Valid original assignment preserved")
+
+                End Sub
+
+            '--------------------------------------------
+            ' Missing inputs.
+            '--------------------------------------------
+
+            verifyRejection(
+                "Missing assignments",
+                Nothing,
+                original,
+                replacements)
+
+            verifyRejection(
+                "Missing original",
+                assignments,
+                Nothing,
+                replacements)
+
+            verifyRejection(
+                "Missing replacements",
+                assignments,
+                original,
+                Nothing)
+
+            verifyRejection(
+                "Empty replacements",
+                assignments,
+                original,
+                New List(Of isSelectable))
+
+            verifyRejection(
+                "Single replacement",
+                assignments,
+                original,
+                New List(Of isSelectable) From {
+                    replacement1
+                })
+
+            '--------------------------------------------
+            ' Invalid replacement references.
+            '--------------------------------------------
+
+            verifyRejection(
+                "Missing replacement entity",
+                assignments,
+                original,
+                New List(Of isSelectable) From {
+                    replacement1,
+                    Nothing
+                })
+
+            verifyRejection(
+                "Original included as replacement",
+                assignments,
+                original,
+                New List(Of isSelectable) From {
+                    replacement1,
+                    original
+                })
+
+            verifyRejection(
+                "Duplicate replacement reference",
+                assignments,
+                original,
+                New List(Of isSelectable) From {
+                    replacement1,
+                    replacement1
+                })
+
+            '--------------------------------------------
+            ' Invalid assignment collections.
+            '--------------------------------------------
+
+            Dim invalidAssignments As New List(Of MM3WorkZoneAssignment)(
+                assignments)
+
+            invalidAssignments.Add(Nothing)
+
+            verifyRejection(
+                "Missing assignment object",
+                invalidAssignments,
+                original,
+                replacements)
+
+            invalidAssignments = New List(Of MM3WorkZoneAssignment)(
+                assignments)
+
+            invalidAssignments.Add(
+                New MM3WorkZoneAssignment With {
+                    .Entity = Nothing,
+                    .WorkZoneIndex = 2
+                })
+
+            verifyRejection(
+                "Missing assigned entity",
+                invalidAssignments,
+                original,
+                replacements)
+
+            invalidAssignments = New List(Of MM3WorkZoneAssignment)(
+                assignments)
+
+            invalidAssignments.Add(
+                New MM3WorkZoneAssignment With {
+                    .Entity = original,
+                    .WorkZoneIndex = 3
+                })
+
+            verifyRejection(
+                "Duplicate original assignment",
+                invalidAssignments,
+                original,
+                replacements)
+
+            invalidAssignments = New List(Of MM3WorkZoneAssignment)(
+                assignments)
+
+            invalidAssignments.Add(
+                New MM3WorkZoneAssignment With {
+                    .Entity = replacement2,
+                    .WorkZoneIndex = 3
+                })
+
+            verifyRejection(
+                "Replacement already assigned",
+                invalidAssignments,
+                original,
+                replacements)
+
+            invalidAssignments = New List(Of MM3WorkZoneAssignment)(
+                assignments)
+
+            invalidAssignments.Insert(
+                0,
+                New MM3WorkZoneAssignment With {
+                    .Entity = replacement1,
+                    .WorkZoneIndex = Nothing
+                })
+
+            verifyRejection(
+                "Replacement already explicitly unassigned",
+                invalidAssignments,
+                original,
+                replacements)
+
+        Next
+
+        Debug.WriteLine("------------------------------------")
+        Debug.WriteLine("Passed: " & passed)
+        Debug.WriteLine("Failed: " & failed)
+        Debug.WriteLine("====================================")
+
+    End Sub
+
+    Public Sub TestSplitStructuralStateCapture()
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Dim check As Action(Of Boolean, String) =
+            Sub(condition As Boolean, description As String)
+
+                If condition Then
+                    passed += 1
+                    Debug.WriteLine("PASS | " & description)
+                Else
+                    failed += 1
+                    Debug.WriteLine("FAIL | " & description)
+                End If
+
+            End Sub
+
+        Debug.WriteLine("===== SPLIT STRUCTURAL STATE CAPTURE TEST =====")
+
+        '====================================================
+        ' Create an independent test model.
+        '====================================================
+
+        Dim sheet As New JobSheet
+        Dim part As New Part
+        Dim mm As MM3 = sheet.ManufacturingModel
+
+        sheet.Parts.Add(part)
+
+        Dim zone As New WorkZone With {.Index = 0}
+
+        sheet.WorkZones.Add(zone)
+        mm.WorkZones = sheet.WorkZones
+
+        '====================================================
+        ' Create original PartGeo.
+        '====================================================
+
+        Dim p1 As New GeoPoint With {.X = 0, .Y = 0}
+        Dim p2 As New GeoPoint With {.X = 10, .Y = 0}
+        Dim p3 As New GeoPoint With {.X = 10, .Y = 10}
+        Dim p4 As New GeoPoint With {.X = 0, .Y = 10}
+
+        Dim original As New GeoLine With {
+            .StartPoint = p1,
+            .EndPoint = p2
+        }
+
+        Dim line2 As New GeoLine With {
+            .StartPoint = p2,
+            .EndPoint = p3
+        }
+
+        Dim line3 As New GeoLine With {
+            .StartPoint = p3,
+            .EndPoint = p4
+        }
+
+        Dim line4 As New GeoLine With {
+            .StartPoint = p4,
+            .EndPoint = p1
+        }
+
+        Dim unaffectedCircle As New GeoCircle With {
+            .Center = New GeoPoint With {.X = 20, .Y = 20},
+            .Radius = 2
+        }
+
+        part.Geometry.AddRange(
+            New GeoEntity() {
+                line2,
+                original,
+                line3,
+                line4,
+                unaffectedCircle
+            })
+
+        '====================================================
+        ' Create original profile membership.
+        '====================================================
+
+        Dim originalSegment As New GeoProfileSegment With {
+            .Entity = original,
+            .Reversed = False
+        }
+
+        Dim segment2 As New GeoProfileSegment With {
+            .Entity = line2,
+            .Reversed = False
+        }
+
+        Dim segment3 As New GeoProfileSegment With {
+            .Entity = line3,
+            .Reversed = False
+        }
+
+        Dim segment4 As New GeoProfileSegment With {
+            .Entity = line4,
+            .Reversed = False
+        }
+
+        Dim profile As New GeoProfile With {
+            .ID = 100,
+            .IsClosed = True,
+            .SignedArea = 100.0R
+        }
+
+        profile.Entities.AddRange(
+            New GeoEntity() {
+                line2,
+                original,
+                line3,
+                line4
+            })
+
+        profile.Segments.AddRange(
+            New GeoProfileSegment() {
+                originalSegment,
+                segment2,
+                segment3,
+                segment4
+            })
+
+        part.GeoProfiles.Add(profile)
+
+        '====================================================
+        ' Create an unaffected profile.
+        '====================================================
+
+        Dim unaffectedSegment As New GeoProfileSegment With {
+            .Entity = unaffectedCircle,
+            .Reversed = False
+        }
+
+        Dim unaffectedProfile As New GeoProfile With {
+            .ID = 200,
+            .IsClosed = True,
+            .SignedArea = 4.0R * Math.PI
+        }
+
+        unaffectedProfile.Entities.Add(unaffectedCircle)
+        unaffectedProfile.Segments.Add(unaffectedSegment)
+
+        part.GeoProfiles.Add(unaffectedProfile)
+
+        '====================================================
+        ' Create original ManufacturingGeo.
+        '====================================================
+
+
+        Dim originalContour As New ContourFeature()
+        Dim unaffectedContour As New ContourFeature()
+
+        Dim originalPath As New Path2D()
+        Dim resultingPath As New Path2D()
+
+        unaffectedContour.Path = originalPath
+
+        mm.ManufacturingGeometry.Add(originalContour)
+        mm.ManufacturingGeometry.Add(unaffectedContour)
+
+
+        Dim independentPartFeatures As Boolean =
+            part.Features IsNot Nothing AndAlso
+            Not Object.ReferenceEquals(
+                part.Features,
+                mm.ManufacturingGeometry)
+
+        If independentPartFeatures Then
+
+            part.Features.Add(unaffectedContour)
+            part.Features.Add(originalContour)
+
+        End If
+
+        '====================================================
+        ' Create original WorkZone assignments.
+        '====================================================
+
+        Dim originalPartAssignment As New MM3WorkZoneAssignment With {
+            .Entity = original,
+            .WorkZoneIndex = 0
+        }
+
+        Dim originalMfgAssignment As New MM3WorkZoneAssignment With {
+            .Entity = originalContour,
+            .WorkZoneIndex = 0
+        }
+
+        Dim unaffectedAssignment As New MM3WorkZoneAssignment With {
+            .Entity = unaffectedCircle,
+            .WorkZoneIndex = Nothing
+        }
+
+        mm.WorkZoneAssignments.AddRange(
+            New MM3WorkZoneAssignment() {
+                originalPartAssignment,
+                unaffectedAssignment,
+                originalMfgAssignment
+            })
+
+        '====================================================
+        ' Preserve collection identities.
+        '====================================================
+
+        Dim geometryReference = part.Geometry
+        Dim profilesReference = part.GeoProfiles
+        Dim entitiesReference = profile.Entities
+        Dim segmentsReference = profile.Segments
+        Dim manufacturingReference = mm.ManufacturingGeometry
+        Dim partFeaturesReference = part.Features
+        Dim assignmentsReference = mm.WorkZoneAssignments
+        Dim zonesReference = sheet.WorkZones
+
+        Dim unaffectedEntitiesReference =
+            unaffectedProfile.Entities
+
+        Dim unaffectedSegmentsReference =
+            unaffectedProfile.Segments
+
+        '====================================================
+        ' Prepare simulated replacement objects.
+        '====================================================
+
+        Dim junction As New GeoPoint With {
+            .X = 5,
+            .Y = 0
+        }
+
+        Dim replacement1 As New GeoLine With {
+            .StartPoint = p1,
+            .EndPoint = junction
+        }
+
+        Dim replacement2 As New GeoLine With {
+            .StartPoint = junction,
+            .EndPoint = p2
+        }
+
+        Dim replacementSegment1 As New GeoProfileSegment With {
+            .Entity = replacement1,
+            .Reversed = False
+        }
+
+        Dim replacementSegment2 As New GeoProfileSegment With {
+            .Entity = replacement2,
+            .Reversed = False
+        }
+
+        Dim replacementContour1 As New ContourFeature()
+        Dim replacementContour2 As New ContourFeature()
+
+        Dim replacementPartAssignment1 As New MM3WorkZoneAssignment With {
+            .Entity = replacement1,
+            .WorkZoneIndex = 0
+        }
+
+        Dim replacementPartAssignment2 As New MM3WorkZoneAssignment With {
+            .Entity = replacement2,
+            .WorkZoneIndex = 0
+        }
+
+        Dim replacementMfgAssignment1 As New MM3WorkZoneAssignment With {
+            .Entity = replacementContour1,
+            .WorkZoneIndex = 0
+        }
+
+        Dim replacementMfgAssignment2 As New MM3WorkZoneAssignment With {
+            .Entity = replacementContour2,
+            .WorkZoneIndex = 0
+        }
+
+        '====================================================
+        ' Define expected original and resulting states.
+        '====================================================
+
+        Dim originalGeometry As Object() = {
+            line2, original, line3, line4, unaffectedCircle
+        }
+
+        Dim resultingGeometry As Object() = {
+            line2, replacement1, replacement2,
+            line3, line4, unaffectedCircle
+        }
+
+        Dim originalEntities As Object() = {
+            line2, original, line3, line4
+        }
+
+        Dim resultingEntities As Object() = {
+            line2, replacement1, replacement2, line3, line4
+        }
+
+        Dim originalSegments As Object() = {
+            originalSegment, segment2, segment3, segment4
+        }
+
+        Dim resultingSegments As Object() = {
+            replacementSegment1, replacementSegment2,
+            segment2, segment3, segment4
+        }
+
+        Dim originalManufacturing As Object() = {
+            originalContour, unaffectedContour
+        }
+
+        Dim resultingManufacturing As Object() = {
+            replacementContour1, replacementContour2,
+            unaffectedContour
+        }
+
+        Dim originalPartFeatures As Object() = {
+            unaffectedContour, originalContour
+        }
+
+        Dim resultingPartFeatures As Object() = {
+            unaffectedContour,
+            replacementContour1, replacementContour2
+        }
+
+        Dim originalAssignments As Object() = {
+            originalPartAssignment,
+            unaffectedAssignment,
+            originalMfgAssignment
+        }
+
+        Dim resultingAssignments As Object() = {
+            replacementPartAssignment1,
+            replacementPartAssignment2,
+            unaffectedAssignment,
+            replacementMfgAssignment1,
+            replacementMfgAssignment2
+        }
+
+        '====================================================
+        ' Verify exact collection membership and ordering.
+        '====================================================
+
+        Dim verifyReferences As Action(
+            Of IEnumerable(Of Object),
+            Object(),
+            String) =
+            Sub(actual, expected, description)
+
+                Dim actualItems = actual.ToList()
+
+                check(actualItems.Count = expected.Length,
+                      description & " | Count")
+
+                If actualItems.Count <> expected.Length Then Return
+
+                For i As Integer = 0 To expected.Length - 1
+
+                    check(Object.ReferenceEquals(
+                              actualItems(i), expected(i)),
+                          description & " | Reference " & i)
+
+                Next
+
+            End Sub
+
+        '====================================================
+        ' Verify either captured structural state.
+        '====================================================
+
+        Dim verifyState As Action(Of Boolean, String) =
+            Sub(resulting As Boolean, prefix As String)
+
+                '--------------------------------------------
+                ' Collection identities.
+                '--------------------------------------------
+
+                check(Object.ReferenceEquals(
+                              part.Geometry, geometryReference),
+                          prefix & " | Geometry collection identity")
+
+                check(Object.ReferenceEquals(
+                          part.GeoProfiles, profilesReference),
+                      prefix & " | Profiles collection identity")
+
+                check(Object.ReferenceEquals(
+                          profile.Entities, entitiesReference),
+                      prefix & " | Profile entities identity")
+
+                check(Object.ReferenceEquals(
+                          profile.Segments, segmentsReference),
+                      prefix & " | Profile segments identity")
+
+                check(Object.ReferenceEquals(
+                          mm.ManufacturingGeometry,
+                          manufacturingReference),
+                      prefix & " | Manufacturing collection identity")
+
+                check(Object.ReferenceEquals(
+                          part.Features, partFeaturesReference),
+                      prefix & " | Part features collection identity")
+
+                check(Object.ReferenceEquals(
+                          mm.WorkZoneAssignments,
+                          assignmentsReference),
+                      prefix & " | Assignment collection identity")
+
+                '--------------------------------------------
+                ' Geometry and profile membership.
+                '--------------------------------------------
+
+                verifyReferences(
+                        part.Geometry.Cast(Of Object)(),
+                        If(resulting,
+                           resultingGeometry,
+                           originalGeometry),
+                        prefix & " | PartGeo")
+
+                verifyReferences(
+                    part.GeoProfiles.Cast(Of Object)(),
+                    New Object() {profile, unaffectedProfile},
+                    prefix & " | Profiles")
+
+                verifyReferences(
+                    profile.Entities.Cast(Of Object)(),
+                    If(resulting,
+                       resultingEntities,
+                       originalEntities),
+                    prefix & " | Profile entities")
+
+                verifyReferences(
+                    profile.Segments.Cast(Of Object)(),
+                    If(resulting,
+                       resultingSegments,
+                       originalSegments),
+                    prefix & " | Profile segments")
+
+                '--------------------------------------------
+                ' Profile topology.
+                '--------------------------------------------
+
+                check(profile.IsClosed = Not resulting,
+                          prefix & " | Profile closure")
+
+                check(profile.SignedArea =
+                      If(resulting, 0.0R, 100.0R),
+                      prefix & " | Profile signed area")
+
+                check(profile.ID = 100,
+                      prefix & " | Profile ID preserved")
+
+                '--------------------------------------------
+                ' ManufacturingGeo.
+                '--------------------------------------------
+
+                verifyReferences(
+                        mm.ManufacturingGeometry.Cast(Of Object)(),
+                        If(resulting,
+                           resultingManufacturing,
+                           originalManufacturing),
+                        prefix & " | ManufacturingGeo")
+
+                check(Object.ReferenceEquals(
+          unaffectedContour.Path,
+          If(resulting, resultingPath, originalPath)),
+      prefix & " | Retained contour path reference")
+
+                If independentPartFeatures Then
+
+                    verifyReferences(
+                        part.Features.Cast(Of Object)(),
+                        If(resulting,
+                           resultingPartFeatures,
+                           originalPartFeatures),
+                        prefix & " | Independent Part.Features")
+
+                End If
+
+                '--------------------------------------------
+                ' WorkZone assignments.
+                '--------------------------------------------
+
+                verifyReferences(
+                        mm.WorkZoneAssignments.Cast(Of Object)(),
+                        If(resulting,
+                           resultingAssignments,
+                           originalAssignments),
+                        prefix & " | WorkZone assignments")
+
+                check(originalPartAssignment.Entity Is original AndAlso
+                      originalPartAssignment.WorkZoneIndex.HasValue AndAlso
+                      originalPartAssignment.WorkZoneIndex.Value = 0,
+                      prefix & " | Original PartGeo assignment intact")
+
+                check(originalMfgAssignment.Entity Is originalContour AndAlso
+                      originalMfgAssignment.WorkZoneIndex.HasValue AndAlso
+                      originalMfgAssignment.WorkZoneIndex.Value = 0,
+                      prefix & " | Original ManufacturingGeo assignment intact")
+
+                check(replacementPartAssignment1.Entity Is replacement1 AndAlso
+                      replacementPartAssignment2.Entity Is replacement2,
+                      prefix & " | Replacement PartGeo references intact")
+
+                check(replacementMfgAssignment1.Entity Is replacementContour1 AndAlso
+                      replacementMfgAssignment2.Entity Is replacementContour2,
+                      prefix & " | Replacement ManufacturingGeo references intact")
+
+                check(unaffectedAssignment.Entity Is unaffectedCircle AndAlso
+                      Not unaffectedAssignment.WorkZoneIndex.HasValue,
+                      prefix & " | Unaffected assignment intact")
+
+                '--------------------------------------------
+                ' Unaffected geometry and WorkZones.
+                '--------------------------------------------
+
+                check(Object.ReferenceEquals(
+                              unaffectedProfile.Entities,
+                              unaffectedEntitiesReference),
+                          prefix & " | Unaffected profile entities identity")
+
+                check(Object.ReferenceEquals(
+                          unaffectedProfile.Segments,
+                          unaffectedSegmentsReference),
+                      prefix & " | Unaffected profile segments identity")
+
+                verifyReferences(
+                    unaffectedProfile.Entities.Cast(Of Object)(),
+                    New Object() {unaffectedCircle},
+                    prefix & " | Unaffected profile entities")
+
+                verifyReferences(
+                    unaffectedProfile.Segments.Cast(Of Object)(),
+                    New Object() {unaffectedSegment},
+                    prefix & " | Unaffected profile segments")
+
+                check(unaffectedProfile.IsClosed AndAlso
+                      unaffectedProfile.SignedArea = 4.0R * Math.PI,
+                      prefix & " | Unaffected profile topology")
+
+                check(unaffectedCircle.Radius = 2 AndAlso
+                      unaffectedCircle.Center.X = 20 AndAlso
+                      unaffectedCircle.Center.Y = 20,
+                      prefix & " | Unaffected circle geometry")
+
+                check(Object.ReferenceEquals(
+                          sheet.WorkZones, zonesReference),
+                      prefix & " | WorkZone collection identity")
+
+                check(sheet.WorkZones.Count = 1 AndAlso
+                      sheet.WorkZones(0) Is zone AndAlso
+                      zone.Index = 0,
+                      prefix & " | WorkZone definition unchanged")
+
+            End Sub
+
+        '====================================================
+        ' Capture and verify original state.
+        '====================================================
+
+        check(Not Object.ReferenceEquals(
+          originalPath, resultingPath),
+      "Original and resulting paths are independent")
+
+        Dim restoreOriginal As Func(Of Boolean) =
+            CaptureSplitState(sheet)
+
+        verifyState(False, "Initial original state")
+
+        '====================================================
+        ' Simulate application of prepared Split geometry.
+        '====================================================
+
+        part.Geometry.RemoveAt(1)
+
+        part.Geometry.InsertRange(
+            1,
+            New GeoEntity() {
+                replacement1,
+                replacement2
+            })
+
+        profile.Entities.RemoveAt(1)
+
+        profile.Entities.InsertRange(
+            1,
+            New GeoEntity() {
+                replacement1,
+                replacement2
+            })
+
+        profile.Segments.RemoveAt(0)
+
+        profile.Segments.InsertRange(
+            0,
+            New GeoProfileSegment() {
+                replacementSegment1,
+                replacementSegment2
+            })
+
+        ' Deliberately change topology metadata to verify
+        ' that the snapshot restores both properties.
+
+        profile.IsClosed = False
+        profile.SignedArea = 0.0R
+
+        ' Simulate multi-segment ManufacturingGeo
+        ' path reconstruction without replacing the contour.
+
+        unaffectedContour.Path = resultingPath
+
+        mm.ManufacturingGeometry.RemoveAt(0)
+
+        mm.ManufacturingGeometry.InsertRange(
+            0,
+            New MachiningFeature() {
+                replacementContour1,
+                replacementContour2
+            })
+
+        If independentPartFeatures Then
+
+            part.Features.RemoveAt(1)
+
+            part.Features.InsertRange(
+                1,
+                New MachiningFeature() {
+                    replacementContour1,
+                    replacementContour2
+                })
+
+        End If
+
+        mm.WorkZoneAssignments.Clear()
+
+        mm.WorkZoneAssignments.AddRange(
+            New MM3WorkZoneAssignment() {
+                replacementPartAssignment1,
+                replacementPartAssignment2,
+                unaffectedAssignment,
+                replacementMfgAssignment1,
+                replacementMfgAssignment2
+            })
+
+        '====================================================
+        ' Capture and verify resulting state.
+        '====================================================
+
+        Dim restoreResult As Func(Of Boolean) =
+            CaptureSplitState(sheet)
+
+        verifyState(True, "Initial resulting state")
+
+        '====================================================
+        ' Verify repeated structural restoration.
+        '====================================================
+
+        For cycle As Integer = 1 To 3
+
+            Dim prefix As String = "Cycle " & cycle
+
+            check(restoreOriginal.Invoke(),
+                  prefix & " | Restore original succeeds")
+
+            verifyState(False, prefix & " | Original")
+
+            check(restoreResult.Invoke(),
+                  prefix & " | Restore result succeeds")
+
+            verifyState(True, prefix & " | Result")
+
+        Next
+
+        '====================================================
+        ' Leave the test model in its original state.
+        '====================================================
+
+        check(restoreOriginal.Invoke(),
+              "Final original restoration succeeds")
+
+        verifyState(False, "Final original state")
+
+        Debug.WriteLine("------------------------------------")
+        Debug.WriteLine("Restoration cycles: 3")
+        Debug.WriteLine("Independent Part.Features: " &
+                        independentPartFeatures.ToString())
+        Debug.WriteLine("Passed: " & passed)
+        Debug.WriteLine("Failed: " & failed)
+        Debug.WriteLine("====================================")
+
+    End Sub
+
+    Public Sub TestSplitGeometryWithUndo()
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Dim check As Action(Of Boolean, String) =
+            Sub(condition As Boolean, description As String)
+
+                If condition Then
+
+                    passed += 1
+                    Debug.WriteLine("PASS | " & description)
+
+                Else
+
+                    failed += 1
+                    Debug.WriteLine("FAIL | " & description)
+
+                End If
+
+            End Sub
+
+        Debug.WriteLine(
+            "===== SPLIT GEOMETRY WITH UNDO TEST =====")
+
+        '====================================================
+        ' Group A - Standalone PartGeo.
+        '====================================================
+
+        Debug.WriteLine(
+            "----- GROUP A - STANDALONE PARTGEO -----")
+
+        Dim sheet As New JobSheet()
+        Dim part As New Part()
+        Dim mm As MM3 = sheet.ManufacturingModel
+
+        sheet.Parts.Add(part)
+
+        mm.WorkZones = sheet.WorkZones
+
+        Dim history As New UndoRedoHistory()
+
+        Dim original As New GeoLine With {
+            .StartPoint = New GeoPoint With {
+                .X = 0.0R,
+                .Y = 0.0R
+            },
+            .EndPoint = New GeoPoint With {
+                .X = 10.0R,
+                .Y = 0.0R
+            }
+        }
+
+        Dim unaffected As New GeoLine With {
+            .StartPoint = New GeoPoint With {
+                .X = 0.0R,
+                .Y = 10.0R
+            },
+            .EndPoint = New GeoPoint With {
+                .X = 10.0R,
+                .Y = 10.0R
+            }
+        }
+
+        part.Geometry.Add(original)
+        part.Geometry.Add(unaffected)
+
+        Dim originalID As Integer = original.ID
+
+        Dim geometryCollection = part.Geometry
+
+        Dim assignmentCollection = mm.WorkZoneAssignments
+
+        Dim splitSegments As New List(Of IPathSegment) From {
+            New LineSegment2D(
+                New PointD(0.0R, 0.0R),
+                New PointD(5.0R, 0.0R)),
+            New LineSegment2D(
+                New PointD(5.0R, 0.0R),
+                New PointD(10.0R, 0.0R))
+        }
+
+        '----------------------------------------------------
+        ' Execute actual Split transaction.
+        '----------------------------------------------------
+
+        Dim succeeded As Boolean =
+            SplitGeometryWithUndo(
+                history,
+                sheet,
+                original,
+                Nothing,
+                -1,
+                splitSegments)
+
+        check(succeeded,
+              "A | Split transaction succeeds")
+
+        check(part.Geometry.Count = 3,
+              "A | Resulting geometry count")
+
+        If succeeded AndAlso part.Geometry.Count = 3 Then
+
+            Dim first As GeoLine =
+                TryCast(part.Geometry(0), GeoLine)
+
+            Dim second As GeoLine =
+                TryCast(part.Geometry(1), GeoLine)
+
+            check(first IsNot Nothing,
+                  "A | First replacement type")
+
+            check(second IsNot Nothing,
+                  "A | Second replacement type")
+
+            If first IsNot Nothing AndAlso
+                second IsNot Nothing Then
+
+                Dim secondID As Integer = second.ID
+
+                check(first.ID = originalID,
+                      "A | Original ID retained")
+
+                check(secondID <> originalID,
+                      "A | New replacement ID")
+
+                check(secondID <> unaffected.ID,
+                      "A | Unaffected ID not reused")
+
+                check(Not Object.ReferenceEquals(
+                          first, original),
+                      "A | Independent replacement object")
+
+                check(Object.ReferenceEquals(
+                          first.StartPoint,
+                          original.StartPoint),
+                      "A | Original start reference retained")
+
+                check(Object.ReferenceEquals(
+                          second.EndPoint,
+                          original.EndPoint),
+                      "A | Original end reference retained")
+
+                check(Object.ReferenceEquals(
+                          first.EndPoint,
+                          second.StartPoint),
+                      "A | Shared split point")
+
+                check(Math.Abs(first.Length - 5.0R) <
+                          0.000000001R,
+                      "A | First replacement length")
+
+                check(Math.Abs(second.Length - 5.0R) <
+                          0.000000001R,
+                      "A | Second replacement length")
+
+                Dim verifyOriginal As Action(Of String) =
+                    Sub(prefix As String)
+
+                        check(Object.ReferenceEquals(
+                                  part.Geometry,
+                                  geometryCollection),
+                              prefix & " | Collection identity")
+
+                        check(part.Geometry.Count = 2,
+                              prefix & " | Geometry count")
+
+                        If part.Geometry.Count = 2 Then
+
+                            check(Object.ReferenceEquals(
+                                      part.Geometry(0),
+                                      original),
+                                  prefix & " | Original restored")
+
+                            check(Object.ReferenceEquals(
+                                      part.Geometry(1),
+                                      unaffected),
+                                  prefix & " | Unaffected reference")
+
+                        End If
+
+                        check(original.ID = originalID,
+                              prefix & " | Original ID")
+
+                        check(Math.Abs(original.Length - 10.0R) <
+                                  0.000000001R,
+                              prefix & " | Original length")
+
+                        check(Object.ReferenceEquals(
+                                  mm.WorkZoneAssignments,
+                                  assignmentCollection),
+                              prefix & " | Assignment collection")
+
+                        check(mm.WorkZoneAssignments.Count = 0,
+                              prefix & " | Remains unassigned")
+
+                        check(part.GeoProfiles.Count = 0,
+                              prefix & " | No profiles created")
+
+                        check(mm.ManufacturingGeometry.Count = 0,
+                              prefix & " | No ManufacturingGeo created")
+
+                    End Sub
+
+                Dim verifyResult As Action(Of String) =
+                    Sub(prefix As String)
+
+                        check(Object.ReferenceEquals(
+                                  part.Geometry,
+                                  geometryCollection),
+                              prefix & " | Collection identity")
+
+                        check(part.Geometry.Count = 3,
+                              prefix & " | Geometry count")
+
+                        If part.Geometry.Count = 3 Then
+
+                            check(Object.ReferenceEquals(
+                                      part.Geometry(0), first),
+                                  prefix & " | First replacement")
+
+                            check(Object.ReferenceEquals(
+                                      part.Geometry(1), second),
+                                  prefix & " | Second replacement")
+
+                            check(Object.ReferenceEquals(
+                                      part.Geometry(2), unaffected),
+                                  prefix & " | Unaffected reference")
+
+                        End If
+
+                        check(first.ID = originalID,
+                              prefix & " | Retained ID")
+
+                        check(second.ID = secondID,
+                              prefix & " | New ID preserved")
+
+                        check(Object.ReferenceEquals(
+                                  mm.WorkZoneAssignments,
+                                  assignmentCollection),
+                              prefix & " | Assignment collection")
+
+                        check(mm.WorkZoneAssignments.Count = 0,
+                              prefix & " | Remains unassigned")
+
+                        check(part.GeoProfiles.Count = 0,
+                              prefix & " | No profiles created")
+
+                        check(mm.ManufacturingGeometry.Count = 0,
+                              prefix & " | No ManufacturingGeo created")
+
+                    End Sub
+
+                verifyResult("A | Initial result")
+
+                For cycle As Integer = 1 To 3
+
+                    check(history.Undo(),
+                          $"A | Cycle {cycle} | Undo succeeds")
+
+                    verifyOriginal(
+                        $"A | Cycle {cycle} | Undo")
+
+                    check(history.Redo(),
+                          $"A | Cycle {cycle} | Redo succeeds")
+
+                    verifyResult(
+                        $"A | Cycle {cycle} | Redo")
+
+                Next
+
+                check(history.Undo(),
+                      "A | Final Undo succeeds")
+
+                verifyOriginal("A | Final original state")
+
+                check(Not history.Undo(),
+                      "A | No additional Undo transaction")
+
+            End If
+
+        End If
+
+        '====================================================
+        ' Additional transaction groups will be inserted here.
+        '====================================================
+
+        '====================================================
+        ' Group B - PartGeo profile membership.
+        '====================================================
+
+        Debug.WriteLine(
+    "----- GROUP B - PARTGEO PROFILE MEMBERSHIP -----")
+
+        Dim sheetB As New JobSheet()
+        Dim partB As New Part()
+        Dim mmB As MM3 = sheetB.ManufacturingModel
+        Dim historyB As New UndoRedoHistory()
+
+        sheetB.Parts.Add(partB)
+        mmB.WorkZones = sheetB.WorkZones
+
+        Dim pointB1 As New GeoPoint With {.X = 0.0R, .Y = 0.0R}
+        Dim pointB2 As New GeoPoint With {.X = 10.0R, .Y = 0.0R}
+        Dim pointB3 As New GeoPoint With {.X = 10.0R, .Y = 10.0R}
+        Dim pointB4 As New GeoPoint With {.X = 0.0R, .Y = 10.0R}
+
+        Dim targetB As New GeoLine With {
+    .StartPoint = pointB2,
+    .EndPoint = pointB1
+}
+
+        Dim lineB2 As New GeoLine With {
+    .StartPoint = pointB2,
+    .EndPoint = pointB3
+}
+
+        Dim lineB3 As New GeoLine With {
+    .StartPoint = pointB3,
+    .EndPoint = pointB4
+}
+
+        Dim lineB4 As New GeoLine With {
+    .StartPoint = pointB4,
+    .EndPoint = pointB1
+}
+
+        partB.Geometry.AddRange(
+    New GeoEntity() {
+        targetB, lineB2, lineB3, lineB4
+    })
+
+        Dim profileB As New GeoProfile With {
+    .ID = 100,
+    .IsClosed = True,
+    .SignedArea = 100.0R
+}
+
+        Dim targetSegmentB As New GeoProfileSegment With {
+    .Entity = targetB,
+    .Reversed = True
+}
+
+        Dim segmentB2 As New GeoProfileSegment With {
+    .Entity = lineB2
+}
+
+        Dim segmentB3 As New GeoProfileSegment With {
+    .Entity = lineB3
+}
+
+        Dim segmentB4 As New GeoProfileSegment With {
+    .Entity = lineB4
+}
+
+        profileB.Entities.AddRange(
+    New GeoEntity() {
+        lineB2, targetB, lineB3, lineB4
+    })
+
+        profileB.Segments.AddRange(
+    New GeoProfileSegment() {
+        targetSegmentB, segmentB2,
+        segmentB3, segmentB4
+    })
+
+        partB.GeoProfiles.Add(profileB)
+
+        Dim assignmentB As New MM3WorkZoneAssignment With {
+    .Entity = targetB,
+    .WorkZoneIndex = 0
+}
+
+        Dim profileAssignmentB As New MM3WorkZoneAssignment With {
+    .Entity = profileB,
+    .WorkZoneIndex = 0
+}
+
+        mmB.WorkZoneAssignments.Add(assignmentB)
+        mmB.WorkZoneAssignments.Add(profileAssignmentB)
+
+        Dim entitiesB = profileB.Entities
+        Dim segmentsB = profileB.Segments
+
+        Dim splitB As New List(Of IPathSegment) From {
+    New LineSegment2D(
+        New PointD(10.0R, 0.0R),
+        New PointD(5.0R, 0.0R)),
+    New LineSegment2D(
+        New PointD(5.0R, 0.0R),
+        New PointD(0.0R, 0.0R))
+}
+
+        Dim succeededB As Boolean =
+    SplitGeometryWithUndo(
+        historyB, sheetB, targetB,
+        Nothing, -1, splitB)
+
+        check(succeededB,
+      "B | Split succeeds")
+
+        check(partB.Geometry.Count = 5,
+      "B | Geometry count")
+
+        If succeededB AndAlso partB.Geometry.Count = 5 Then
+
+            Dim firstB = partB.Geometry(0)
+            Dim secondB = partB.Geometry(1)
+
+            Dim resultEntitiesB = profileB.Entities.ToList()
+            Dim resultSegmentsB = profileB.Segments.ToList()
+            Dim resultAssignmentsB = mmB.WorkZoneAssignments.ToList()
+
+            check(firstB.ID = targetB.ID,
+          "B | Original ID retained")
+
+            check(profileB.Entities.Count = 5,
+          "B | Profile entity count")
+
+            check(profileB.Segments.Count = 5,
+          "B | Profile segment count")
+
+            If profileB.Entities.Count = 5 AndAlso
+        profileB.Segments.Count = 5 Then
+
+                check(Object.ReferenceEquals(
+                  profileB.Entities(0), lineB2),
+              "B | Independent entity ordering")
+
+                check(Object.ReferenceEquals(
+                  profileB.Entities(1), firstB),
+              "B | First native replacement")
+
+                check(Object.ReferenceEquals(
+                  profileB.Entities(2), secondB),
+              "B | Second native replacement")
+
+                check(Object.ReferenceEquals(
+                  profileB.Segments(0).Entity, secondB),
+              "B | Reversed traversal first")
+
+                check(Object.ReferenceEquals(
+                  profileB.Segments(1).Entity, firstB),
+              "B | Reversed traversal second")
+
+                check(profileB.Segments(0).Reversed AndAlso
+              profileB.Segments(1).Reversed,
+              "B | Reversed flags preserved")
+
+                check(Object.ReferenceEquals(
+                  profileB.Segments(2), segmentB2),
+              "B | Unaffected traversal reference")
+
+            End If
+
+            check(IsSplitProfileMembershipValid(profileB),
+          "B | Resulting membership valid")
+
+            check(mmB.WorkZoneAssignments.Count = 3,
+          "B | Inherited assignment count")
+
+            check(mmB.WorkZoneAssignments.Any(
+              Function(a) Object.ReferenceEquals(
+                  a.Entity, firstB) AndAlso
+                  a.WorkZoneIndex.HasValue AndAlso
+                    a.WorkZoneIndex.Value = 0),
+          "B | First replacement inherits zone")
+
+            check(mmB.WorkZoneAssignments.Any(
+              Function(a) Object.ReferenceEquals(
+                  a.Entity, secondB) AndAlso
+                  a.WorkZoneIndex.HasValue AndAlso
+                    a.WorkZoneIndex.Value = 0),
+          "B | Second replacement inherits zone")
+
+            For cycle As Integer = 1 To 3
+
+                check(historyB.Undo(),
+              $"B | Cycle {cycle} | Undo")
+
+                check(partB.Geometry.Count = 4 AndAlso
+              Object.ReferenceEquals(
+                  partB.Geometry(0), targetB),
+              $"B | Cycle {cycle} | Original geometry")
+
+                check(profileB.Entities.Count = 4 AndAlso
+              Object.ReferenceEquals(
+                  profileB.Entities(1), targetB),
+              $"B | Cycle {cycle} | Original membership")
+
+                check(profileB.Segments.Count = 4 AndAlso
+              Object.ReferenceEquals(
+                  profileB.Segments(0), targetSegmentB),
+              $"B | Cycle {cycle} | Original traversal")
+
+                check(mmB.WorkZoneAssignments.Count = 2 AndAlso
+              Object.ReferenceEquals(
+                  mmB.WorkZoneAssignments(0), assignmentB),
+              $"B | Cycle {cycle} | Original assignment")
+
+                check(historyB.Redo(),
+              $"B | Cycle {cycle} | Redo")
+
+                check(partB.Geometry.Count = 5 AndAlso
+              Object.ReferenceEquals(
+                  partB.Geometry(0), firstB) AndAlso
+              Object.ReferenceEquals(
+                  partB.Geometry(1), secondB),
+              $"B | Cycle {cycle} | Replacement geometry")
+
+                check(profileB.Entities.SequenceEqual(
+                  resultEntitiesB),
+              $"B | Cycle {cycle} | Replacement membership")
+
+                check(profileB.Segments.SequenceEqual(
+                  resultSegmentsB),
+              $"B | Cycle {cycle} | Replacement traversal")
+
+                check(mmB.WorkZoneAssignments.SequenceEqual(
+                  resultAssignmentsB),
+              $"B | Cycle {cycle} | Replacement assignments")
+
+                check(Object.ReferenceEquals(
+                  profileB.Entities, entitiesB) AndAlso
+              Object.ReferenceEquals(
+                  profileB.Segments, segmentsB),
+              $"B | Cycle {cycle} | Collection identities")
+
+                check(profileB.IsClosed AndAlso
+              profileB.SignedArea = 100.0R AndAlso
+              profileB.ID = 100,
+              $"B | Cycle {cycle} | Profile metadata")
+
+                check(mmB.WorkZoneAssignments.Any(
+                  Function(a) Object.ReferenceEquals(
+                      a, profileAssignmentB)),
+              $"B | Cycle {cycle} | Profile assignment intact")
+
+            Next
+
+            check(historyB.Undo(),
+          "B | Final Undo")
+
+            check(Not historyB.Undo(),
+          "B | Exactly one transaction")
+
+        End If
+
+        '====================================================
+        ' Group C - Independent ManufacturingGeo.
+        '====================================================
+
+        Debug.WriteLine(
+    "----- GROUP C - INDEPENDENT MANUFACTURINGGEO -----")
+
+        Dim sheetC As New JobSheet()
+        Dim partC As New Part()
+        Dim mmC As MM3 = sheetC.ManufacturingModel
+        Dim historyC As New UndoRedoHistory()
+
+        sheetC.Parts.Add(partC)
+        mmC.WorkZones = sheetC.WorkZones
+
+        Dim pathC As New Path2D()
+
+        pathC.Add(
+    New LineSegment2D(
+        New PointD(0.0R, 0.0R),
+        New PointD(10.0R, 0.0R)))
+
+        Dim targetC As New ContourFeature With {
+    .ID = 10,
+    .Path = pathC
+}
+
+        Dim unaffectedC As New ContourFeature With {
+    .ID = 50
+}
+
+        mmC.ManufacturingGeometry.Add(targetC)
+        mmC.ManufacturingGeometry.Add(unaffectedC)
+
+        Dim independentC As Boolean =
+    partC.Features IsNot Nothing AndAlso
+    Not Object.ReferenceEquals(
+        partC.Features, mmC.ManufacturingGeometry)
+
+        If independentC Then
+
+            partC.Features.Add(unaffectedC)
+            partC.Features.Add(targetC)
+
+        End If
+
+        Dim assignmentC As New MM3WorkZoneAssignment With {
+    .Entity = targetC,
+    .WorkZoneIndex = 0
+}
+
+        mmC.WorkZoneAssignments.Add(assignmentC)
+
+        Dim splitC As New List(Of IPathSegment) From {
+    New LineSegment2D(
+        New PointD(0.0R, 0.0R),
+        New PointD(3.0R, 0.0R)),
+    New LineSegment2D(
+        New PointD(3.0R, 0.0R),
+        New PointD(7.0R, 0.0R)),
+    New LineSegment2D(
+        New PointD(7.0R, 0.0R),
+        New PointD(10.0R, 0.0R))
+}
+
+        Dim succeededC As Boolean =
+    SplitGeometryWithUndo(
+        historyC, sheetC, Nothing,
+        targetC, 0, splitC)
+
+        check(succeededC,
+      "C | Split succeeds")
+
+        check(mmC.ManufacturingGeometry.Count = 4,
+      "C | ManufacturingGeo count")
+
+        If succeededC AndAlso
+    mmC.ManufacturingGeometry.Count = 4 Then
+
+            Dim firstC = mmC.ManufacturingGeometry(0)
+            Dim secondC = mmC.ManufacturingGeometry(1)
+            Dim thirdC = mmC.ManufacturingGeometry(2)
+
+            Dim resultFeaturesC =
+        mmC.ManufacturingGeometry.ToList()
+
+            Dim resultAssignmentsC =
+        mmC.WorkZoneAssignments.ToList()
+
+            check(firstC.ID = 10,
+          "C | Original ID retained")
+
+            check(secondC.ID = 51,
+          "C | First allocated ID")
+
+            check(thirdC.ID = 52,
+          "C | Second allocated ID")
+
+            check(mmC.GetNextFeatureID() = 53,
+          "C | Next available feature ID")
+
+            check(Object.ReferenceEquals(
+              mmC.ManufacturingGeometry(3),
+              unaffectedC),
+          "C | Unaffected feature ordering")
+
+            check(mmC.WorkZoneAssignments.Count = 3,
+          "C | Inherited assignment count")
+
+            For Each replacementC As MachiningFeature In New MachiningFeature() {firstC, secondC, thirdC}
+
+                check(mmC.WorkZoneAssignments.Any(
+                  Function(a) Object.ReferenceEquals(
+                      a.Entity, replacementC) AndAlso
+                      a.WorkZoneIndex.HasValue AndAlso
+                        a.WorkZoneIndex.Value = 0),
+              $"C | Feature {replacementC.ID} inherits zone")
+
+            Next
+
+            If independentC Then
+
+                check(partC.Features.Count = 4 AndAlso
+              Object.ReferenceEquals(
+                  partC.Features(0), unaffectedC) AndAlso
+              Object.ReferenceEquals(
+                  partC.Features(1), firstC) AndAlso
+              Object.ReferenceEquals(
+                  partC.Features(2), secondC) AndAlso
+              Object.ReferenceEquals(
+                  partC.Features(3), thirdC),
+              "C | Independent Part.Features ordering")
+
+            End If
+
+            For cycle As Integer = 1 To 3
+
+                check(historyC.Undo(),
+              $"C | Cycle {cycle} | Undo")
+
+                check(mmC.ManufacturingGeometry.Count = 2 AndAlso
+              Object.ReferenceEquals(
+                  mmC.ManufacturingGeometry(0), targetC) AndAlso
+              Object.ReferenceEquals(
+                  mmC.ManufacturingGeometry(1), unaffectedC),
+              $"C | Cycle {cycle} | Original features")
+
+                check(Object.ReferenceEquals(
+                  targetC.Path, pathC),
+              $"C | Cycle {cycle} | Original path")
+
+                check(mmC.WorkZoneAssignments.Count = 1 AndAlso
+              Object.ReferenceEquals(
+                  mmC.WorkZoneAssignments(0), assignmentC),
+              $"C | Cycle {cycle} | Original assignment")
+
+                check(mmC.GetNextFeatureID() = 51,
+              $"C | Cycle {cycle} | Original ID availability")
+
+                If independentC Then
+
+                    check(partC.Features.Count = 2 AndAlso
+                  Object.ReferenceEquals(
+                      partC.Features(0), unaffectedC) AndAlso
+                  Object.ReferenceEquals(
+                      partC.Features(1), targetC),
+                  $"C | Cycle {cycle} | Original Part.Features")
+
+                End If
+
+                check(historyC.Redo(),
+              $"C | Cycle {cycle} | Redo")
+
+                check(mmC.ManufacturingGeometry.SequenceEqual(
+                  resultFeaturesC),
+              $"C | Cycle {cycle} | Replacement references")
+
+                check(mmC.WorkZoneAssignments.SequenceEqual(
+                  resultAssignmentsC),
+              $"C | Cycle {cycle} | Replacement assignments")
+
+                check(firstC.ID = 10 AndAlso
+              secondC.ID = 51 AndAlso
+              thirdC.ID = 52 AndAlso
+              mmC.GetNextFeatureID() = 53,
+              $"C | Cycle {cycle} | IDs preserved")
+
+                If independentC Then
+
+                    check(partC.Features.Count = 4 AndAlso
+                  Object.ReferenceEquals(
+                      partC.Features(0), unaffectedC) AndAlso
+                  Object.ReferenceEquals(
+                      partC.Features(1), firstC) AndAlso
+                  Object.ReferenceEquals(
+                      partC.Features(2), secondC) AndAlso
+                  Object.ReferenceEquals(
+                      partC.Features(3), thirdC),
+                  $"C | Cycle {cycle} | Replacement Part.Features")
+
+                End If
+
+            Next
+
+            check(historyC.Undo(),
+          "C | Final Undo")
+
+            check(Not historyC.Undo(),
+          "C | Exactly one transaction")
+
+        End If
+
+        '====================================================
+        ' Group D - Multi-segment ManufacturingGeo.
+        '====================================================
+
+        Debug.WriteLine(
+    "----- GROUP D - MULTI-SEGMENT MANUFACTURINGGEO -----")
+
+        Dim sheetD As New JobSheet()
+        Dim partD As New Part()
+        Dim mmD As MM3 = sheetD.ManufacturingModel
+        Dim historyD As New UndoRedoHistory()
+
+        sheetD.Parts.Add(partD)
+        mmD.WorkZones = sheetD.WorkZones
+
+        Dim pathD As New Path2D()
+
+        pathD.Add(
+    New LineSegment2D(
+        New PointD(0.0R, 0.0R),
+        New PointD(10.0R, 0.0R)))
+
+        pathD.Add(
+    New LineSegment2D(
+        New PointD(10.0R, 0.0R),
+        New PointD(10.0R, 10.0R)))
+
+        Dim targetD As New ContourFeature With {
+    .ID = 20,
+    .Path = pathD
+}
+
+        mmD.ManufacturingGeometry.Add(targetD)
+
+        Dim independentD As Boolean =
+    partD.Features IsNot Nothing AndAlso
+    Not Object.ReferenceEquals(
+        partD.Features, mmD.ManufacturingGeometry)
+
+        If independentD Then
+            partD.Features.Add(targetD)
+        End If
+
+        Dim assignmentD As New MM3WorkZoneAssignment With {
+    .Entity = targetD,
+    .WorkZoneIndex = 0
+}
+
+        mmD.WorkZoneAssignments.Add(assignmentD)
+
+        Dim nextIDD As Integer = mmD.GetNextFeatureID()
+
+        Dim splitD As New List(Of IPathSegment) From {
+    New LineSegment2D(
+        New PointD(0.0R, 0.0R),
+        New PointD(5.0R, 0.0R)),
+    New LineSegment2D(
+        New PointD(5.0R, 0.0R),
+        New PointD(10.0R, 0.0R))
+}
+
+        Dim succeededD As Boolean =
+    SplitGeometryWithUndo(
+        historyD, sheetD, Nothing,
+        targetD, 0, splitD)
+
+        check(succeededD,
+      "D | Split succeeds")
+
+        If succeededD Then
+
+            Dim resultPathD = targetD.Path
+
+            check(Not Object.ReferenceEquals(
+              resultPathD, pathD),
+          "D | Independent reconstructed path")
+
+            check(resultPathD.Segments.Count() = 3,
+          "D | Reconstructed segment count")
+
+            check(pathD.Segments.Count() = 2,
+          "D | Original path untouched")
+
+            check(Not resultPathD.IsClosed,
+          "D | Open path remains open")
+
+            Dim verifyRetainedD As Action(Of String) =
+        Sub(prefixD As String)
+
+            check(mmD.ManufacturingGeometry.Count = 1 AndAlso
+                  Object.ReferenceEquals(
+                      mmD.ManufacturingGeometry(0), targetD),
+                  prefixD & " | Retained contour identity")
+
+            check(targetD.ID = 20,
+                  prefixD & " | Original ID")
+
+            check(mmD.GetNextFeatureID() = nextIDD,
+                  prefixD & " | No new IDs allocated")
+
+            check(mmD.WorkZoneAssignments.Count = 1 AndAlso
+                  Object.ReferenceEquals(
+                      mmD.WorkZoneAssignments(0), assignmentD),
+                  prefixD & " | Original assignment")
+
+            If independentD Then
+
+                check(partD.Features.Count = 1 AndAlso
+                      Object.ReferenceEquals(
+                          partD.Features(0), targetD),
+                      prefixD & " | Part.Features identity")
+
+            End If
+
+        End Sub
+
+            verifyRetainedD("D | Initial result")
+
+            For cycle As Integer = 1 To 3
+
+                check(historyD.Undo(),
+              $"D | Cycle {cycle} | Undo")
+
+                check(Object.ReferenceEquals(
+                  targetD.Path, pathD),
+              $"D | Cycle {cycle} | Original path")
+
+                verifyRetainedD(
+            $"D | Cycle {cycle} | Undo")
+
+                check(historyD.Redo(),
+              $"D | Cycle {cycle} | Redo")
+
+                check(Object.ReferenceEquals(
+                  targetD.Path, resultPathD),
+              $"D | Cycle {cycle} | Reconstructed path")
+
+                verifyRetainedD(
+            $"D | Cycle {cycle} | Redo")
+
+            Next
+
+            check(historyD.Undo(),
+          "D | Final Undo")
+
+            check(Object.ReferenceEquals(
+              targetD.Path, pathD),
+          "D | Final original path")
+
+            check(Not historyD.Undo(),
+          "D | Exactly one transaction")
+
+        End If
+
+        '====================================================
+        ' Group E - Rejection and history integrity.
+        '====================================================
+
+        Debug.WriteLine(
+    "----- GROUP E - REJECTION AND HISTORY INTEGRITY -----")
+
+        Dim sheetE As New JobSheet()
+        Dim partE As New Part()
+        Dim mmE As MM3 = sheetE.ManufacturingModel
+        Dim historyE As New UndoRedoHistory()
+
+        sheetE.Parts.Add(partE)
+        mmE.WorkZones = sheetE.WorkZones
+
+        Dim targetE As New GeoLine With {
+    .StartPoint = New GeoPoint With {
+        .X = 0.0R, .Y = 0.0R
+    },
+    .EndPoint = New GeoPoint With {
+        .X = 10.0R, .Y = 0.0R
+    }
+}
+
+        partE.Geometry.Add(targetE)
+
+        Dim assignmentE As New MM3WorkZoneAssignment With {
+    .Entity = targetE,
+    .WorkZoneIndex = 0
+}
+
+        mmE.WorkZoneAssignments.Add(assignmentE)
+
+        Dim invalidSplitE As New List(Of IPathSegment) From {
+    New LineSegment2D(
+        New PointD(0.0R, 0.0R),
+        New PointD(4.0R, 0.0R)),
+    New LineSegment2D(
+        New PointD(5.0R, 0.0R),
+        New PointD(10.0R, 0.0R))
+}
+
+        Dim validSplitE As New List(Of IPathSegment) From {
+    New LineSegment2D(
+        New PointD(0.0R, 0.0R),
+        New PointD(5.0R, 0.0R)),
+    New LineSegment2D(
+        New PointD(5.0R, 0.0R),
+        New PointD(10.0R, 0.0R))
+}
+
+        Dim verifyRejectedE As Action(Of String) =
+    Sub(prefixE As String)
+
+        check(partE.Geometry.Count = 1 AndAlso
+              Object.ReferenceEquals(
+                  partE.Geometry(0), targetE),
+              prefixE & " | Original geometry intact")
+
+        check(mmE.WorkZoneAssignments.Count = 1 AndAlso
+              Object.ReferenceEquals(
+                  mmE.WorkZoneAssignments(0), assignmentE),
+              prefixE & " | Original assignment intact")
+
+        check(targetE.StartPoint.X = 0.0R AndAlso
+              targetE.EndPoint.X = 10.0R,
+              prefixE & " | Original endpoints intact")
+
+        check(Not historyE.Undo(),
+              prefixE & " | No Undo entry")
+
+        check(Not historyE.Redo(),
+              prefixE & " | No Redo entry")
+
+    End Sub
+
+        check(Not SplitGeometryWithUndo(
+          historyE, sheetE, Nothing,
+          Nothing, -1, validSplitE),
+      "E | Missing target rejected")
+
+        verifyRejectedE("E | Missing target")
+
+        check(Not SplitGeometryWithUndo(
+          historyE, sheetE, targetE,
+          Nothing, -1, Nothing),
+      "E | Missing replacement segments rejected")
+
+        verifyRejectedE("E | Missing segments")
+
+        check(Not SplitGeometryWithUndo(
+          historyE, sheetE, New GeoLine(),
+          Nothing, -1, validSplitE),
+      "E | Foreign target rejected")
+
+        verifyRejectedE("E | Foreign target")
+
+        check(Not SplitGeometryWithUndo(
+          historyE, sheetE, targetE,
+          Nothing, -1, invalidSplitE),
+      "E | Non-equivalent replacement rejected")
+
+        verifyRejectedE("E | Non-equivalent replacement")
+
+        check(Not SplitGeometryWithUndo(
+          historyE, sheetE, targetE,
+          New ContourFeature(), -1, validSplitE),
+      "E | Mixed target domains rejected")
+
+        verifyRejectedE("E | Mixed target domains")
+
+        '----------------------------------------------------
+        ' Verify recovery after rejected transactions.
+        '----------------------------------------------------
+
+        Dim succeededE As Boolean =
+    SplitGeometryWithUndo(
+        historyE, sheetE, targetE,
+        Nothing, -1, validSplitE)
+
+        check(succeededE,
+      "E | Valid recovery transaction succeeds")
+
+        If succeededE AndAlso partE.Geometry.Count = 2 Then
+
+            Dim resultE = partE.Geometry.ToList()
+
+            check(historyE.Undo(),
+          "E | Recovery Undo succeeds")
+
+            check(partE.Geometry.Count = 1 AndAlso
+          Object.ReferenceEquals(
+              partE.Geometry(0), targetE),
+          "E | Recovery original restored")
+
+            '------------------------------------------------
+            ' A rejected edit must not destroy pending Redo.
+            '------------------------------------------------
+
+            check(Not SplitGeometryWithUndo(
+              historyE, sheetE, targetE,
+              Nothing, -1, invalidSplitE),
+          "E | Invalid edit rejected with pending Redo")
+
+            check(partE.Geometry.Count = 1 AndAlso
+          Object.ReferenceEquals(
+              partE.Geometry(0), targetE),
+          "E | Rejected edit preserves original")
+
+            check(historyE.Redo(),
+          "E | Pending Redo preserved")
+
+            check(partE.Geometry.SequenceEqual(resultE),
+          "E | Redo restores exact replacement references")
+
+            check(historyE.Undo(),
+          "E | Final Undo succeeds")
+
+            check(Not historyE.Undo(),
+          "E | No spurious history entries")
+
+        End If
+
+        Debug.WriteLine("------------------------------------")
+        Debug.WriteLine($"Passed: {passed}")
+        Debug.WriteLine($"Failed: {failed}")
+        Debug.WriteLine("====================================")
+
+    End Sub
 
 End Module

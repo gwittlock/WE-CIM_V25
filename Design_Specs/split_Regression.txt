@@ -1229,10 +1229,10 @@ Exception thrown: 'System.InvalidOperationException' in WE_Eng_25.0.exe
 ToolShapeResolver: Forming tool 'Stage 4 CTG test tool' is invalid without a CTG file.
 PASS | CTG - missing Forming filename rejected
 Exception thrown: 'System.IO.FileNotFoundException' in WE_Eng_25.0.exe
-ToolShapeResolver: CTG file not found: C:\Users\gwitt\AppData\Local\Temp\WE-CIM-CTG-c678f5bc05a542d09f8aec750a0f9d13\missing.ctg
+ToolShapeResolver: CTG file not found: C:\Users\gwitt\AppData\Local\Temp\WE-CIM-CTG-f7d4d938b30e4ed98b421b6aea5d3e5b\missing.ctg
 PASS | CTG - nonexistent file rejected
 Exception thrown: 'System.IO.FileNotFoundException' in WE_Eng_25.0.exe
-ToolShapeResolver: CTG file not found: C:\Users\gwitt\AppData\Local\Temp\WE-CIM-CTG-c678f5bc05a542d09f8aec750a0f9d13\missing.ctg
+ToolShapeResolver: CTG file not found: C:\Users\gwitt\AppData\Local\Temp\WE-CIM-CTG-f7d4d938b30e4ed98b421b6aea5d3e5b\missing.ctg
 PASS | CTG - invalid candidate never matched
 PASS | CTG - original application data restored
 PASS | CTG - temporary fixture directory removed
@@ -3503,6 +3503,8 @@ PASS | Reversed negative slope quarter | Expected=0.25000000000000 | Actual=0.25
 PASS | Reversed negative slope midpoint | Expected=0.50000000000000 | Actual=0.50000000000000
 PASS | Reversed negative slope three quarters | Expected=0.75000000000000 | Actual=0.75000000000000
 PASS | Negative coordinates quarter | Expected=0.25000000000000 | Actual=0.25000000000000
+The thread 0x2fe0 has exited with code 0 (0x0).
+The thread 0x5138 has exited with code 0 (0x0).
 PASS | Negative coordinates midpoint | Expected=0.50000000000000 | Actual=0.50000000000000
 PASS | Negative coordinates three quarters | Expected=0.75000000000000 | Actual=0.75000000000000
 PASS | Before start | Expected=-0.50000000000000 | Actual=-0.50000000000000
@@ -5426,14 +5428,12 @@ PASS: CW Translated | Original angles unchanged.
 PASS: CW Translated | Original direction unchanged.
 PASS: CW Translated | Original length unchanged.
 PASS: CW Translated | Original association unchanged.
-The thread 0xbdc has exited with code 0 (0x0).
 PASS: CW Translated | Original selection and hover unchanged.
 PASS: CW Translated | Original endpoint coordinates unchanged.
 ----------------------------------------
 Passed: 400
 Failed: 0
 ========================================
-The thread 0x20b0 has exited with code 0 (0x0).
 
 ========================================
 SPLIT PARTGEO CIRCLE CONSTRUCTION
@@ -212419,5 +212419,720 @@ PASS | Type=Circle | Clockwise=True | Reversed=True | Closed=True | Split=2 | In
 Configurations: 24
 Rejection/recovery cycles: 620
 Passed: 38539
+Failed: 0
+====================================
+===== SPLIT WORKZONE INHERITANCE TEST =====
+PASS | PartGeo | Zone=1 | Preparation succeeds
+PASS | PartGeo | Zone=1 | Prepared collection exists
+PASS | PartGeo | Zone=1 | Independent collection
+PASS | PartGeo | Zone=1 | Prepared assignment count
+PASS | PartGeo | Zone=1 | Preceding assignment preserved
+PASS | PartGeo | Zone=1 | Following assignment preserved
+PASS | PartGeo | Zone=1 | Replacement assignment exists 0
+PASS | PartGeo | Zone=1 | Replacement reference 0
+PASS | PartGeo | Zone=1 | Inherited WorkZone 0
+PASS | PartGeo | Zone=1 | Independent assignment object 0
+PASS | PartGeo | Zone=1 | Replacement assignment exists 1
+PASS | PartGeo | Zone=1 | Replacement reference 1
+PASS | PartGeo | Zone=1 | Inherited WorkZone 1
+PASS | PartGeo | Zone=1 | Independent assignment object 1
+PASS | PartGeo | Zone=1 | Replacement assignment exists 2
+PASS | PartGeo | Zone=1 | Replacement reference 2
+PASS | PartGeo | Zone=1 | Inherited WorkZone 2
+PASS | PartGeo | Zone=1 | Independent assignment object 2
+PASS | PartGeo | Zone=1 | Original reference removed
+PASS | PartGeo | Zone=1 | Original collection count preserved
+PASS | PartGeo | Zone=1 | Original preceding reference preserved
+PASS | PartGeo | Zone=1 | Original assignment reference preserved
+PASS | PartGeo | Zone=1 | Original following reference preserved
+PASS | PartGeo | Zone=1 | Original entity reference preserved
+PASS | PartGeo | Zone=1 | Original WorkZone preserved
+PASS | PartGeo | Zone=2 | Preparation succeeds
+PASS | PartGeo | Zone=2 | Prepared collection exists
+PASS | PartGeo | Zone=2 | Independent collection
+PASS | PartGeo | Zone=2 | Prepared assignment count
+PASS | PartGeo | Zone=2 | Preceding assignment preserved
+PASS | PartGeo | Zone=2 | Following assignment preserved
+PASS | PartGeo | Zone=2 | Replacement assignment exists 0
+PASS | PartGeo | Zone=2 | Replacement reference 0
+PASS | PartGeo | Zone=2 | Inherited WorkZone 0
+PASS | PartGeo | Zone=2 | Independent assignment object 0
+PASS | PartGeo | Zone=2 | Replacement assignment exists 1
+PASS | PartGeo | Zone=2 | Replacement reference 1
+PASS | PartGeo | Zone=2 | Inherited WorkZone 1
+PASS | PartGeo | Zone=2 | Independent assignment object 1
+PASS | PartGeo | Zone=2 | Replacement assignment exists 2
+PASS | PartGeo | Zone=2 | Replacement reference 2
+PASS | PartGeo | Zone=2 | Inherited WorkZone 2
+PASS | PartGeo | Zone=2 | Independent assignment object 2
+PASS | PartGeo | Zone=2 | Original reference removed
+PASS | PartGeo | Zone=2 | Original collection count preserved
+PASS | PartGeo | Zone=2 | Original preceding reference preserved
+PASS | PartGeo | Zone=2 | Original assignment reference preserved
+PASS | PartGeo | Zone=2 | Original following reference preserved
+PASS | PartGeo | Zone=2 | Original entity reference preserved
+PASS | PartGeo | Zone=2 | Original WorkZone preserved
+PASS | PartGeo | Zone=3 | Preparation succeeds
+PASS | PartGeo | Zone=3 | Prepared collection exists
+PASS | PartGeo | Zone=3 | Independent collection
+PASS | PartGeo | Zone=3 | Prepared assignment count
+PASS | PartGeo | Zone=3 | Preceding assignment preserved
+PASS | PartGeo | Zone=3 | Following assignment preserved
+PASS | PartGeo | Zone=3 | Replacement assignment exists 0
+PASS | PartGeo | Zone=3 | Replacement reference 0
+PASS | PartGeo | Zone=3 | Inherited WorkZone 0
+PASS | PartGeo | Zone=3 | Independent assignment object 0
+PASS | PartGeo | Zone=3 | Replacement assignment exists 1
+PASS | PartGeo | Zone=3 | Replacement reference 1
+PASS | PartGeo | Zone=3 | Inherited WorkZone 1
+PASS | PartGeo | Zone=3 | Independent assignment object 1
+PASS | PartGeo | Zone=3 | Replacement assignment exists 2
+PASS | PartGeo | Zone=3 | Replacement reference 2
+PASS | PartGeo | Zone=3 | Inherited WorkZone 2
+PASS | PartGeo | Zone=3 | Independent assignment object 2
+PASS | PartGeo | Zone=3 | Original reference removed
+PASS | PartGeo | Zone=3 | Original collection count preserved
+PASS | PartGeo | Zone=3 | Original preceding reference preserved
+PASS | PartGeo | Zone=3 | Original assignment reference preserved
+PASS | PartGeo | Zone=3 | Original following reference preserved
+PASS | PartGeo | Zone=3 | Original entity reference preserved
+PASS | PartGeo | Zone=3 | Original WorkZone preserved
+PASS | PartGeo | Zone=Nothing | Preparation succeeds
+PASS | PartGeo | Zone=Nothing | Prepared collection exists
+PASS | PartGeo | Zone=Nothing | Independent collection
+PASS | PartGeo | Zone=Nothing | Prepared assignment count
+PASS | PartGeo | Zone=Nothing | Preceding assignment preserved
+PASS | PartGeo | Zone=Nothing | Following assignment preserved
+PASS | PartGeo | Zone=Nothing | Replacement assignment exists 0
+PASS | PartGeo | Zone=Nothing | Replacement reference 0
+PASS | PartGeo | Zone=Nothing | Inherited WorkZone 0
+PASS | PartGeo | Zone=Nothing | Independent assignment object 0
+PASS | PartGeo | Zone=Nothing | Replacement assignment exists 1
+PASS | PartGeo | Zone=Nothing | Replacement reference 1
+PASS | PartGeo | Zone=Nothing | Inherited WorkZone 1
+PASS | PartGeo | Zone=Nothing | Independent assignment object 1
+PASS | PartGeo | Zone=Nothing | Replacement assignment exists 2
+PASS | PartGeo | Zone=Nothing | Replacement reference 2
+PASS | PartGeo | Zone=Nothing | Inherited WorkZone 2
+PASS | PartGeo | Zone=Nothing | Independent assignment object 2
+PASS | PartGeo | Zone=Nothing | Original reference removed
+PASS | PartGeo | Zone=Nothing | Original collection count preserved
+PASS | PartGeo | Zone=Nothing | Original preceding reference preserved
+PASS | PartGeo | Zone=Nothing | Original assignment reference preserved
+PASS | PartGeo | Zone=Nothing | Original following reference preserved
+PASS | PartGeo | Zone=Nothing | Original entity reference preserved
+PASS | PartGeo | Zone=Nothing | Original WorkZone preserved
+PASS | PartGeo | Missing original assignment accepted
+PASS | PartGeo | No replacement assignments created
+PASS | PartGeo | Unaffected preceding assignment preserved
+PASS | PartGeo | Unaffected following assignment preserved
+PASS | PartGeo | Unassigned source collection preserved
+PASS | PartGeo | Missing assignments | Rejected
+PASS | PartGeo | Missing assignments | Output cleared
+PASS | PartGeo | Missing assignments | Valid recovery succeeds
+PASS | PartGeo | Missing assignments | Recovery assignment count
+PASS | PartGeo | Missing assignments | Recovered replacement 0
+PASS | PartGeo | Missing assignments | Recovered replacement 1
+PASS | PartGeo | Missing assignments | Recovered replacement 2
+PASS | PartGeo | Missing assignments | Valid source collection preserved
+PASS | PartGeo | Missing assignments | Valid original assignment preserved
+PASS | PartGeo | Missing original | Rejected
+PASS | PartGeo | Missing original | Output cleared
+PASS | PartGeo | Missing original | Source count preserved
+PASS | PartGeo | Missing original | Assignment reference preserved 0
+PASS | PartGeo | Missing original | Entity reference preserved 0
+PASS | PartGeo | Missing original | WorkZone preserved 0
+PASS | PartGeo | Missing original | Assignment reference preserved 1
+PASS | PartGeo | Missing original | Entity reference preserved 1
+PASS | PartGeo | Missing original | WorkZone preserved 1
+PASS | PartGeo | Missing original | Assignment reference preserved 2
+PASS | PartGeo | Missing original | Entity reference preserved 2
+PASS | PartGeo | Missing original | WorkZone preserved 2
+PASS | PartGeo | Missing original | Valid recovery succeeds
+PASS | PartGeo | Missing original | Recovery assignment count
+PASS | PartGeo | Missing original | Recovered replacement 0
+PASS | PartGeo | Missing original | Recovered replacement 1
+PASS | PartGeo | Missing original | Recovered replacement 2
+PASS | PartGeo | Missing original | Valid source collection preserved
+PASS | PartGeo | Missing original | Valid original assignment preserved
+PASS | PartGeo | Missing replacements | Rejected
+PASS | PartGeo | Missing replacements | Output cleared
+PASS | PartGeo | Missing replacements | Source count preserved
+PASS | PartGeo | Missing replacements | Assignment reference preserved 0
+PASS | PartGeo | Missing replacements | Entity reference preserved 0
+PASS | PartGeo | Missing replacements | WorkZone preserved 0
+PASS | PartGeo | Missing replacements | Assignment reference preserved 1
+PASS | PartGeo | Missing replacements | Entity reference preserved 1
+PASS | PartGeo | Missing replacements | WorkZone preserved 1
+PASS | PartGeo | Missing replacements | Assignment reference preserved 2
+PASS | PartGeo | Missing replacements | Entity reference preserved 2
+PASS | PartGeo | Missing replacements | WorkZone preserved 2
+PASS | PartGeo | Missing replacements | Valid recovery succeeds
+PASS | PartGeo | Missing replacements | Recovery assignment count
+PASS | PartGeo | Missing replacements | Recovered replacement 0
+PASS | PartGeo | Missing replacements | Recovered replacement 1
+PASS | PartGeo | Missing replacements | Recovered replacement 2
+PASS | PartGeo | Missing replacements | Valid source collection preserved
+PASS | PartGeo | Missing replacements | Valid original assignment preserved
+PASS | PartGeo | Empty replacements | Rejected
+PASS | PartGeo | Empty replacements | Output cleared
+PASS | PartGeo | Empty replacements | Source count preserved
+PASS | PartGeo | Empty replacements | Assignment reference preserved 0
+PASS | PartGeo | Empty replacements | Entity reference preserved 0
+PASS | PartGeo | Empty replacements | WorkZone preserved 0
+PASS | PartGeo | Empty replacements | Assignment reference preserved 1
+PASS | PartGeo | Empty replacements | Entity reference preserved 1
+PASS | PartGeo | Empty replacements | WorkZone preserved 1
+PASS | PartGeo | Empty replacements | Assignment reference preserved 2
+PASS | PartGeo | Empty replacements | Entity reference preserved 2
+PASS | PartGeo | Empty replacements | WorkZone preserved 2
+PASS | PartGeo | Empty replacements | Valid recovery succeeds
+PASS | PartGeo | Empty replacements | Recovery assignment count
+PASS | PartGeo | Empty replacements | Recovered replacement 0
+PASS | PartGeo | Empty replacements | Recovered replacement 1
+PASS | PartGeo | Empty replacements | Recovered replacement 2
+PASS | PartGeo | Empty replacements | Valid source collection preserved
+PASS | PartGeo | Empty replacements | Valid original assignment preserved
+PASS | PartGeo | Single replacement | Rejected
+PASS | PartGeo | Single replacement | Output cleared
+PASS | PartGeo | Single replacement | Source count preserved
+PASS | PartGeo | Single replacement | Assignment reference preserved 0
+PASS | PartGeo | Single replacement | Entity reference preserved 0
+PASS | PartGeo | Single replacement | WorkZone preserved 0
+PASS | PartGeo | Single replacement | Assignment reference preserved 1
+PASS | PartGeo | Single replacement | Entity reference preserved 1
+PASS | PartGeo | Single replacement | WorkZone preserved 1
+PASS | PartGeo | Single replacement | Assignment reference preserved 2
+PASS | PartGeo | Single replacement | Entity reference preserved 2
+PASS | PartGeo | Single replacement | WorkZone preserved 2
+PASS | PartGeo | Single replacement | Valid recovery succeeds
+PASS | PartGeo | Single replacement | Recovery assignment count
+PASS | PartGeo | Single replacement | Recovered replacement 0
+PASS | PartGeo | Single replacement | Recovered replacement 1
+PASS | PartGeo | Single replacement | Recovered replacement 2
+PASS | PartGeo | Single replacement | Valid source collection preserved
+PASS | PartGeo | Single replacement | Valid original assignment preserved
+PASS | PartGeo | Missing replacement entity | Rejected
+PASS | PartGeo | Missing replacement entity | Output cleared
+PASS | PartGeo | Missing replacement entity | Source count preserved
+PASS | PartGeo | Missing replacement entity | Assignment reference preserved 0
+PASS | PartGeo | Missing replacement entity | Entity reference preserved 0
+PASS | PartGeo | Missing replacement entity | WorkZone preserved 0
+PASS | PartGeo | Missing replacement entity | Assignment reference preserved 1
+PASS | PartGeo | Missing replacement entity | Entity reference preserved 1
+PASS | PartGeo | Missing replacement entity | WorkZone preserved 1
+PASS | PartGeo | Missing replacement entity | Assignment reference preserved 2
+PASS | PartGeo | Missing replacement entity | Entity reference preserved 2
+PASS | PartGeo | Missing replacement entity | WorkZone preserved 2
+PASS | PartGeo | Missing replacement entity | Valid recovery succeeds
+PASS | PartGeo | Missing replacement entity | Recovery assignment count
+PASS | PartGeo | Missing replacement entity | Recovered replacement 0
+PASS | PartGeo | Missing replacement entity | Recovered replacement 1
+PASS | PartGeo | Missing replacement entity | Recovered replacement 2
+PASS | PartGeo | Missing replacement entity | Valid source collection preserved
+PASS | PartGeo | Missing replacement entity | Valid original assignment preserved
+PASS | PartGeo | Original included as replacement | Rejected
+PASS | PartGeo | Original included as replacement | Output cleared
+PASS | PartGeo | Original included as replacement | Source count preserved
+PASS | PartGeo | Original included as replacement | Assignment reference preserved 0
+PASS | PartGeo | Original included as replacement | Entity reference preserved 0
+PASS | PartGeo | Original included as replacement | WorkZone preserved 0
+PASS | PartGeo | Original included as replacement | Assignment reference preserved 1
+PASS | PartGeo | Original included as replacement | Entity reference preserved 1
+PASS | PartGeo | Original included as replacement | WorkZone preserved 1
+PASS | PartGeo | Original included as replacement | Assignment reference preserved 2
+PASS | PartGeo | Original included as replacement | Entity reference preserved 2
+PASS | PartGeo | Original included as replacement | WorkZone preserved 2
+PASS | PartGeo | Original included as replacement | Valid recovery succeeds
+PASS | PartGeo | Original included as replacement | Recovery assignment count
+PASS | PartGeo | Original included as replacement | Recovered replacement 0
+PASS | PartGeo | Original included as replacement | Recovered replacement 1
+PASS | PartGeo | Original included as replacement | Recovered replacement 2
+PASS | PartGeo | Original included as replacement | Valid source collection preserved
+PASS | PartGeo | Original included as replacement | Valid original assignment preserved
+PASS | PartGeo | Duplicate replacement reference | Rejected
+PASS | PartGeo | Duplicate replacement reference | Output cleared
+PASS | PartGeo | Duplicate replacement reference | Source count preserved
+PASS | PartGeo | Duplicate replacement reference | Assignment reference preserved 0
+PASS | PartGeo | Duplicate replacement reference | Entity reference preserved 0
+PASS | PartGeo | Duplicate replacement reference | WorkZone preserved 0
+PASS | PartGeo | Duplicate replacement reference | Assignment reference preserved 1
+PASS | PartGeo | Duplicate replacement reference | Entity reference preserved 1
+PASS | PartGeo | Duplicate replacement reference | WorkZone preserved 1
+PASS | PartGeo | Duplicate replacement reference | Assignment reference preserved 2
+PASS | PartGeo | Duplicate replacement reference | Entity reference preserved 2
+PASS | PartGeo | Duplicate replacement reference | WorkZone preserved 2
+PASS | PartGeo | Duplicate replacement reference | Valid recovery succeeds
+PASS | PartGeo | Duplicate replacement reference | Recovery assignment count
+PASS | PartGeo | Duplicate replacement reference | Recovered replacement 0
+PASS | PartGeo | Duplicate replacement reference | Recovered replacement 1
+PASS | PartGeo | Duplicate replacement reference | Recovered replacement 2
+PASS | PartGeo | Duplicate replacement reference | Valid source collection preserved
+PASS | PartGeo | Duplicate replacement reference | Valid original assignment preserved
+PASS | PartGeo | Missing assignment object | Rejected
+PASS | PartGeo | Missing assignment object | Output cleared
+PASS | PartGeo | Missing assignment object | Source count preserved
+PASS | PartGeo | Missing assignment object | Assignment reference preserved 0
+PASS | PartGeo | Missing assignment object | Entity reference preserved 0
+PASS | PartGeo | Missing assignment object | WorkZone preserved 0
+PASS | PartGeo | Missing assignment object | Assignment reference preserved 1
+PASS | PartGeo | Missing assignment object | Entity reference preserved 1
+PASS | PartGeo | Missing assignment object | WorkZone preserved 1
+PASS | PartGeo | Missing assignment object | Assignment reference preserved 2
+PASS | PartGeo | Missing assignment object | Entity reference preserved 2
+PASS | PartGeo | Missing assignment object | WorkZone preserved 2
+PASS | PartGeo | Missing assignment object | Assignment reference preserved 3
+PASS | PartGeo | Missing assignment object | Valid recovery succeeds
+PASS | PartGeo | Missing assignment object | Recovery assignment count
+PASS | PartGeo | Missing assignment object | Recovered replacement 0
+PASS | PartGeo | Missing assignment object | Recovered replacement 1
+PASS | PartGeo | Missing assignment object | Recovered replacement 2
+PASS | PartGeo | Missing assignment object | Valid source collection preserved
+PASS | PartGeo | Missing assignment object | Valid original assignment preserved
+PASS | PartGeo | Missing assigned entity | Rejected
+PASS | PartGeo | Missing assigned entity | Output cleared
+PASS | PartGeo | Missing assigned entity | Source count preserved
+PASS | PartGeo | Missing assigned entity | Assignment reference preserved 0
+PASS | PartGeo | Missing assigned entity | Entity reference preserved 0
+PASS | PartGeo | Missing assigned entity | WorkZone preserved 0
+PASS | PartGeo | Missing assigned entity | Assignment reference preserved 1
+PASS | PartGeo | Missing assigned entity | Entity reference preserved 1
+PASS | PartGeo | Missing assigned entity | WorkZone preserved 1
+PASS | PartGeo | Missing assigned entity | Assignment reference preserved 2
+PASS | PartGeo | Missing assigned entity | Entity reference preserved 2
+PASS | PartGeo | Missing assigned entity | WorkZone preserved 2
+PASS | PartGeo | Missing assigned entity | Assignment reference preserved 3
+PASS | PartGeo | Missing assigned entity | Entity reference preserved 3
+PASS | PartGeo | Missing assigned entity | WorkZone preserved 3
+PASS | PartGeo | Missing assigned entity | Valid recovery succeeds
+PASS | PartGeo | Missing assigned entity | Recovery assignment count
+PASS | PartGeo | Missing assigned entity | Recovered replacement 0
+PASS | PartGeo | Missing assigned entity | Recovered replacement 1
+PASS | PartGeo | Missing assigned entity | Recovered replacement 2
+PASS | PartGeo | Missing assigned entity | Valid source collection preserved
+PASS | PartGeo | Missing assigned entity | Valid original assignment preserved
+PASS | PartGeo | Duplicate original assignment | Rejected
+PASS | PartGeo | Duplicate original assignment | Output cleared
+PASS | PartGeo | Duplicate original assignment | Source count preserved
+PASS | PartGeo | Duplicate original assignment | Assignment reference preserved 0
+PASS | PartGeo | Duplicate original assignment | Entity reference preserved 0
+PASS | PartGeo | Duplicate original assignment | WorkZone preserved 0
+PASS | PartGeo | Duplicate original assignment | Assignment reference preserved 1
+PASS | PartGeo | Duplicate original assignment | Entity reference preserved 1
+PASS | PartGeo | Duplicate original assignment | WorkZone preserved 1
+PASS | PartGeo | Duplicate original assignment | Assignment reference preserved 2
+PASS | PartGeo | Duplicate original assignment | Entity reference preserved 2
+PASS | PartGeo | Duplicate original assignment | WorkZone preserved 2
+PASS | PartGeo | Duplicate original assignment | Assignment reference preserved 3
+PASS | PartGeo | Duplicate original assignment | Entity reference preserved 3
+PASS | PartGeo | Duplicate original assignment | WorkZone preserved 3
+PASS | PartGeo | Duplicate original assignment | Valid recovery succeeds
+PASS | PartGeo | Duplicate original assignment | Recovery assignment count
+PASS | PartGeo | Duplicate original assignment | Recovered replacement 0
+PASS | PartGeo | Duplicate original assignment | Recovered replacement 1
+PASS | PartGeo | Duplicate original assignment | Recovered replacement 2
+PASS | PartGeo | Duplicate original assignment | Valid source collection preserved
+PASS | PartGeo | Duplicate original assignment | Valid original assignment preserved
+PASS | PartGeo | Replacement already assigned | Rejected
+PASS | PartGeo | Replacement already assigned | Output cleared
+PASS | PartGeo | Replacement already assigned | Source count preserved
+PASS | PartGeo | Replacement already assigned | Assignment reference preserved 0
+PASS | PartGeo | Replacement already assigned | Entity reference preserved 0
+PASS | PartGeo | Replacement already assigned | WorkZone preserved 0
+PASS | PartGeo | Replacement already assigned | Assignment reference preserved 1
+PASS | PartGeo | Replacement already assigned | Entity reference preserved 1
+PASS | PartGeo | Replacement already assigned | WorkZone preserved 1
+PASS | PartGeo | Replacement already assigned | Assignment reference preserved 2
+PASS | PartGeo | Replacement already assigned | Entity reference preserved 2
+PASS | PartGeo | Replacement already assigned | WorkZone preserved 2
+PASS | PartGeo | Replacement already assigned | Assignment reference preserved 3
+PASS | PartGeo | Replacement already assigned | Entity reference preserved 3
+PASS | PartGeo | Replacement already assigned | WorkZone preserved 3
+PASS | PartGeo | Replacement already assigned | Valid recovery succeeds
+PASS | PartGeo | Replacement already assigned | Recovery assignment count
+PASS | PartGeo | Replacement already assigned | Recovered replacement 0
+PASS | PartGeo | Replacement already assigned | Recovered replacement 1
+PASS | PartGeo | Replacement already assigned | Recovered replacement 2
+PASS | PartGeo | Replacement already assigned | Valid source collection preserved
+PASS | PartGeo | Replacement already assigned | Valid original assignment preserved
+PASS | PartGeo | Replacement already explicitly unassigned | Rejected
+PASS | PartGeo | Replacement already explicitly unassigned | Output cleared
+PASS | PartGeo | Replacement already explicitly unassigned | Source count preserved
+PASS | PartGeo | Replacement already explicitly unassigned | Assignment reference preserved 0
+PASS | PartGeo | Replacement already explicitly unassigned | Entity reference preserved 0
+PASS | PartGeo | Replacement already explicitly unassigned | WorkZone preserved 0
+PASS | PartGeo | Replacement already explicitly unassigned | Assignment reference preserved 1
+PASS | PartGeo | Replacement already explicitly unassigned | Entity reference preserved 1
+PASS | PartGeo | Replacement already explicitly unassigned | WorkZone preserved 1
+PASS | PartGeo | Replacement already explicitly unassigned | Assignment reference preserved 2
+PASS | PartGeo | Replacement already explicitly unassigned | Entity reference preserved 2
+PASS | PartGeo | Replacement already explicitly unassigned | WorkZone preserved 2
+PASS | PartGeo | Replacement already explicitly unassigned | Assignment reference preserved 3
+PASS | PartGeo | Replacement already explicitly unassigned | Entity reference preserved 3
+PASS | PartGeo | Replacement already explicitly unassigned | WorkZone preserved 3
+PASS | PartGeo | Replacement already explicitly unassigned | Valid recovery succeeds
+PASS | PartGeo | Replacement already explicitly unassigned | Recovery assignment count
+PASS | PartGeo | Replacement already explicitly unassigned | Recovered replacement 0
+PASS | PartGeo | Replacement already explicitly unassigned | Recovered replacement 1
+PASS | PartGeo | Replacement already explicitly unassigned | Recovered replacement 2
+PASS | PartGeo | Replacement already explicitly unassigned | Valid source collection preserved
+PASS | PartGeo | Replacement already explicitly unassigned | Valid original assignment preserved
+PASS | ManufacturingGeo | Zone=1 | Preparation succeeds
+PASS | ManufacturingGeo | Zone=1 | Prepared collection exists
+PASS | ManufacturingGeo | Zone=1 | Independent collection
+PASS | ManufacturingGeo | Zone=1 | Prepared assignment count
+PASS | ManufacturingGeo | Zone=1 | Preceding assignment preserved
+PASS | ManufacturingGeo | Zone=1 | Following assignment preserved
+PASS | ManufacturingGeo | Zone=1 | Replacement assignment exists 0
+PASS | ManufacturingGeo | Zone=1 | Replacement reference 0
+PASS | ManufacturingGeo | Zone=1 | Inherited WorkZone 0
+PASS | ManufacturingGeo | Zone=1 | Independent assignment object 0
+PASS | ManufacturingGeo | Zone=1 | Replacement assignment exists 1
+PASS | ManufacturingGeo | Zone=1 | Replacement reference 1
+PASS | ManufacturingGeo | Zone=1 | Inherited WorkZone 1
+PASS | ManufacturingGeo | Zone=1 | Independent assignment object 1
+PASS | ManufacturingGeo | Zone=1 | Replacement assignment exists 2
+PASS | ManufacturingGeo | Zone=1 | Replacement reference 2
+PASS | ManufacturingGeo | Zone=1 | Inherited WorkZone 2
+PASS | ManufacturingGeo | Zone=1 | Independent assignment object 2
+PASS | ManufacturingGeo | Zone=1 | Original reference removed
+PASS | ManufacturingGeo | Zone=1 | Original collection count preserved
+PASS | ManufacturingGeo | Zone=1 | Original preceding reference preserved
+PASS | ManufacturingGeo | Zone=1 | Original assignment reference preserved
+PASS | ManufacturingGeo | Zone=1 | Original following reference preserved
+PASS | ManufacturingGeo | Zone=1 | Original entity reference preserved
+PASS | ManufacturingGeo | Zone=1 | Original WorkZone preserved
+PASS | ManufacturingGeo | Zone=2 | Preparation succeeds
+PASS | ManufacturingGeo | Zone=2 | Prepared collection exists
+PASS | ManufacturingGeo | Zone=2 | Independent collection
+PASS | ManufacturingGeo | Zone=2 | Prepared assignment count
+PASS | ManufacturingGeo | Zone=2 | Preceding assignment preserved
+PASS | ManufacturingGeo | Zone=2 | Following assignment preserved
+PASS | ManufacturingGeo | Zone=2 | Replacement assignment exists 0
+PASS | ManufacturingGeo | Zone=2 | Replacement reference 0
+PASS | ManufacturingGeo | Zone=2 | Inherited WorkZone 0
+PASS | ManufacturingGeo | Zone=2 | Independent assignment object 0
+PASS | ManufacturingGeo | Zone=2 | Replacement assignment exists 1
+PASS | ManufacturingGeo | Zone=2 | Replacement reference 1
+PASS | ManufacturingGeo | Zone=2 | Inherited WorkZone 1
+PASS | ManufacturingGeo | Zone=2 | Independent assignment object 1
+PASS | ManufacturingGeo | Zone=2 | Replacement assignment exists 2
+PASS | ManufacturingGeo | Zone=2 | Replacement reference 2
+PASS | ManufacturingGeo | Zone=2 | Inherited WorkZone 2
+PASS | ManufacturingGeo | Zone=2 | Independent assignment object 2
+PASS | ManufacturingGeo | Zone=2 | Original reference removed
+PASS | ManufacturingGeo | Zone=2 | Original collection count preserved
+PASS | ManufacturingGeo | Zone=2 | Original preceding reference preserved
+PASS | ManufacturingGeo | Zone=2 | Original assignment reference preserved
+PASS | ManufacturingGeo | Zone=2 | Original following reference preserved
+PASS | ManufacturingGeo | Zone=2 | Original entity reference preserved
+PASS | ManufacturingGeo | Zone=2 | Original WorkZone preserved
+PASS | ManufacturingGeo | Zone=3 | Preparation succeeds
+PASS | ManufacturingGeo | Zone=3 | Prepared collection exists
+PASS | ManufacturingGeo | Zone=3 | Independent collection
+PASS | ManufacturingGeo | Zone=3 | Prepared assignment count
+PASS | ManufacturingGeo | Zone=3 | Preceding assignment preserved
+PASS | ManufacturingGeo | Zone=3 | Following assignment preserved
+PASS | ManufacturingGeo | Zone=3 | Replacement assignment exists 0
+PASS | ManufacturingGeo | Zone=3 | Replacement reference 0
+PASS | ManufacturingGeo | Zone=3 | Inherited WorkZone 0
+PASS | ManufacturingGeo | Zone=3 | Independent assignment object 0
+PASS | ManufacturingGeo | Zone=3 | Replacement assignment exists 1
+PASS | ManufacturingGeo | Zone=3 | Replacement reference 1
+PASS | ManufacturingGeo | Zone=3 | Inherited WorkZone 1
+PASS | ManufacturingGeo | Zone=3 | Independent assignment object 1
+PASS | ManufacturingGeo | Zone=3 | Replacement assignment exists 2
+PASS | ManufacturingGeo | Zone=3 | Replacement reference 2
+PASS | ManufacturingGeo | Zone=3 | Inherited WorkZone 2
+PASS | ManufacturingGeo | Zone=3 | Independent assignment object 2
+PASS | ManufacturingGeo | Zone=3 | Original reference removed
+PASS | ManufacturingGeo | Zone=3 | Original collection count preserved
+PASS | ManufacturingGeo | Zone=3 | Original preceding reference preserved
+PASS | ManufacturingGeo | Zone=3 | Original assignment reference preserved
+PASS | ManufacturingGeo | Zone=3 | Original following reference preserved
+PASS | ManufacturingGeo | Zone=3 | Original entity reference preserved
+PASS | ManufacturingGeo | Zone=3 | Original WorkZone preserved
+PASS | ManufacturingGeo | Zone=Nothing | Preparation succeeds
+PASS | ManufacturingGeo | Zone=Nothing | Prepared collection exists
+PASS | ManufacturingGeo | Zone=Nothing | Independent collection
+PASS | ManufacturingGeo | Zone=Nothing | Prepared assignment count
+PASS | ManufacturingGeo | Zone=Nothing | Preceding assignment preserved
+PASS | ManufacturingGeo | Zone=Nothing | Following assignment preserved
+PASS | ManufacturingGeo | Zone=Nothing | Replacement assignment exists 0
+PASS | ManufacturingGeo | Zone=Nothing | Replacement reference 0
+PASS | ManufacturingGeo | Zone=Nothing | Inherited WorkZone 0
+PASS | ManufacturingGeo | Zone=Nothing | Independent assignment object 0
+PASS | ManufacturingGeo | Zone=Nothing | Replacement assignment exists 1
+PASS | ManufacturingGeo | Zone=Nothing | Replacement reference 1
+PASS | ManufacturingGeo | Zone=Nothing | Inherited WorkZone 1
+PASS | ManufacturingGeo | Zone=Nothing | Independent assignment object 1
+PASS | ManufacturingGeo | Zone=Nothing | Replacement assignment exists 2
+PASS | ManufacturingGeo | Zone=Nothing | Replacement reference 2
+PASS | ManufacturingGeo | Zone=Nothing | Inherited WorkZone 2
+PASS | ManufacturingGeo | Zone=Nothing | Independent assignment object 2
+PASS | ManufacturingGeo | Zone=Nothing | Original reference removed
+PASS | ManufacturingGeo | Zone=Nothing | Original collection count preserved
+PASS | ManufacturingGeo | Zone=Nothing | Original preceding reference preserved
+PASS | ManufacturingGeo | Zone=Nothing | Original assignment reference preserved
+PASS | ManufacturingGeo | Zone=Nothing | Original following reference preserved
+PASS | ManufacturingGeo | Zone=Nothing | Original entity reference preserved
+PASS | ManufacturingGeo | Zone=Nothing | Original WorkZone preserved
+PASS | ManufacturingGeo | Missing original assignment accepted
+PASS | ManufacturingGeo | No replacement assignments created
+PASS | ManufacturingGeo | Unaffected preceding assignment preserved
+PASS | ManufacturingGeo | Unaffected following assignment preserved
+PASS | ManufacturingGeo | Unassigned source collection preserved
+PASS | ManufacturingGeo | Missing assignments | Rejected
+PASS | ManufacturingGeo | Missing assignments | Output cleared
+PASS | ManufacturingGeo | Missing assignments | Valid recovery succeeds
+PASS | ManufacturingGeo | Missing assignments | Recovery assignment count
+PASS | ManufacturingGeo | Missing assignments | Recovered replacement 0
+PASS | ManufacturingGeo | Missing assignments | Recovered replacement 1
+PASS | ManufacturingGeo | Missing assignments | Recovered replacement 2
+PASS | ManufacturingGeo | Missing assignments | Valid source collection preserved
+PASS | ManufacturingGeo | Missing assignments | Valid original assignment preserved
+PASS | ManufacturingGeo | Missing original | Rejected
+PASS | ManufacturingGeo | Missing original | Output cleared
+PASS | ManufacturingGeo | Missing original | Source count preserved
+PASS | ManufacturingGeo | Missing original | Assignment reference preserved 0
+PASS | ManufacturingGeo | Missing original | Entity reference preserved 0
+PASS | ManufacturingGeo | Missing original | WorkZone preserved 0
+PASS | ManufacturingGeo | Missing original | Assignment reference preserved 1
+PASS | ManufacturingGeo | Missing original | Entity reference preserved 1
+PASS | ManufacturingGeo | Missing original | WorkZone preserved 1
+PASS | ManufacturingGeo | Missing original | Assignment reference preserved 2
+PASS | ManufacturingGeo | Missing original | Entity reference preserved 2
+PASS | ManufacturingGeo | Missing original | WorkZone preserved 2
+PASS | ManufacturingGeo | Missing original | Valid recovery succeeds
+PASS | ManufacturingGeo | Missing original | Recovery assignment count
+PASS | ManufacturingGeo | Missing original | Recovered replacement 0
+PASS | ManufacturingGeo | Missing original | Recovered replacement 1
+PASS | ManufacturingGeo | Missing original | Recovered replacement 2
+PASS | ManufacturingGeo | Missing original | Valid source collection preserved
+PASS | ManufacturingGeo | Missing original | Valid original assignment preserved
+PASS | ManufacturingGeo | Missing replacements | Rejected
+PASS | ManufacturingGeo | Missing replacements | Output cleared
+PASS | ManufacturingGeo | Missing replacements | Source count preserved
+PASS | ManufacturingGeo | Missing replacements | Assignment reference preserved 0
+PASS | ManufacturingGeo | Missing replacements | Entity reference preserved 0
+PASS | ManufacturingGeo | Missing replacements | WorkZone preserved 0
+PASS | ManufacturingGeo | Missing replacements | Assignment reference preserved 1
+PASS | ManufacturingGeo | Missing replacements | Entity reference preserved 1
+PASS | ManufacturingGeo | Missing replacements | WorkZone preserved 1
+PASS | ManufacturingGeo | Missing replacements | Assignment reference preserved 2
+PASS | ManufacturingGeo | Missing replacements | Entity reference preserved 2
+PASS | ManufacturingGeo | Missing replacements | WorkZone preserved 2
+PASS | ManufacturingGeo | Missing replacements | Valid recovery succeeds
+PASS | ManufacturingGeo | Missing replacements | Recovery assignment count
+PASS | ManufacturingGeo | Missing replacements | Recovered replacement 0
+PASS | ManufacturingGeo | Missing replacements | Recovered replacement 1
+PASS | ManufacturingGeo | Missing replacements | Recovered replacement 2
+PASS | ManufacturingGeo | Missing replacements | Valid source collection preserved
+PASS | ManufacturingGeo | Missing replacements | Valid original assignment preserved
+PASS | ManufacturingGeo | Empty replacements | Rejected
+PASS | ManufacturingGeo | Empty replacements | Output cleared
+PASS | ManufacturingGeo | Empty replacements | Source count preserved
+PASS | ManufacturingGeo | Empty replacements | Assignment reference preserved 0
+PASS | ManufacturingGeo | Empty replacements | Entity reference preserved 0
+PASS | ManufacturingGeo | Empty replacements | WorkZone preserved 0
+PASS | ManufacturingGeo | Empty replacements | Assignment reference preserved 1
+PASS | ManufacturingGeo | Empty replacements | Entity reference preserved 1
+PASS | ManufacturingGeo | Empty replacements | WorkZone preserved 1
+PASS | ManufacturingGeo | Empty replacements | Assignment reference preserved 2
+PASS | ManufacturingGeo | Empty replacements | Entity reference preserved 2
+PASS | ManufacturingGeo | Empty replacements | WorkZone preserved 2
+PASS | ManufacturingGeo | Empty replacements | Valid recovery succeeds
+PASS | ManufacturingGeo | Empty replacements | Recovery assignment count
+PASS | ManufacturingGeo | Empty replacements | Recovered replacement 0
+PASS | ManufacturingGeo | Empty replacements | Recovered replacement 1
+PASS | ManufacturingGeo | Empty replacements | Recovered replacement 2
+PASS | ManufacturingGeo | Empty replacements | Valid source collection preserved
+PASS | ManufacturingGeo | Empty replacements | Valid original assignment preserved
+PASS | ManufacturingGeo | Single replacement | Rejected
+PASS | ManufacturingGeo | Single replacement | Output cleared
+PASS | ManufacturingGeo | Single replacement | Source count preserved
+PASS | ManufacturingGeo | Single replacement | Assignment reference preserved 0
+PASS | ManufacturingGeo | Single replacement | Entity reference preserved 0
+PASS | ManufacturingGeo | Single replacement | WorkZone preserved 0
+PASS | ManufacturingGeo | Single replacement | Assignment reference preserved 1
+PASS | ManufacturingGeo | Single replacement | Entity reference preserved 1
+PASS | ManufacturingGeo | Single replacement | WorkZone preserved 1
+PASS | ManufacturingGeo | Single replacement | Assignment reference preserved 2
+PASS | ManufacturingGeo | Single replacement | Entity reference preserved 2
+PASS | ManufacturingGeo | Single replacement | WorkZone preserved 2
+PASS | ManufacturingGeo | Single replacement | Valid recovery succeeds
+PASS | ManufacturingGeo | Single replacement | Recovery assignment count
+PASS | ManufacturingGeo | Single replacement | Recovered replacement 0
+PASS | ManufacturingGeo | Single replacement | Recovered replacement 1
+PASS | ManufacturingGeo | Single replacement | Recovered replacement 2
+PASS | ManufacturingGeo | Single replacement | Valid source collection preserved
+PASS | ManufacturingGeo | Single replacement | Valid original assignment preserved
+PASS | ManufacturingGeo | Missing replacement entity | Rejected
+PASS | ManufacturingGeo | Missing replacement entity | Output cleared
+PASS | ManufacturingGeo | Missing replacement entity | Source count preserved
+PASS | ManufacturingGeo | Missing replacement entity | Assignment reference preserved 0
+PASS | ManufacturingGeo | Missing replacement entity | Entity reference preserved 0
+PASS | ManufacturingGeo | Missing replacement entity | WorkZone preserved 0
+PASS | ManufacturingGeo | Missing replacement entity | Assignment reference preserved 1
+PASS | ManufacturingGeo | Missing replacement entity | Entity reference preserved 1
+PASS | ManufacturingGeo | Missing replacement entity | WorkZone preserved 1
+PASS | ManufacturingGeo | Missing replacement entity | Assignment reference preserved 2
+PASS | ManufacturingGeo | Missing replacement entity | Entity reference preserved 2
+PASS | ManufacturingGeo | Missing replacement entity | WorkZone preserved 2
+PASS | ManufacturingGeo | Missing replacement entity | Valid recovery succeeds
+PASS | ManufacturingGeo | Missing replacement entity | Recovery assignment count
+PASS | ManufacturingGeo | Missing replacement entity | Recovered replacement 0
+PASS | ManufacturingGeo | Missing replacement entity | Recovered replacement 1
+PASS | ManufacturingGeo | Missing replacement entity | Recovered replacement 2
+PASS | ManufacturingGeo | Missing replacement entity | Valid source collection preserved
+PASS | ManufacturingGeo | Missing replacement entity | Valid original assignment preserved
+PASS | ManufacturingGeo | Original included as replacement | Rejected
+PASS | ManufacturingGeo | Original included as replacement | Output cleared
+PASS | ManufacturingGeo | Original included as replacement | Source count preserved
+PASS | ManufacturingGeo | Original included as replacement | Assignment reference preserved 0
+PASS | ManufacturingGeo | Original included as replacement | Entity reference preserved 0
+PASS | ManufacturingGeo | Original included as replacement | WorkZone preserved 0
+PASS | ManufacturingGeo | Original included as replacement | Assignment reference preserved 1
+PASS | ManufacturingGeo | Original included as replacement | Entity reference preserved 1
+PASS | ManufacturingGeo | Original included as replacement | WorkZone preserved 1
+PASS | ManufacturingGeo | Original included as replacement | Assignment reference preserved 2
+PASS | ManufacturingGeo | Original included as replacement | Entity reference preserved 2
+PASS | ManufacturingGeo | Original included as replacement | WorkZone preserved 2
+PASS | ManufacturingGeo | Original included as replacement | Valid recovery succeeds
+PASS | ManufacturingGeo | Original included as replacement | Recovery assignment count
+PASS | ManufacturingGeo | Original included as replacement | Recovered replacement 0
+PASS | ManufacturingGeo | Original included as replacement | Recovered replacement 1
+PASS | ManufacturingGeo | Original included as replacement | Recovered replacement 2
+PASS | ManufacturingGeo | Original included as replacement | Valid source collection preserved
+PASS | ManufacturingGeo | Original included as replacement | Valid original assignment preserved
+PASS | ManufacturingGeo | Duplicate replacement reference | Rejected
+PASS | ManufacturingGeo | Duplicate replacement reference | Output cleared
+PASS | ManufacturingGeo | Duplicate replacement reference | Source count preserved
+PASS | ManufacturingGeo | Duplicate replacement reference | Assignment reference preserved 0
+PASS | ManufacturingGeo | Duplicate replacement reference | Entity reference preserved 0
+PASS | ManufacturingGeo | Duplicate replacement reference | WorkZone preserved 0
+PASS | ManufacturingGeo | Duplicate replacement reference | Assignment reference preserved 1
+PASS | ManufacturingGeo | Duplicate replacement reference | Entity reference preserved 1
+PASS | ManufacturingGeo | Duplicate replacement reference | WorkZone preserved 1
+PASS | ManufacturingGeo | Duplicate replacement reference | Assignment reference preserved 2
+PASS | ManufacturingGeo | Duplicate replacement reference | Entity reference preserved 2
+PASS | ManufacturingGeo | Duplicate replacement reference | WorkZone preserved 2
+PASS | ManufacturingGeo | Duplicate replacement reference | Valid recovery succeeds
+PASS | ManufacturingGeo | Duplicate replacement reference | Recovery assignment count
+PASS | ManufacturingGeo | Duplicate replacement reference | Recovered replacement 0
+PASS | ManufacturingGeo | Duplicate replacement reference | Recovered replacement 1
+PASS | ManufacturingGeo | Duplicate replacement reference | Recovered replacement 2
+PASS | ManufacturingGeo | Duplicate replacement reference | Valid source collection preserved
+PASS | ManufacturingGeo | Duplicate replacement reference | Valid original assignment preserved
+PASS | ManufacturingGeo | Missing assignment object | Rejected
+PASS | ManufacturingGeo | Missing assignment object | Output cleared
+PASS | ManufacturingGeo | Missing assignment object | Source count preserved
+PASS | ManufacturingGeo | Missing assignment object | Assignment reference preserved 0
+PASS | ManufacturingGeo | Missing assignment object | Entity reference preserved 0
+PASS | ManufacturingGeo | Missing assignment object | WorkZone preserved 0
+PASS | ManufacturingGeo | Missing assignment object | Assignment reference preserved 1
+PASS | ManufacturingGeo | Missing assignment object | Entity reference preserved 1
+PASS | ManufacturingGeo | Missing assignment object | WorkZone preserved 1
+PASS | ManufacturingGeo | Missing assignment object | Assignment reference preserved 2
+PASS | ManufacturingGeo | Missing assignment object | Entity reference preserved 2
+PASS | ManufacturingGeo | Missing assignment object | WorkZone preserved 2
+PASS | ManufacturingGeo | Missing assignment object | Assignment reference preserved 3
+PASS | ManufacturingGeo | Missing assignment object | Valid recovery succeeds
+PASS | ManufacturingGeo | Missing assignment object | Recovery assignment count
+PASS | ManufacturingGeo | Missing assignment object | Recovered replacement 0
+PASS | ManufacturingGeo | Missing assignment object | Recovered replacement 1
+PASS | ManufacturingGeo | Missing assignment object | Recovered replacement 2
+PASS | ManufacturingGeo | Missing assignment object | Valid source collection preserved
+PASS | ManufacturingGeo | Missing assignment object | Valid original assignment preserved
+PASS | ManufacturingGeo | Missing assigned entity | Rejected
+PASS | ManufacturingGeo | Missing assigned entity | Output cleared
+PASS | ManufacturingGeo | Missing assigned entity | Source count preserved
+PASS | ManufacturingGeo | Missing assigned entity | Assignment reference preserved 0
+PASS | ManufacturingGeo | Missing assigned entity | Entity reference preserved 0
+PASS | ManufacturingGeo | Missing assigned entity | WorkZone preserved 0
+PASS | ManufacturingGeo | Missing assigned entity | Assignment reference preserved 1
+PASS | ManufacturingGeo | Missing assigned entity | Entity reference preserved 1
+PASS | ManufacturingGeo | Missing assigned entity | WorkZone preserved 1
+PASS | ManufacturingGeo | Missing assigned entity | Assignment reference preserved 2
+PASS | ManufacturingGeo | Missing assigned entity | Entity reference preserved 2
+PASS | ManufacturingGeo | Missing assigned entity | WorkZone preserved 2
+PASS | ManufacturingGeo | Missing assigned entity | Assignment reference preserved 3
+PASS | ManufacturingGeo | Missing assigned entity | Entity reference preserved 3
+PASS | ManufacturingGeo | Missing assigned entity | WorkZone preserved 3
+PASS | ManufacturingGeo | Missing assigned entity | Valid recovery succeeds
+PASS | ManufacturingGeo | Missing assigned entity | Recovery assignment count
+PASS | ManufacturingGeo | Missing assigned entity | Recovered replacement 0
+PASS | ManufacturingGeo | Missing assigned entity | Recovered replacement 1
+PASS | ManufacturingGeo | Missing assigned entity | Recovered replacement 2
+PASS | ManufacturingGeo | Missing assigned entity | Valid source collection preserved
+PASS | ManufacturingGeo | Missing assigned entity | Valid original assignment preserved
+PASS | ManufacturingGeo | Duplicate original assignment | Rejected
+PASS | ManufacturingGeo | Duplicate original assignment | Output cleared
+PASS | ManufacturingGeo | Duplicate original assignment | Source count preserved
+PASS | ManufacturingGeo | Duplicate original assignment | Assignment reference preserved 0
+PASS | ManufacturingGeo | Duplicate original assignment | Entity reference preserved 0
+PASS | ManufacturingGeo | Duplicate original assignment | WorkZone preserved 0
+PASS | ManufacturingGeo | Duplicate original assignment | Assignment reference preserved 1
+PASS | ManufacturingGeo | Duplicate original assignment | Entity reference preserved 1
+PASS | ManufacturingGeo | Duplicate original assignment | WorkZone preserved 1
+PASS | ManufacturingGeo | Duplicate original assignment | Assignment reference preserved 2
+PASS | ManufacturingGeo | Duplicate original assignment | Entity reference preserved 2
+PASS | ManufacturingGeo | Duplicate original assignment | WorkZone preserved 2
+PASS | ManufacturingGeo | Duplicate original assignment | Assignment reference preserved 3
+PASS | ManufacturingGeo | Duplicate original assignment | Entity reference preserved 3
+PASS | ManufacturingGeo | Duplicate original assignment | WorkZone preserved 3
+PASS | ManufacturingGeo | Duplicate original assignment | Valid recovery succeeds
+PASS | ManufacturingGeo | Duplicate original assignment | Recovery assignment count
+PASS | ManufacturingGeo | Duplicate original assignment | Recovered replacement 0
+PASS | ManufacturingGeo | Duplicate original assignment | Recovered replacement 1
+PASS | ManufacturingGeo | Duplicate original assignment | Recovered replacement 2
+PASS | ManufacturingGeo | Duplicate original assignment | Valid source collection preserved
+PASS | ManufacturingGeo | Duplicate original assignment | Valid original assignment preserved
+PASS | ManufacturingGeo | Replacement already assigned | Rejected
+PASS | ManufacturingGeo | Replacement already assigned | Output cleared
+PASS | ManufacturingGeo | Replacement already assigned | Source count preserved
+PASS | ManufacturingGeo | Replacement already assigned | Assignment reference preserved 0
+PASS | ManufacturingGeo | Replacement already assigned | Entity reference preserved 0
+PASS | ManufacturingGeo | Replacement already assigned | WorkZone preserved 0
+PASS | ManufacturingGeo | Replacement already assigned | Assignment reference preserved 1
+PASS | ManufacturingGeo | Replacement already assigned | Entity reference preserved 1
+PASS | ManufacturingGeo | Replacement already assigned | WorkZone preserved 1
+PASS | ManufacturingGeo | Replacement already assigned | Assignment reference preserved 2
+PASS | ManufacturingGeo | Replacement already assigned | Entity reference preserved 2
+PASS | ManufacturingGeo | Replacement already assigned | WorkZone preserved 2
+PASS | ManufacturingGeo | Replacement already assigned | Assignment reference preserved 3
+PASS | ManufacturingGeo | Replacement already assigned | Entity reference preserved 3
+PASS | ManufacturingGeo | Replacement already assigned | WorkZone preserved 3
+PASS | ManufacturingGeo | Replacement already assigned | Valid recovery succeeds
+PASS | ManufacturingGeo | Replacement already assigned | Recovery assignment count
+PASS | ManufacturingGeo | Replacement already assigned | Recovered replacement 0
+PASS | ManufacturingGeo | Replacement already assigned | Recovered replacement 1
+PASS | ManufacturingGeo | Replacement already assigned | Recovered replacement 2
+PASS | ManufacturingGeo | Replacement already assigned | Valid source collection preserved
+PASS | ManufacturingGeo | Replacement already assigned | Valid original assignment preserved
+PASS | ManufacturingGeo | Replacement already explicitly unassigned | Rejected
+PASS | ManufacturingGeo | Replacement already explicitly unassigned | Output cleared
+PASS | ManufacturingGeo | Replacement already explicitly unassigned | Source count preserved
+PASS | ManufacturingGeo | Replacement already explicitly unassigned | Assignment reference preserved 0
+PASS | ManufacturingGeo | Replacement already explicitly unassigned | Entity reference preserved 0
+PASS | ManufacturingGeo | Replacement already explicitly unassigned | WorkZone preserved 0
+PASS | ManufacturingGeo | Replacement already explicitly unassigned | Assignment reference preserved 1
+PASS | ManufacturingGeo | Replacement already explicitly unassigned | Entity reference preserved 1
+PASS | ManufacturingGeo | Replacement already explicitly unassigned | WorkZone preserved 1
+PASS | ManufacturingGeo | Replacement already explicitly unassigned | Assignment reference preserved 2
+PASS | ManufacturingGeo | Replacement already explicitly unassigned | Entity reference preserved 2
+PASS | ManufacturingGeo | Replacement already explicitly unassigned | WorkZone preserved 2
+PASS | ManufacturingGeo | Replacement already explicitly unassigned | Assignment reference preserved 3
+PASS | ManufacturingGeo | Replacement already explicitly unassigned | Entity reference preserved 3
+PASS | ManufacturingGeo | Replacement already explicitly unassigned | WorkZone preserved 3
+PASS | ManufacturingGeo | Replacement already explicitly unassigned | Valid recovery succeeds
+PASS | ManufacturingGeo | Replacement already explicitly unassigned | Recovery assignment count
+PASS | ManufacturingGeo | Replacement already explicitly unassigned | Recovered replacement 0
+PASS | ManufacturingGeo | Replacement already explicitly unassigned | Recovered replacement 1
+PASS | ManufacturingGeo | Replacement already explicitly unassigned | Recovered replacement 2
+PASS | ManufacturingGeo | Replacement already explicitly unassigned | Valid source collection preserved
+PASS | ManufacturingGeo | Replacement already explicitly unassigned | Valid original assignment preserved
+------------------------------------
+Passed: 710
 Failed: 0
 ====================================

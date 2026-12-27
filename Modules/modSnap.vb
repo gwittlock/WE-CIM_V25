@@ -12,12 +12,13 @@ Module modSnap
         Quadrant
     End Enum
     Public Structure SnapResult
-        Public Type As SnapType
-        Public WorldPoint As PointF
-        Public Entity As GeoEntity
-        Public Distance As Single   ' world distance
-    End Structure
 
+        Public Type As SnapType
+        Public WorldPointD As PointD
+        Public Entity As GeoEntity
+        Public Distance As Double
+
+    End Structure
 
 
 End Module
