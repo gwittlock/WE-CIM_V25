@@ -836,17 +836,146 @@ Public Class frmMain
         End If
 
     End Sub
+    Private Function TryGetPartFilletConnectionTolerance(
+    ByRef connectionTolerance As Double
+) As Boolean
+
+        connectionTolerance = 0.0R
+
+        If CurrentProductionJob Is Nothing OrElse
+       AppData.LayerSetups Is Nothing Then Return False
+
+        Dim layerSetup As AppData.layersetup =
+        AppData.LayerSetups.FirstOrDefault(
+            Function(ls) ls IsNot Nothing AndAlso
+                ls.ID = CurrentProductionJob.LayerSetupID)
+
+        If layerSetup Is Nothing Then Return False
+
+        connectionTolerance = layerSetup.GapTolerance
+
+        Return Not Double.IsNaN(connectionTolerance) AndAlso
+           Not Double.IsInfinity(connectionTolerance) AndAlso
+           connectionTolerance >= 0.0R
+
+    End Function
+
+
+    Private Function TryPrepareCurrentPartFillet(
+    ByRef firstReplacement As IPathSegment,
+    ByRef secondReplacement As IPathSegment,
+    ByRef filletSegment As ArcSegment2D
+) As Boolean
+
+        firstReplacement = Nothing
+        secondReplacement = Nothing
+        filletSegment = Nothing
+
+        If _modelEditHistory.IsBusy Then Return False
+
+        If _filletForm Is Nothing OrElse
+       _filletForm.IsDisposed Then Return False
+
+        If Not _filletForm.HasBothEntities OrElse
+       Not _filletForm.HasBothPickPoints OrElse
+       Not _filletForm.HasValidRadius Then Return False
+
+        Dim firstEntity As GeoEntity =
+        _filletForm.FirstPartEntity
+
+        Dim secondEntity As GeoEntity =
+        _filletForm.SecondPartEntity
+
+        ' ManufacturingGeo will be integrated separately.
+        If firstEntity Is Nothing OrElse
+       secondEntity Is Nothing Then Return False
+
+        Dim connectionTolerance As Double
+
+        If Not TryGetPartFilletConnectionTolerance(
+        connectionTolerance) Then Return False
+
+        Return modEdit.TryPreparePartFilletForModel(
+        GetCurrentJobSheet(),
+        firstEntity,
+        _filletForm.FirstPickPoint.Value,
+        secondEntity,
+        _filletForm.SecondPickPoint.Value,
+        _filletForm.FilletRadius,
+        connectionTolerance,
+        firstReplacement,
+        secondReplacement,
+        filletSegment)
+
+    End Function
+
+
+    Private Sub DrawPreparedFilletSegment(
+    g As Graphics,
+    segment As IPathSegment,
+    previewPen As Pen)
+
+        If segment Is Nothing Then Return
+
+        '==================================================
+        ' Line preview.
+        '==================================================
+
+        If TypeOf segment Is LineSegment2D Then
+
+            Dim line As LineSegment2D =
+            DirectCast(segment, LineSegment2D)
+
+            DrawTrimExtendPreviewLine(
+            g,
+            line.StartPointD.X,
+            line.StartPointD.Y,
+            line.EndPointD.X,
+            line.EndPointD.Y,
+            previewPen)
+
+            Return
+
+        End If
+
+        '==================================================
+        ' Arc preview.
+        '==================================================
+
+        If TypeOf segment Is ArcSegment2D Then
+
+            Dim arc As ArcSegment2D =
+            DirectCast(segment, ArcSegment2D)
+
+            DrawTrimExtendPreviewArc(
+            g,
+            arc.CenterD.X,
+            arc.CenterD.Y,
+            arc.Radius,
+            arc.StartAngle,
+            arc.EndAngle,
+            arc.IsClockwise,
+            previewPen)
+
+        End If
+
+    End Sub
+
 
     Private Sub DrawFilletPreview(g As Graphics)
 
         If Not IsFilletOperationActive() Then Return
 
+        '==================================================
+        ' Preserve existing original entity highlighting.
+        '
+        ' First entity  = Cyan.
+        ' Second entity = Yellow.
+        '==================================================
+
         Using firstPen As New Pen(Color.Cyan, 2.0F),
           secondPen As New Pen(Color.Yellow, 2.0F)
 
-            '--------------------------------------------
-            ' First selected entity
-            '--------------------------------------------
             If _filletForm.HasFirstEntity Then
 
                 If _filletForm.FirstPartEntity IsNot Nothing Then
@@ -856,7 +985,8 @@ Public Class frmMain
                     _filletForm.FirstPartEntity,
                     firstPen)
 
-                ElseIf _filletForm.FirstManufacturingContour IsNot Nothing Then
+                ElseIf _filletForm.FirstManufacturingContour _
+                IsNot Nothing Then
 
                     DrawFilletSelectedManufacturingGeometry(
                     g,
@@ -868,9 +998,6 @@ Public Class frmMain
 
             End If
 
-            '--------------------------------------------
-            ' Second selected entity
-            '--------------------------------------------
             If _filletForm.HasSecondEntity Then
 
                 If _filletForm.SecondPartEntity IsNot Nothing Then
@@ -880,7 +1007,8 @@ Public Class frmMain
                     _filletForm.SecondPartEntity,
                     secondPen)
 
-                ElseIf _filletForm.SecondManufacturingContour IsNot Nothing Then
+                ElseIf _filletForm.SecondManufacturingContour _
+                IsNot Nothing Then
 
                     DrawFilletSelectedManufacturingGeometry(
                     g,
@@ -894,8 +1022,58 @@ Public Class frmMain
 
         End Using
 
-    End Sub
+        '==================================================
+        ' Selection highlighting remains visible when
+        ' the proposed geometry preview is disabled.
+        '==================================================
 
+        If Not _filletForm.ShowPreview Then Return
+
+        '==================================================
+        ' Prepare the current PartGeo Fillet solution.
+        '==================================================
+
+        Dim firstReplacement As IPathSegment = Nothing
+        Dim secondReplacement As IPathSegment = Nothing
+
+        Dim filletSegment As ArcSegment2D = Nothing
+
+        If Not TryPrepareCurrentPartFillet(
+        firstReplacement,
+        secondReplacement,
+        filletSegment) Then Return
+
+        '==================================================
+        ' Draw proposed replacement geometry.
+        '
+        ' Dashed green = retained replacement geometry.
+        ' Solid green = newly constructed Fillet arc.
+        '==================================================
+
+        Using replacementPen As New Pen(Color.Lime, 2.0F),
+          filletPen As New Pen(Color.Lime, 2.5F)
+
+            replacementPen.DashStyle =
+            Drawing2D.DashStyle.Dash
+
+            DrawPreparedFilletSegment(
+            g,
+            firstReplacement,
+            replacementPen)
+
+            DrawPreparedFilletSegment(
+            g,
+            secondReplacement,
+            replacementPen)
+
+            DrawPreparedFilletSegment(
+            g,
+            filletSegment,
+            filletPen)
+
+        End Using
+
+    End Sub
 
     Private Sub DrawSplitLocationMarkers(g As Graphics)
 
@@ -9617,6 +9795,14 @@ Public Class frmMain
         ToolShapes.Geometry2D.TestFilletLineLineGroupI()
         ToolShapes.Geometry2D.TestFilletLineLineGroupJ()
         ToolShapes.Geometry2D.TestFilletLineLineGroupK()
+        ToolShapes.Geometry2D.TestFilletLineArcCandidates()
+        ToolShapes.Geometry2D.TestFilletLineArcCalculation()
+        ToolShapes.Geometry2D.TestFilletLineArcFinalRegression()
+        ToolShapes.Geometry2D.TestFilletArcArcCandidates()
+        ToolShapes.Geometry2D.TestFilletArcArcCalculation()
+        ToolShapes.Geometry2D.TestFilletArcArcFinalRegression()
+        ToolShapes.Geometry2D.TestFilletFiniteJunctionRegression()
+        modEdit.TestFilletPartProfileTransactions()
 
 
 
@@ -16157,19 +16343,37 @@ Public Class frmMain
         pnlPicmodeler.Invalidate()
 
     End Sub
-
-
     Private Sub HandleFilletPreviewChanged(
     sender As Object,
-    e As EventArgs)
+    e As EventArgs
+)
+
+        If sender IsNot _filletForm Then Return
+
+        If _filletForm Is Nothing OrElse
+       _filletForm.IsDisposed Then Return
+
+        Dim firstReplacement As IPathSegment = Nothing
+        Dim secondReplacement As IPathSegment = Nothing
+        Dim filletSegment As ArcSegment2D = Nothing
+
+        Dim validSolution As Boolean =
+        TryPrepareCurrentPartFillet(
+            firstReplacement,
+            secondReplacement,
+            filletSegment)
+
+        _filletForm.SetAcceptAvailable(validSolution)
 
         pnlPicmodeler.Invalidate()
 
     End Sub
 
+
     Private Sub HandleFilletCancelRequested(
     sender As Object,
-    e As EventArgs)
+    e As EventArgs
+)
 
         If sender IsNot _filletForm Then Return
 
@@ -16180,18 +16384,113 @@ Public Class frmMain
 
     Private Sub HandleFilletAcceptRequested(
     sender As Object,
-    e As EventArgs)
+    e As EventArgs
+)
 
         If _modelEditHistory.IsBusy Then Return
 
-        If _filletForm Is Nothing OrElse
-        _filletForm.IsDisposed Then Return
+        If sender IsNot _filletForm Then Return
 
-        ' Fillet solution validation and geometry
-        ' modification will be implemented later.
+        If _filletForm Is Nothing OrElse
+       _filletForm.IsDisposed Then Return
+
+        If Not IsFilletOperationActive() Then Return
+
+        Try
+
+            '================================================
+            ' Revalidate the complete proposed solution.
+            '================================================
+
+            Dim firstReplacement As IPathSegment = Nothing
+            Dim secondReplacement As IPathSegment = Nothing
+            Dim filletSegment As ArcSegment2D = Nothing
+
+            If Not TryPrepareCurrentPartFillet(
+            firstReplacement,
+            secondReplacement,
+            filletSegment) Then
+
+                _filletForm.SetAcceptAvailable(False)
+
+                pnlPicmodeler.Invalidate()
+
+                MessageBox.Show(
+                Me,
+                "The selected Fillet is no longer valid. " &
+                "No geometry was changed.",
+                "Fillet",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information)
+
+                Return
+
+            End If
+
+            Dim connectionTolerance As Double
+
+            If Not TryGetPartFilletConnectionTolerance(
+            connectionTolerance) Then Return
+
+            Dim sheet As JobSheet =
+            GetCurrentJobSheet()
+
+            CheckModelHistoryState()
+
+            '================================================
+            ' Commit one atomic model-edit transaction.
+            '================================================
+
+            If Not modEdit.FilletPartGeometryWithUndo(
+            _modelEditHistory,
+            sheet,
+            _filletForm.FirstPartEntity,
+            _filletForm.FirstPickPoint.Value,
+            _filletForm.SecondPartEntity,
+            _filletForm.SecondPickPoint.Value,
+            _filletForm.FilletRadius,
+            connectionTolerance) Then
+
+                _filletForm.SetAcceptAvailable(False)
+
+                pnlPicmodeler.Invalidate()
+
+                MessageBox.Show(
+                Me,
+                "Fillet could not be completed. " &
+                "No geometry was changed.",
+                "Fillet",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information)
+
+                Return
+
+            End If
+
+            RememberModelHistoryState()
+
+            ' Prepare for the next Fillet without closing
+            ' the operation or resetting operator settings.
+            _filletForm.ResetEntitySelection()
+
+            RefreshAfterModelEdit()
+
+        Catch ex As Exception
+
+            MessageBox.Show(
+            Me,
+            ex.Message,
+            "Fillet",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Error)
+
+        Finally
+
+            UpdateModelHistoryButtons()
+
+        End Try
 
     End Sub
-
 
     Private Sub HandleTrimExtendPreviewChanged(
     sender As Object,
@@ -17882,9 +18181,6 @@ Public Class frmMain
 
     End Sub
 
-    Private Sub bbModIndvHIts_ItemClick(sender As Object, e As ItemClickEventArgs) Handles bbModIndvHIts.ItemClick
-
-    End Sub
 End Class
 
 

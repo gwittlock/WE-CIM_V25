@@ -556,6 +556,15 @@ Public Class frmFillet
 
     End Function
 
+    Public Sub SetAcceptAvailable(available As Boolean)
+
+        sbAccept.Enabled =
+        available AndAlso
+        HasBothEntities AndAlso
+        HasBothPickPoints AndAlso
+        HasValidRadius
+
+    End Sub
 
     Private Sub sbAccept_Click(
     sender As Object,
@@ -644,6 +653,20 @@ Public Class frmFillet
 
     End Sub
 
+    Private Sub repPreview_CheckedChanged(
+    sender As Object,
+    e As EventArgs
+) Handles repPreview.CheckedChanged
+
+        If _isResetting Then Return
+
+        If vgFillet.FocusedRow IsNot rowPreview Then Return
+
+        If vgFillet.ActiveEditor Is Nothing Then Return
+
+        vgFillet.PostEditor()
+
+    End Sub
 
     Public ReadOnly Property FirstPartEntity As GeoEntity
 
@@ -854,8 +877,6 @@ Public Class frmFillet
         End Get
 
     End Property
-
-
 
 
 End Class

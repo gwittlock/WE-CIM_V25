@@ -11592,6 +11592,2160 @@ Public Module modEdit
 
     End Function
 
+    Private Function ArePartFilletPointsCoincident(
+    firstPoint As PointD,
+    secondPoint As PointD,
+    tolerance As Double
+) As Boolean
+
+        If Not IsValidMovePoint(firstPoint) OrElse
+       Not IsValidMovePoint(secondPoint) Then Return False
+
+        Dim dx As Double =
+        firstPoint.X - secondPoint.X
+
+        Dim dy As Double =
+        firstPoint.Y - secondPoint.Y
+
+        Return Math.Sqrt(
+        dx * dx + dy * dy) <= tolerance
+
+    End Function
+
+
+    Private Function IsValidPartFilletSegment(
+    segment As IPathSegment
+) As Boolean
+
+        Const twoPi As Double = 2.0R * Math.PI
+
+        If segment Is Nothing Then Return False
+
+        If Not IsValidMovePoint(segment.StartPointD) OrElse
+       Not IsValidMovePoint(segment.EndPointD) Then Return False
+
+        If Not IsFinite(segment.Length) OrElse
+       segment.Length <= 0.0R Then Return False
+
+        If TypeOf segment Is LineSegment2D Then
+
+            Return True
+
+        End If
+
+        If TypeOf segment Is ArcSegment2D Then
+
+            Dim arc As ArcSegment2D =
+            DirectCast(segment, ArcSegment2D)
+
+            If Not IsValidMovePoint(arc.CenterD) OrElse
+           Not IsFinite(arc.Radius) OrElse
+           arc.Radius <= 0.0R OrElse
+           Not IsFinite(arc.StartAngle) OrElse
+           Not IsFinite(arc.EndAngle) Then Return False
+
+            Dim sweep As Double =
+            Geometry2D.GetDirectedArcSweep(
+                arc.StartAngle,
+                arc.EndAngle,
+                arc.IsClockwise)
+
+            Return IsFinite(sweep) AndAlso
+               sweep > 0.0R AndAlso
+               sweep < twoPi
+
+        End If
+
+        Return False
+
+    End Function
+
+
+    Private Function CreatePartFilletSourceSegment(
+    entity As GeoEntity
+) As IPathSegment
+
+        Const radiansPerDegree As Double =
+        Math.PI / 180.0R
+
+        Const endpointTolerance As Double =
+        0.000001R
+
+        If entity Is Nothing Then Return Nothing
+
+        If Not HasValidGeometryPoints(entity) Then
+            Return Nothing
+        End If
+
+        '==================================================
+        ' PartGeo line.
+        '==================================================
+
+        If TypeOf entity Is GeoLine Then
+
+            Dim line As GeoLine =
+            DirectCast(entity, GeoLine)
+
+            Dim segment As New LineSegment2D(
+            New PointD(
+                line.StartPoint.X,
+                line.StartPoint.Y),
+            New PointD(
+                line.EndPoint.X,
+                line.EndPoint.Y))
+
+            If Not IsValidPartFilletSegment(segment) Then
+                Return Nothing
+            End If
+
+            Return segment
+
+        End If
+
+        '==================================================
+        ' PartGeo arc.
+        '
+        ' GeoArc stores its angles in degrees.
+        ' Geometry2D and ArcSegment2D use radians.
+        '==================================================
+
+        If TypeOf entity Is GeoArc Then
+
+            Dim arc As GeoArc =
+            DirectCast(entity, GeoArc)
+
+            If Not IsFinite(arc.Radius) OrElse
+           arc.Radius <= 0.0R OrElse
+           Not IsFinite(arc.StartAngle) OrElse
+           Not IsFinite(arc.EndAngle) Then Return Nothing
+
+            Dim startRadians As Double =
+            arc.StartAngle * radiansPerDegree
+
+            Dim endRadians As Double =
+            arc.EndAngle * radiansPerDegree
+
+            Dim sweep As Double =
+            Geometry2D.GetDirectedArcSweep(
+                startRadians,
+                endRadians,
+                arc.IsClockwise)
+
+            If Not IsFinite(sweep) OrElse
+           sweep <= 0.0R OrElse
+           sweep >= 2.0R * Math.PI Then Return Nothing
+
+            Dim segment As New ArcSegment2D(
+            New PointD(
+                arc.Center.X,
+                arc.Center.Y),
+            arc.Radius,
+            startRadians,
+            endRadians,
+            arc.IsClockwise)
+
+            If Not IsValidPartFilletSegment(segment) Then
+                Return Nothing
+            End If
+
+            '----------------------------------------------
+            ' Verify consistency between the stored PartGeo
+            ' endpoints and the supporting arc parameters.
+            '
+            ' Do not silently repair inconsistent geometry.
+            '----------------------------------------------
+
+            If Not ArePartFilletPointsCoincident(
+            segment.StartPointD,
+            New PointD(
+                arc.StartPoint.X,
+                arc.StartPoint.Y),
+            endpointTolerance) Then Return Nothing
+
+            If Not ArePartFilletPointsCoincident(
+            segment.EndPointD,
+            New PointD(
+                arc.EndPoint.X,
+                arc.EndPoint.Y),
+            endpointTolerance) Then Return Nothing
+
+            Return segment
+
+        End If
+
+        '==================================================
+        ' Unsupported PartGeo entity type.
+        '==================================================
+
+        Return Nothing
+
+    End Function
+
+
+    Public Function TryPreparePartFilletGeometry(
+    firstEntity As GeoEntity,
+    firstPick As PointD,
+    secondEntity As GeoEntity,
+    secondPick As PointD,
+    radius As Double,
+    ByRef firstReplacement As IPathSegment,
+    ByRef secondReplacement As IPathSegment,
+    ByRef filletSegment As ArcSegment2D
+) As Boolean
+
+        Const continuityTolerance As Double =
+        0.000000001R
+
+        '==================================================
+        ' Initialize outputs.
+        '==================================================
+
+        firstReplacement = Nothing
+        secondReplacement = Nothing
+        filletSegment = Nothing
+
+        '==================================================
+        ' Validate original selections.
+        '==================================================
+
+        If firstEntity Is Nothing OrElse
+       secondEntity Is Nothing Then Return False
+
+        If Object.ReferenceEquals(
+        firstEntity,
+        secondEntity) Then Return False
+
+        If Not IsValidMovePoint(firstPick) OrElse
+       Not IsValidMovePoint(secondPick) Then Return False
+
+        If Not IsFinite(radius) OrElse
+       radius <= 0.0R Then Return False
+
+        '==================================================
+        ' Do not make an implicit association decision.
+        '==================================================
+
+        If Not Object.Equals(
+        firstEntity.Association,
+        secondEntity.Association) Then Return False
+
+        '==================================================
+        ' Convert original PartGeo entities to temporary
+        ' calculation segments.
+        '
+        ' No GeoEntity objects are created or modified.
+        '==================================================
+
+        Dim firstOriginal As IPathSegment =
+        CreatePartFilletSourceSegment(firstEntity)
+
+        Dim secondOriginal As IPathSegment =
+        CreatePartFilletSourceSegment(secondEntity)
+
+        If firstOriginal Is Nothing OrElse
+       secondOriginal Is Nothing Then Return False
+
+        Dim firstLine As LineSegment2D =
+        TryCast(firstOriginal, LineSegment2D)
+
+        Dim secondLine As LineSegment2D =
+        TryCast(secondOriginal, LineSegment2D)
+
+        Dim firstArc As ArcSegment2D =
+        TryCast(firstOriginal, ArcSegment2D)
+
+        Dim secondArc As ArcSegment2D =
+        TryCast(secondOriginal, ArcSegment2D)
+
+        '==================================================
+        ' Local replacement geometry.
+        '
+        ' Returned only after the entire construction
+        ' has been successfully validated.
+        '==================================================
+
+        Dim proposedFirst As IPathSegment = Nothing
+        Dim proposedSecond As IPathSegment = Nothing
+
+        Dim center As PointD
+
+        Dim filletStartAngle As Double
+        Dim filletEndAngle As Double
+        Dim filletClockwise As Boolean
+
+        '==================================================
+        ' LINE / LINE
+        '==================================================
+
+        If firstLine IsNot Nothing AndAlso
+       secondLine IsNot Nothing Then
+
+            Dim firstStart As PointD
+            Dim firstEnd As PointD
+
+            Dim secondStart As PointD
+            Dim secondEnd As PointD
+
+            If Not Geometry2D.TryCalculateLineLineFillet(
+            firstLine.StartPointD,
+            firstLine.EndPointD,
+            firstPick,
+            secondLine.StartPointD,
+            secondLine.EndPointD,
+            secondPick,
+            radius,
+            firstStart,
+            firstEnd,
+            secondStart,
+            secondEnd,
+            center,
+            filletStartAngle,
+            filletEndAngle,
+            filletClockwise) Then Return False
+
+            proposedFirst =
+            New LineSegment2D(
+                firstStart,
+                firstEnd)
+
+            proposedSecond =
+            New LineSegment2D(
+                secondStart,
+                secondEnd)
+
+            '==================================================
+            ' LINE / ARC
+            '==================================================
+
+        ElseIf firstLine IsNot Nothing AndAlso
+           secondArc IsNot Nothing Then
+
+            Dim lineStart As PointD
+            Dim lineEnd As PointD
+
+            Dim arcStartAngle As Double
+            Dim arcEndAngle As Double
+
+            If Not Geometry2D.TryCalculateLineArcFillet(
+            firstLine.StartPointD,
+            firstLine.EndPointD,
+            firstPick,
+            secondArc.CenterD,
+            secondArc.Radius,
+            secondArc.StartAngle,
+            secondArc.EndAngle,
+            secondArc.IsClockwise,
+            secondPick,
+            radius,
+            lineStart,
+            lineEnd,
+            arcStartAngle,
+            arcEndAngle,
+            center,
+            filletStartAngle,
+            filletEndAngle,
+            filletClockwise) Then Return False
+
+            proposedFirst =
+            New LineSegment2D(
+                lineStart,
+                lineEnd)
+
+            proposedSecond =
+            New ArcSegment2D(
+                secondArc.CenterD,
+                secondArc.Radius,
+                arcStartAngle,
+                arcEndAngle,
+                secondArc.IsClockwise)
+
+            '==================================================
+            ' ARC / LINE
+            '==================================================
+
+        ElseIf firstArc IsNot Nothing AndAlso
+           secondLine IsNot Nothing Then
+
+            Dim arcStartAngle As Double
+            Dim arcEndAngle As Double
+
+            Dim lineStart As PointD
+            Dim lineEnd As PointD
+
+            If Not Geometry2D.TryCalculateArcLineFillet(
+            firstArc.CenterD,
+            firstArc.Radius,
+            firstArc.StartAngle,
+            firstArc.EndAngle,
+            firstArc.IsClockwise,
+            firstPick,
+            secondLine.StartPointD,
+            secondLine.EndPointD,
+            secondPick,
+            radius,
+            arcStartAngle,
+            arcEndAngle,
+            lineStart,
+            lineEnd,
+            center,
+            filletStartAngle,
+            filletEndAngle,
+            filletClockwise) Then Return False
+
+            proposedFirst =
+            New ArcSegment2D(
+                firstArc.CenterD,
+                firstArc.Radius,
+                arcStartAngle,
+                arcEndAngle,
+                firstArc.IsClockwise)
+
+            proposedSecond =
+            New LineSegment2D(
+                lineStart,
+                lineEnd)
+
+            '==================================================
+            ' ARC / ARC
+            '==================================================
+
+        ElseIf firstArc IsNot Nothing AndAlso
+           secondArc IsNot Nothing Then
+
+            Dim firstStartAngle As Double
+            Dim firstEndAngle As Double
+
+            Dim secondStartAngle As Double
+            Dim secondEndAngle As Double
+
+            If Not Geometry2D.TryCalculateArcArcFillet(
+            firstArc.CenterD,
+            firstArc.Radius,
+            firstArc.StartAngle,
+            firstArc.EndAngle,
+            firstArc.IsClockwise,
+            firstPick,
+            secondArc.CenterD,
+            secondArc.Radius,
+            secondArc.StartAngle,
+            secondArc.EndAngle,
+            secondArc.IsClockwise,
+            secondPick,
+            radius,
+            firstStartAngle,
+            firstEndAngle,
+            secondStartAngle,
+            secondEndAngle,
+            center,
+            filletStartAngle,
+            filletEndAngle,
+            filletClockwise) Then Return False
+
+            proposedFirst =
+            New ArcSegment2D(
+                firstArc.CenterD,
+                firstArc.Radius,
+                firstStartAngle,
+                firstEndAngle,
+                firstArc.IsClockwise)
+
+            proposedSecond =
+            New ArcSegment2D(
+                secondArc.CenterD,
+                secondArc.Radius,
+                secondStartAngle,
+                secondEndAngle,
+                secondArc.IsClockwise)
+
+        Else
+
+            Return False
+
+        End If
+
+        '==================================================
+        ' Construct temporary Fillet arc.
+        '==================================================
+
+        Dim proposedFillet As New ArcSegment2D(
+        center,
+        radius,
+        filletStartAngle,
+        filletEndAngle,
+        filletClockwise)
+
+        '==================================================
+        ' Validate all three prepared segments.
+        '==================================================
+
+        If Not IsValidPartFilletSegment(
+        proposedFirst) OrElse
+       Not IsValidPartFilletSegment(
+        proposedSecond) OrElse
+       Not IsValidPartFilletSegment(
+        proposedFillet) Then Return False
+
+        '==================================================
+        ' Verify the first replacement has exactly one
+        ' endpoint connected to the Fillet start.
+        '==================================================
+
+        Dim firstMatchesStart As Boolean =
+        ArePartFilletPointsCoincident(
+            proposedFirst.StartPointD,
+            proposedFillet.StartPointD,
+            continuityTolerance)
+
+        Dim firstMatchesEnd As Boolean =
+        ArePartFilletPointsCoincident(
+            proposedFirst.EndPointD,
+            proposedFillet.StartPointD,
+            continuityTolerance)
+
+        If Not (firstMatchesStart Xor firstMatchesEnd) Then
+            Return False
+        End If
+
+        '==================================================
+        ' Verify the second replacement has exactly one
+        ' endpoint connected to the Fillet end.
+        '==================================================
+
+        Dim secondMatchesStart As Boolean =
+        ArePartFilletPointsCoincident(
+            proposedSecond.StartPointD,
+            proposedFillet.EndPointD,
+            continuityTolerance)
+
+        Dim secondMatchesEnd As Boolean =
+        ArePartFilletPointsCoincident(
+            proposedSecond.EndPointD,
+            proposedFillet.EndPointD,
+            continuityTolerance)
+
+        If Not (secondMatchesStart Xor secondMatchesEnd) Then
+            Return False
+        End If
+
+        '==================================================
+        ' Complete construction accepted.
+        '==================================================
+
+        firstReplacement = proposedFirst
+        secondReplacement = proposedSecond
+        filletSegment = proposedFillet
+
+        Return True
+
+    End Function
+
+    '========================================================
+    ' PART GEOMETRY FILLET - MODEL VALIDATION AND TRANSACTION
+    '========================================================
+
+    Private Function GetPartFilletEndpoint(
+    entity As GeoEntity,
+    getStart As Boolean
+) As GeoPoint
+
+        If TypeOf entity Is GeoLine Then
+
+            Dim line As GeoLine =
+            DirectCast(entity, GeoLine)
+
+            Return If(getStart, line.StartPoint, line.EndPoint)
+
+        End If
+
+        If TypeOf entity Is GeoArc Then
+
+            Dim arc As GeoArc =
+            DirectCast(entity, GeoArc)
+
+            Return If(getStart, arc.StartPoint, arc.EndPoint)
+
+        End If
+
+        Return Nothing
+
+    End Function
+
+
+    Private Function HasProtectedPartFilletConnection(
+    geometry As IEnumerable(Of GeoEntity),
+    originalPoint As GeoPoint,
+    targetPoint As PointD,
+    otherRetainedPoint As GeoPoint,
+    firstEntity As GeoEntity,
+    secondEntity As GeoEntity,
+    connectionTolerance As Double
+) As Boolean
+
+        Const movementTolerance As Double = 0.000000001R
+
+        ' An endpoint that is already located at the proposed
+        ' tangent does not disconnect existing geometry.
+        If ArePartFilletPointsCoincident(
+        New PointD(originalPoint.X, originalPoint.Y),
+        targetPoint,
+        movementTolerance) Then Return False
+
+        ' Protect the retained endpoint of the other entity.
+        If AreEndpointsCoincident(
+        originalPoint,
+        otherRetainedPoint,
+        connectionTolerance) Then Return True
+
+        ' Protect connections to unrelated lines and arcs.
+        For Each entity As GeoEntity In geometry
+
+            If Object.ReferenceEquals(entity, firstEntity) OrElse
+           Object.ReferenceEquals(entity, secondEntity) Then
+
+                Continue For
+
+            End If
+
+            Dim startPoint As GeoPoint =
+            GetPartFilletEndpoint(entity, True)
+
+            Dim endPoint As GeoPoint =
+            GetPartFilletEndpoint(entity, False)
+
+            If startPoint IsNot Nothing AndAlso
+           AreEndpointsCoincident(
+               originalPoint,
+               startPoint,
+               connectionTolerance) Then Return True
+
+            If endPoint IsNot Nothing AndAlso
+           AreEndpointsCoincident(
+               originalPoint,
+               endPoint,
+               connectionTolerance) Then Return True
+
+        Next
+
+        Return False
+
+    End Function
+
+
+    Private Function IsPartFilletStoredSweepValid(
+    segment As ArcSegment2D,
+    startDegrees As Double,
+    endDegrees As Double
+) As Boolean
+
+        Const radiansPerDegree As Double =
+        Math.PI / 180.0R
+
+        Const tolerance As Double =
+        0.000000001R
+
+        Dim expectedSweep As Double =
+        Geometry2D.GetDirectedArcSweep(
+            segment.StartAngle,
+            segment.EndAngle,
+            segment.IsClockwise)
+
+        Dim storedSweep As Double =
+        Geometry2D.GetDirectedArcSweep(
+            startDegrees * radiansPerDegree,
+            endDegrees * radiansPerDegree,
+            segment.IsClockwise)
+
+        Return IsFinite(storedSweep) AndAlso
+           storedSweep > 0.0R AndAlso
+           storedSweep < 2.0R * Math.PI AndAlso
+           Math.Abs(storedSweep - expectedSweep) <= tolerance
+
+    End Function
+
+
+    Private Function IsPartFilletReplacementSweepValid(
+    entity As GeoEntity,
+    replacement As IPathSegment,
+    moveStart As Boolean
+) As Boolean
+
+        If TypeOf entity Is GeoLine Then
+
+            Return TypeOf replacement Is LineSegment2D
+
+        End If
+
+        Dim originalArc As GeoArc =
+        TryCast(entity, GeoArc)
+
+        Dim replacementArc As ArcSegment2D =
+        TryCast(replacement, ArcSegment2D)
+
+        If originalArc Is Nothing OrElse
+       replacementArc Is Nothing Then Return False
+
+        Const degreesPerRadian As Double =
+        180.0R / Math.PI
+
+        Dim startDegrees As Double =
+        If(moveStart,
+           replacementArc.StartAngle * degreesPerRadian,
+           originalArc.StartAngle)
+
+        Dim endDegrees As Double =
+        If(moveStart,
+           originalArc.EndAngle,
+           replacementArc.EndAngle * degreesPerRadian)
+
+        Return IsPartFilletStoredSweepValid(
+        replacementArc,
+        startDegrees,
+        endDegrees)
+
+    End Function
+
+
+    Private Function CreatePartFilletTangentPoint(
+    entity As GeoEntity,
+    originalPoint As GeoPoint,
+    targetPoint As PointD
+) As GeoPoint
+
+        ' Preserve an existing endpoint reference when it
+        ' is already at the exact required coordinates.
+        If originalPoint.X = targetPoint.X AndAlso
+       originalPoint.Y = targetPoint.Y Then
+
+            Return originalPoint
+
+        End If
+
+        ' Never move a shared point belonging to another
+        ' entity. Isolate the selected endpoint instead.
+        Return New GeoPoint With {
+        .X = targetPoint.X,
+        .Y = targetPoint.Y,
+        .Association = entity.Association
+    }
+
+    End Function
+
+
+    Private Sub ApplyPartFilletReplacement(
+    entity As GeoEntity,
+    replacement As IPathSegment,
+    moveStart As Boolean,
+    tangentPoint As GeoPoint
+)
+
+        If TypeOf entity Is GeoLine Then
+
+            Dim line As GeoLine =
+            DirectCast(entity, GeoLine)
+
+            If moveStart Then
+                line.StartPoint = tangentPoint
+            Else
+                line.EndPoint = tangentPoint
+            End If
+
+            Return
+
+        End If
+
+        Dim arc As GeoArc =
+        DirectCast(entity, GeoArc)
+
+        Dim replacementArc As ArcSegment2D =
+        DirectCast(replacement, ArcSegment2D)
+
+        Const degreesPerRadian As Double =
+        180.0R / Math.PI
+
+        If moveStart Then
+
+            arc.StartPoint = tangentPoint
+
+            arc.StartAngle =
+            replacementArc.StartAngle * degreesPerRadian
+
+        Else
+
+            arc.EndPoint = tangentPoint
+
+            arc.EndAngle =
+            replacementArc.EndAngle * degreesPerRadian
+
+        End If
+
+    End Sub
+
+
+    Private Function TryPreparePartFilletModel(
+    sheet As JobSheet,
+    firstEntity As GeoEntity,
+    firstPick As PointD,
+    secondEntity As GeoEntity,
+    secondPick As PointD,
+    radius As Double,
+    connectionTolerance As Double,
+    ByRef firstReplacement As IPathSegment,
+    ByRef secondReplacement As IPathSegment,
+    ByRef filletSegment As ArcSegment2D,
+    ByRef applyPreparedEdit As Func(Of Boolean)
+) As Boolean
+
+        Const tolerance As Double =
+        0.000000001R
+
+        Const degreesPerRadian As Double =
+        180.0R / Math.PI
+
+        firstReplacement = Nothing
+        secondReplacement = Nothing
+        filletSegment = Nothing
+        applyPreparedEdit = Nothing
+
+        '==================================================
+        ' Validate authoritative production-model ownership.
+        '==================================================
+
+        If sheet Is Nothing OrElse
+       sheet.Parts Is Nothing OrElse
+       sheet.Parts.Count <> 1 OrElse
+       sheet.Parts(0) Is Nothing OrElse
+       sheet.ManufacturingModel Is Nothing Then Return False
+
+        If firstEntity Is Nothing OrElse
+       secondEntity Is Nothing OrElse
+       Object.ReferenceEquals(firstEntity, secondEntity) Then
+
+            Return False
+
+        End If
+
+        If Not IsFinite(connectionTolerance) OrElse
+       connectionTolerance < 0.0R Then Return False
+
+        Dim part As Part =
+        sheet.Parts(0)
+
+        Dim mm As MM3 =
+        sheet.ManufacturingModel
+
+        If part.Geometry Is Nothing OrElse
+       part.GeoProfiles Is Nothing OrElse
+       mm.ManufacturingGeometry Is Nothing OrElse
+       mm.WorkZoneAssignments Is Nothing Then Return False
+
+        If part.Geometry.Any(Function(entity) entity Is Nothing) Then
+            Return False
+        End If
+
+        If part.Geometry.Where(
+        Function(entity) Object.ReferenceEquals(
+            entity, firstEntity)).Count() <> 1 Then Return False
+
+        If part.Geometry.Where(
+        Function(entity) Object.ReferenceEquals(
+            entity, secondEntity)).Count() <> 1 Then Return False
+
+        '==================================================
+        ' Calculate the verified geometric solution.
+        '==================================================
+
+        Dim proposedFirst As IPathSegment = Nothing
+        Dim proposedSecond As IPathSegment = Nothing
+        Dim proposedFillet As ArcSegment2D = Nothing
+
+        If Not TryPreparePartFilletGeometry(
+        firstEntity,
+        firstPick,
+        secondEntity,
+        secondPick,
+        radius,
+        proposedFirst,
+        proposedSecond,
+        proposedFillet) Then Return False
+
+        '==================================================
+        ' Determine which endpoint of each original entity
+        ' participates in the Fillet.
+        '==================================================
+
+        Dim firstMovesStart As Boolean =
+        ArePartFilletPointsCoincident(
+            proposedFirst.StartPointD,
+            proposedFillet.StartPointD,
+            tolerance)
+
+        Dim secondMovesStart As Boolean =
+        ArePartFilletPointsCoincident(
+            proposedSecond.StartPointD,
+            proposedFillet.EndPointD,
+            tolerance)
+
+        Dim firstOriginalPoint As GeoPoint =
+        GetPartFilletEndpoint(
+            firstEntity,
+            firstMovesStart)
+
+        Dim secondOriginalPoint As GeoPoint =
+        GetPartFilletEndpoint(
+            secondEntity,
+            secondMovesStart)
+
+        Dim firstRetainedPoint As GeoPoint =
+        GetPartFilletEndpoint(
+            firstEntity,
+            Not firstMovesStart)
+
+        Dim secondRetainedPoint As GeoPoint =
+        GetPartFilletEndpoint(
+            secondEntity,
+            Not secondMovesStart)
+
+        Dim firstTarget As PointD =
+        If(firstMovesStart,
+           proposedFirst.StartPointD,
+           proposedFirst.EndPointD)
+
+        Dim secondTarget As PointD =
+        If(secondMovesStart,
+           proposedSecond.StartPointD,
+           proposedSecond.EndPointD)
+
+        '==================================================
+        ' Verify the actual stored arc angle representations.
+        '==================================================
+
+        If Not IsPartFilletReplacementSweepValid(
+        firstEntity,
+        proposedFirst,
+        firstMovesStart) Then Return False
+
+        If Not IsPartFilletReplacementSweepValid(
+        secondEntity,
+        proposedSecond,
+        secondMovesStart) Then Return False
+
+        If Not IsPartFilletStoredSweepValid(
+        proposedFillet,
+        proposedFillet.StartAngle * degreesPerRadian,
+        proposedFillet.EndAngle * degreesPerRadian) Then
+
+            Return False
+
+        End If
+
+        '==================================================
+        ' Validate existing profile ownership.
+        '==================================================
+
+        Dim firstProfile As GeoProfile = Nothing
+        Dim secondProfile As GeoProfile = Nothing
+
+        If Not TryFindSplitPartProfile(
+        part.GeoProfiles,
+        firstEntity,
+        firstProfile) Then Return False
+
+        If Not TryFindSplitPartProfile(
+        part.GeoProfiles,
+        secondEntity,
+        secondProfile) Then Return False
+
+        ' Do not implicitly merge profiles or attach
+        ' standalone geometry to an existing profile.
+        If Not Object.ReferenceEquals(
+        firstProfile,
+        secondProfile) Then Return False
+
+        Dim affectedProfile As GeoProfile =
+        firstProfile
+
+        Dim profileInsertIndex As Integer = -1
+        Dim reverseProfileFillet As Boolean = False
+
+        ' Ensure profile geometry uses authoritative
+        ' Part.Geometry references.
+        For Each profile As GeoProfile In part.GeoProfiles
+
+            If Not IsSplitProfileMembershipValid(profile) Then
+                Return False
+            End If
+
+            If profile.Entities.Any(
+            Function(entity) Not part.Geometry.Contains(entity)) Then
+
+                Return False
+
+            End If
+
+        Next
+
+        '==================================================
+        ' Protect unaffected geometric connections.
+        '==================================================
+
+        If HasProtectedPartFilletConnection(
+        part.Geometry,
+        firstOriginalPoint,
+        firstTarget,
+        secondRetainedPoint,
+        firstEntity,
+        secondEntity,
+        connectionTolerance) Then Return False
+
+        If HasProtectedPartFilletConnection(
+        part.Geometry,
+        secondOriginalPoint,
+        secondTarget,
+        firstRetainedPoint,
+        firstEntity,
+        secondEntity,
+        connectionTolerance) Then Return False
+
+        '==================================================
+        ' Resolve the existing profile traversal position.
+        '==================================================
+
+        If affectedProfile IsNot Nothing Then
+
+            Dim segments = affectedProfile.Segments
+
+            Dim firstIndex As Integer =
+            segments.FindIndex(
+                Function(segment) Object.ReferenceEquals(
+                    segment.Entity, firstEntity))
+
+            Dim secondIndex As Integer =
+            segments.FindIndex(
+                Function(segment) Object.ReferenceEquals(
+                    segment.Entity, secondEntity))
+
+            If firstIndex < 0 OrElse
+           secondIndex < 0 Then Return False
+
+            Dim firstSegment As GeoProfileSegment =
+            segments(firstIndex)
+
+            Dim secondSegment As GeoProfileSegment =
+            segments(secondIndex)
+
+            Dim firstBeforeSecond As Boolean =
+            secondIndex = firstIndex + 1 OrElse
+            (affectedProfile.IsClosed AndAlso
+             firstIndex = segments.Count - 1 AndAlso
+             secondIndex = 0)
+
+            Dim secondBeforeFirst As Boolean =
+            firstIndex = secondIndex + 1 OrElse
+            (affectedProfile.IsClosed AndAlso
+             secondIndex = segments.Count - 1 AndAlso
+             firstIndex = 0)
+
+            Dim forward As Boolean =
+            firstBeforeSecond AndAlso
+            firstMovesStart = firstSegment.Reversed AndAlso
+            secondMovesStart = Not secondSegment.Reversed
+
+            Dim backward As Boolean =
+            secondBeforeFirst AndAlso
+            secondMovesStart = secondSegment.Reversed AndAlso
+            firstMovesStart = Not firstSegment.Reversed
+
+            If Not (forward Xor backward) Then Return False
+
+            ' Both selected endpoints must represent the
+            ' existing shared traversal junction.
+            If Not AreEndpointsCoincident(
+            firstOriginalPoint,
+            secondOriginalPoint,
+            connectionTolerance) Then Return False
+
+            If forward Then
+
+                profileInsertIndex = firstIndex + 1
+                reverseProfileFillet = False
+
+            Else
+
+                profileInsertIndex = secondIndex + 1
+                reverseProfileFillet = True
+
+            End If
+
+        End If
+
+        '==================================================
+        ' Resolve direct and inherited WorkZone assignments.
+        '==================================================
+
+        Dim assignments As New Dictionary(Of isSelectable, Integer?)
+
+        For Each assignment As MM3WorkZoneAssignment In
+        mm.WorkZoneAssignments
+
+            If assignment Is Nothing OrElse
+           assignment.Entity Is Nothing Then Return False
+
+            Dim assignedObject As isSelectable =
+            TryCast(assignment.Entity, isSelectable)
+
+            If assignedObject Is Nothing Then Continue For
+
+            Dim existingZone As Integer? = Nothing
+
+            If assignments.TryGetValue(
+            assignedObject,
+            existingZone) Then
+
+                If Not Object.Equals(
+                existingZone,
+                assignment.WorkZoneIndex) Then Return False
+
+            Else
+
+                assignments.Add(
+                assignedObject,
+                assignment.WorkZoneIndex)
+
+            End If
+
+        Next
+
+        Dim inheritedZone As Integer? = Nothing
+
+        Dim hasProfileAssignment As Boolean =
+        affectedProfile IsNot Nothing AndAlso
+        assignments.TryGetValue(
+            affectedProfile,
+            inheritedZone)
+
+        Dim firstZone As Integer? = inheritedZone
+        Dim secondZone As Integer? = inheritedZone
+
+        Dim directFirstZone As Integer? = Nothing
+        Dim directSecondZone As Integer? = Nothing
+
+        If assignments.TryGetValue(
+        firstEntity,
+        directFirstZone) Then
+
+            firstZone = directFirstZone
+
+        End If
+
+        If assignments.TryGetValue(
+        secondEntity,
+        directSecondZone) Then
+
+            secondZone = directSecondZone
+
+        End If
+
+        ' Never select a WorkZone on the operator's behalf.
+        If Not Object.Equals(
+        firstZone,
+        secondZone) Then Return False
+
+        If hasProfileAssignment AndAlso
+       Not Object.Equals(
+           firstZone,
+           inheritedZone) Then Return False
+
+        If firstZone.HasValue Then
+
+            If sheet.WorkZones Is Nothing Then Return False
+
+            If Not sheet.WorkZones.Any(
+            Function(zone) zone IsNot Nothing AndAlso
+                zone.Index = firstZone.Value) Then Return False
+
+        End If
+
+        Dim newDirectZone As Integer? = Nothing
+
+        If Not hasProfileAssignment Then
+
+            newDirectZone = firstZone
+
+        End If
+
+        '==================================================
+        ' Check available geometry IDs without allocating
+        ' any IDs during preparation or preview.
+        '==================================================
+
+        Dim largestGeoID As Integer = 0
+
+        For Each entity As GeoEntity In part.Geometry
+
+            largestGeoID =
+            Math.Max(largestGeoID, entity.ID)
+
+            For Each point As GeoPoint In
+            GetGeometryPoints(entity)
+
+                largestGeoID =
+                Math.Max(largestGeoID, point.ID)
+
+            Next
+
+        Next
+
+        If Math.Max(
+        CLng(largestGeoID),
+        CLng(GeoEntity.CurrentIDCounter)) + 4L >
+        Integer.MaxValue Then Return False
+
+        '==================================================
+        ' Prepare deferred model modification.
+        '
+        ' This function is invoked only by the transaction
+        ' after explicit operator acceptance.
+        '==================================================
+
+        applyPreparedEdit =
+        Function()
+
+            GeoEntity.EnsureNextIDAbove(largestGeoID)
+
+            Dim firstTangent As GeoPoint =
+                CreatePartFilletTangentPoint(
+                    firstEntity,
+                    firstOriginalPoint,
+                    firstTarget)
+
+            Dim secondTangent As GeoPoint =
+                CreatePartFilletTangentPoint(
+                    secondEntity,
+                    secondOriginalPoint,
+                    secondTarget)
+
+            Dim filletCenterPoint As New GeoPoint With {
+                .X = proposedFillet.CenterD.X,
+                .Y = proposedFillet.CenterD.Y,
+                .Association = firstEntity.Association
+            }
+
+            ' Use the same tangent point references in
+            ' the replacement entities and new Fillet.
+            Dim newFillet As New GeoArc With {
+                .StartPoint = firstTangent,
+                .EndPoint = secondTangent,
+                .Center = filletCenterPoint,
+                .Radius = proposedFillet.Radius,
+                .StartAngle =
+                    proposedFillet.StartAngle * degreesPerRadian,
+                .EndAngle =
+                    proposedFillet.EndAngle * degreesPerRadian,
+                .IsClockwise = proposedFillet.IsClockwise,
+                .Association = firstEntity.Association,
+                .IsSelected = False,
+                .IsHovered = False
+            }
+
+            Dim originalProfileClosed As Boolean =
+                affectedProfile IsNot Nothing AndAlso
+                affectedProfile.IsClosed
+
+            ApplyPartFilletReplacement(
+                firstEntity,
+                proposedFirst,
+                firstMovesStart,
+                firstTangent)
+
+            ApplyPartFilletReplacement(
+                secondEntity,
+                proposedSecond,
+                secondMovesStart,
+                secondTangent)
+
+            part.Geometry.Add(newFillet)
+
+            ' Preserve existing profile identity.
+            If affectedProfile IsNot Nothing Then
+
+                affectedProfile.Entities.Add(newFillet)
+
+                affectedProfile.Segments.Insert(
+                    profileInsertIndex,
+                    New GeoProfileSegment With {
+                        .Entity = newFillet,
+                        .Reversed = reverseProfileFillet
+                    })
+
+                UpdateProfileGeometry(
+                    affectedProfile,
+                    connectionTolerance)
+
+                If affectedProfile.IsClosed <>
+                    originalProfileClosed Then Return False
+
+            End If
+
+            ' Profile members inherit the assigned
+            ' profile WorkZone when one exists.
+            If newDirectZone.HasValue Then
+
+                mm.WorkZoneAssignments.Add(
+                    New MM3WorkZoneAssignment With {
+                        .Entity = newFillet,
+                        .WorkZoneIndex = newDirectZone
+                    })
+
+            End If
+
+            Return True
+
+        End Function
+
+        ' Publish only fully validated preview geometry.
+        firstReplacement = proposedFirst
+        secondReplacement = proposedSecond
+        filletSegment = proposedFillet
+
+        Return True
+
+    End Function
+
+
+    Public Function TryPreparePartFilletForModel(
+    sheet As JobSheet,
+    firstEntity As GeoEntity,
+    firstPick As PointD,
+    secondEntity As GeoEntity,
+    secondPick As PointD,
+    radius As Double,
+    connectionTolerance As Double,
+    ByRef firstReplacement As IPathSegment,
+    ByRef secondReplacement As IPathSegment,
+    ByRef filletSegment As ArcSegment2D
+) As Boolean
+
+        Dim unusedEdit As Func(Of Boolean) = Nothing
+
+        Return TryPreparePartFilletModel(
+        sheet,
+        firstEntity,
+        firstPick,
+        secondEntity,
+        secondPick,
+        radius,
+        connectionTolerance,
+        firstReplacement,
+        secondReplacement,
+        filletSegment,
+        unusedEdit)
+
+    End Function
+
+
+    Public Function FilletPartGeometryWithUndo(
+    history As UndoRedoHistory,
+    sheet As JobSheet,
+    firstEntity As GeoEntity,
+    firstPick As PointD,
+    secondEntity As GeoEntity,
+    secondPick As PointD,
+    radius As Double,
+    connectionTolerance As Double
+) As Boolean
+
+        If history Is Nothing OrElse
+       history.IsBusy Then Return False
+
+        Dim firstReplacement As IPathSegment = Nothing
+        Dim secondReplacement As IPathSegment = Nothing
+        Dim filletSegment As ArcSegment2D = Nothing
+
+        Dim applyPreparedEdit As Func(Of Boolean) = Nothing
+
+        ' Always recalculate and validate at Accept time.
+        If Not TryPreparePartFilletModel(
+        sheet,
+        firstEntity,
+        firstPick,
+        secondEntity,
+        secondPick,
+        radius,
+        connectionTolerance,
+        firstReplacement,
+        secondReplacement,
+        filletSegment,
+        applyPreparedEdit) Then Return False
+
+        Dim part As Part =
+        sheet.Parts(0)
+
+        Dim noFeatures =
+        Enumerable.Empty(Of MachiningFeature)()
+
+        '==================================================
+        ' Capture both topology and existing geometry state.
+        '==================================================
+
+        Dim beforeStructure As Func(Of Boolean) =
+        CaptureSplitState(sheet)
+
+        Dim beforeGeometry As Action =
+        CaptureMoveState(
+            part.Geometry,
+            part.GeoProfiles,
+            noFeatures)
+
+        Dim restoreBefore As Func(Of Boolean) =
+        Function()
+
+            If Not beforeStructure.Invoke() Then Return False
+
+            beforeGeometry.Invoke()
+
+            Return True
+
+        End Function
+
+        Dim committed As Boolean = False
+
+        Try
+
+            If Not applyPreparedEdit.Invoke() Then Return False
+
+            '================================================
+            ' Capture completed geometry and topology.
+            '================================================
+
+            Dim afterStructure As Func(Of Boolean) =
+            CaptureSplitState(sheet)
+
+            Dim afterGeometry As Action =
+            CaptureMoveState(
+                part.Geometry,
+                part.GeoProfiles,
+                noFeatures)
+
+            Dim restoreAfter As Func(Of Boolean) =
+            Function()
+
+                If Not afterStructure.Invoke() Then Return False
+
+                afterGeometry.Invoke()
+
+                Return True
+
+            End Function
+
+            '================================================
+            ' Record the entire Fillet as one transaction.
+            '================================================
+
+            committed =
+            history.RecordAppliedEdit(
+                "Fillet Geometry",
+                restoreBefore,
+                restoreAfter)
+
+            Return committed
+
+        Finally
+
+            If Not committed Then
+
+                restoreBefore.Invoke()
+
+            End If
+
+        End Try
+
+    End Function
+
+    Public Sub TestFilletPartProfileTransactions()
+
+        Const radius As Double = 2.0R
+        Const tolerance As Double = 0.000000001R
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+        Dim configurations As Integer = 0
+
+        Dim check As Action(Of Boolean, String) =
+        Sub(condition As Boolean, description As String)
+
+            If condition Then
+
+                passed += 1
+
+            Else
+
+                failed += 1
+
+                Debug.WriteLine(
+                    "FILLET PROFILE FAILED: " & description)
+
+            End If
+
+        End Sub
+
+        Debug.WriteLine(
+        "============================================")
+
+        Debug.WriteLine(
+        "FILLET PARTGEO - PROFILE TRANSACTIONS")
+
+        Debug.WriteLine(
+        "============================================")
+
+        For configuration As Integer = 1 To 4
+
+            configurations += 1
+
+            Dim testName As String =
+            Choose(configuration,
+                   "B1 - Open Profile",
+                   "B2 - Closed Profile",
+                   "B3 - Closing Junction",
+                   "B5 - Assigned Profile").ToString()
+
+            Dim originallyClosed As Boolean =
+            configuration <> 1
+
+            Dim assignedProfile As Boolean =
+            configuration = 4
+
+            '================================================
+            ' Establish an independent test production model.
+            '================================================
+
+            Dim sheet As New JobSheet()
+            Dim part As New Part()
+            Dim mm As MM3 = sheet.ManufacturingModel
+
+            sheet.Parts.Add(part)
+
+            sheet.WorkZones.Add(
+            New WorkZone With {.Index = 0})
+
+            mm.WorkZones = sheet.WorkZones
+
+            Dim history As New UndoRedoHistory()
+
+            '================================================
+            ' Establish original geometry.
+            '
+            ' Closed configurations use a 10 x 10 rectangle.
+            ' Open configuration uses the bottom and right
+            ' sides only.
+            '================================================
+
+            Dim p1 As New GeoPoint With {
+            .X = 0.0R, .Y = 0.0R}
+
+            Dim p2 As New GeoPoint With {
+            .X = 10.0R, .Y = 0.0R}
+
+            Dim p3 As New GeoPoint With {
+            .X = 10.0R, .Y = 10.0R}
+
+            Dim p4 As New GeoPoint With {
+            .X = 0.0R, .Y = 10.0R}
+
+            Dim reverseBottom As Boolean =
+            configuration = 1
+
+            Dim bottom As New GeoLine With {
+            .StartPoint = If(reverseBottom, p2, p1),
+            .EndPoint = If(reverseBottom, p1, p2)
+        }
+
+            Dim right As New GeoLine With {
+            .StartPoint = p2,
+            .EndPoint = p3
+        }
+
+            Dim top As New GeoLine With {
+            .StartPoint = p3,
+            .EndPoint = p4
+        }
+
+            Dim left As New GeoLine With {
+            .StartPoint = p4,
+            .EndPoint = p1
+        }
+
+            Dim originalLines As New List(Of GeoLine) From {
+            bottom,
+            right
+        }
+
+            If originallyClosed Then
+
+                originalLines.Add(top)
+                originalLines.Add(left)
+
+            End If
+
+            part.Geometry.AddRange(
+            originalLines.Cast(Of GeoEntity)())
+
+            '================================================
+            ' Construct the existing profile in memory.
+            '================================================
+
+            Dim profile As New GeoProfile With {
+            .ID = 100,
+            .IsClosed = originallyClosed,
+            .SignedArea = If(originallyClosed, 100.0R, 0.0R)
+        }
+
+            profile.Entities.AddRange(
+            originalLines.Cast(Of GeoEntity)())
+
+            For Each line As GeoLine In originalLines
+
+                profile.Segments.Add(
+                New GeoProfileSegment With {
+                    .Entity = line,
+                    .Reversed =
+                        Object.ReferenceEquals(line, bottom) AndAlso
+                        reverseBottom
+                })
+
+            Next
+
+            part.GeoProfiles.Add(profile)
+
+            If assignedProfile Then
+
+                mm.WorkZoneAssignments.Add(
+                New MM3WorkZoneAssignment With {
+                    .Entity = profile,
+                    .WorkZoneIndex = 0
+                })
+
+            End If
+
+            '================================================
+            ' Capture original identities and references.
+            '================================================
+
+            Dim geometryCollection = part.Geometry
+            Dim profileCollection = part.GeoProfiles
+            Dim profileEntities = profile.Entities
+            Dim profileSegments = profile.Segments
+            Dim assignmentCollection = mm.WorkZoneAssignments
+
+            Dim originalGeometry =
+            part.Geometry.ToList()
+
+            Dim originalSegments =
+            profile.Segments.ToList()
+
+            Dim originalAssignments =
+            mm.WorkZoneAssignments.ToList()
+
+            Dim originalIDs =
+            originalLines.Select(
+                Function(line) line.ID).ToArray()
+
+            Dim originalStarts =
+            originalLines.Select(
+                Function(line) line.StartPoint).ToArray()
+
+            Dim originalEnds =
+            originalLines.Select(
+                Function(line) line.EndPoint).ToArray()
+
+            Dim originalStartCoordinates =
+            originalStarts.Select(
+                Function(point) New PointD(
+                    point.X, point.Y)).ToArray()
+
+            Dim originalEndCoordinates =
+            originalEnds.Select(
+                Function(point) New PointD(
+                    point.X, point.Y)).ToArray()
+
+            Dim originalCount As Integer =
+            originalLines.Count
+
+            Dim originalArea As Double =
+            profile.SignedArea
+
+            '================================================
+            ' Establish graphical selection and independently
+            ' calculated expected Fillet geometry.
+            '================================================
+
+            Dim firstEntity As GeoLine = bottom
+            Dim secondEntity As GeoLine = right
+
+            Dim firstPick As New PointD(5.0R, 0.0R)
+            Dim secondPick As New PointD(10.0R, 5.0R)
+
+            Dim firstMovesStart As Boolean =
+            reverseBottom
+
+            Dim secondMovesStart As Boolean = True
+
+            Dim expectedCenter As New PointD(8.0R, 2.0R)
+
+            Dim expectedFirstTangent As New PointD(
+            8.0R, 0.0R)
+
+            Dim expectedSecondTangent As New PointD(
+            10.0R, 2.0R)
+
+            Dim expectedInsertIndex As Integer = 1
+
+            Dim expectedReversed As Boolean = False
+
+            '------------------------------------------------
+            ' B3 - Select the closing junction in the reverse
+            ' order of the profile traversal.
+            '------------------------------------------------
+
+            If configuration = 3 Then
+
+                firstEntity = bottom
+                secondEntity = left
+
+                firstPick = New PointD(5.0R, 0.0R)
+                secondPick = New PointD(0.0R, 5.0R)
+
+                firstMovesStart = True
+                secondMovesStart = False
+
+                expectedCenter =
+                New PointD(2.0R, 2.0R)
+
+                expectedFirstTangent =
+                New PointD(2.0R, 0.0R)
+
+                expectedSecondTangent =
+                New PointD(0.0R, 2.0R)
+
+                expectedInsertIndex = 4
+                expectedReversed = True
+
+            End If
+
+            '------------------------------------------------
+            ' B5 - Assigned profile; select the ordinary
+            ' corner in reverse traversal order.
+            '------------------------------------------------
+
+            If configuration = 4 Then
+
+                firstEntity = right
+                secondEntity = bottom
+
+                firstPick = New PointD(10.0R, 5.0R)
+                secondPick = New PointD(5.0R, 0.0R)
+
+                firstMovesStart = True
+                secondMovesStart = False
+
+                expectedFirstTangent =
+                New PointD(10.0R, 2.0R)
+
+                expectedSecondTangent =
+                New PointD(8.0R, 0.0R)
+
+                expectedReversed = True
+
+            End If
+
+            '================================================
+            ' TEST 1 - Model-level preview succeeds.
+            '================================================
+
+            Dim firstReplacement As IPathSegment = Nothing
+            Dim secondReplacement As IPathSegment = Nothing
+            Dim proposedFillet As ArcSegment2D = Nothing
+
+            Dim originalIDCounter As Integer =
+            GeoEntity.CurrentIDCounter
+
+            Dim prepared As Boolean =
+            TryPreparePartFilletForModel(
+                sheet,
+                firstEntity,
+                firstPick,
+                secondEntity,
+                secondPick,
+                radius,
+                tolerance,
+                firstReplacement,
+                secondReplacement,
+                proposedFillet)
+
+            check(prepared,
+              testName & " | Preview accepted")
+
+            '================================================
+            ' TEST 2 - Preview is entirely read-only.
+            '================================================
+
+            check(
+            GeoEntity.CurrentIDCounter = originalIDCounter AndAlso
+            part.Geometry.SequenceEqual(originalGeometry) AndAlso
+            profile.Segments.SequenceEqual(originalSegments) AndAlso
+            mm.WorkZoneAssignments.SequenceEqual(
+                originalAssignments) AndAlso
+            Enumerable.Range(0, originalCount).All(
+                Function(i) Object.ReferenceEquals(
+                    originalLines(i).StartPoint,
+                    originalStarts(i)) AndAlso
+                    Object.ReferenceEquals(
+                        originalLines(i).EndPoint,
+                        originalEnds(i)) AndAlso
+                    ArePartFilletPointsCoincident(
+                        New PointD(originalStarts(i).X,
+                                   originalStarts(i).Y),
+                        originalStartCoordinates(i),
+                        0.0R) AndAlso
+                    ArePartFilletPointsCoincident(
+                        New PointD(originalEnds(i).X,
+                                   originalEnds(i).Y),
+                        originalEndCoordinates(i),
+                        0.0R)),
+            testName & " | Preview has no side effects")
+
+            '================================================
+            ' TEST 3 - Actual PartGeo Fillet transaction.
+            '================================================
+
+            Dim succeeded As Boolean =
+            FilletPartGeometryWithUndo(
+                history,
+                sheet,
+                firstEntity,
+                firstPick,
+                secondEntity,
+                secondPick,
+                radius,
+                tolerance)
+
+            check(succeeded,
+              testName & " | Accept succeeds")
+
+            If Not succeeded Then Continue For
+
+            Dim newFillet As GeoArc =
+            TryCast(part.Geometry.LastOrDefault(), GeoArc)
+
+            '================================================
+            ' TEST 4 - Geometry and profile membership.
+            '================================================
+
+            check(
+            newFillet IsNot Nothing AndAlso
+            part.Geometry.Count = originalCount + 1 AndAlso
+            profile.Entities.Count = originalCount + 1 AndAlso
+            profile.Segments.Count = originalCount + 1 AndAlso
+            Object.ReferenceEquals(
+                part.Geometry, geometryCollection) AndAlso
+            Object.ReferenceEquals(
+                part.GeoProfiles, profileCollection) AndAlso
+            Object.ReferenceEquals(
+                profile.Entities, profileEntities) AndAlso
+            Object.ReferenceEquals(
+                profile.Segments, profileSegments) AndAlso
+            part.GeoProfiles.Count = 1 AndAlso
+            Object.ReferenceEquals(
+                part.GeoProfiles(0), profile) AndAlso
+            part.Geometry.Take(originalCount).
+                SequenceEqual(originalGeometry) AndAlso
+            IsSplitProfileMembershipValid(profile),
+            testName & " | Geometry and profile retained")
+
+            If newFillet Is Nothing Then Continue For
+
+            Dim filletID As Integer =
+            newFillet.ID
+
+            '================================================
+            ' TEST 5 - Identity and expected tangent geometry.
+            '================================================
+
+            check(
+            originalLines.Select(
+                Function(line) line.ID).
+                SequenceEqual(originalIDs) AndAlso
+            Not originalIDs.Contains(filletID) AndAlso
+            Math.Abs(newFillet.Radius - radius) <= tolerance AndAlso
+            ArePartFilletPointsCoincident(
+                New PointD(newFillet.Center.X,
+                           newFillet.Center.Y),
+                expectedCenter,
+                tolerance) AndAlso
+            ArePartFilletPointsCoincident(
+                New PointD(newFillet.StartPoint.X,
+                           newFillet.StartPoint.Y),
+                expectedFirstTangent,
+                tolerance) AndAlso
+            ArePartFilletPointsCoincident(
+                New PointD(newFillet.EndPoint.X,
+                           newFillet.EndPoint.Y),
+                expectedSecondTangent,
+                tolerance) AndAlso
+            Math.Abs(newFillet.SweepAngle - 90.0R) <= tolerance,
+            testName & " | IDs and tangent geometry")
+
+            '================================================
+            ' TEST 6 - Shared tangent endpoint references.
+            '================================================
+
+            check(
+            Object.ReferenceEquals(
+                GetPartFilletEndpoint(
+                    firstEntity, firstMovesStart),
+                newFillet.StartPoint) AndAlso
+            Object.ReferenceEquals(
+                GetPartFilletEndpoint(
+                    secondEntity, secondMovesStart),
+                newFillet.EndPoint),
+            testName & " | Shared tangent references")
+
+            '================================================
+            ' TEST 7 - Existing profile traversal preserved.
+            '================================================
+
+            Dim insertedSegment As GeoProfileSegment =
+            profile.Segments.FirstOrDefault(
+                Function(segment) Object.ReferenceEquals(
+                    segment.Entity, newFillet))
+
+            check(
+            insertedSegment IsNot Nothing AndAlso
+            profile.Segments.IndexOf(insertedSegment) =
+                expectedInsertIndex AndAlso
+            insertedSegment.Reversed = expectedReversed AndAlso
+            profile.Segments.Where(
+                Function(segment) Not Object.ReferenceEquals(
+                    segment, insertedSegment)).
+                SequenceEqual(originalSegments),
+            testName & " | Traversal position and direction")
+
+            '================================================
+            ' TEST 8 - Profile continuity and closure.
+            '================================================
+
+            Dim continuityValid As Boolean = True
+
+            For i As Integer = 0 To profile.Segments.Count - 2
+
+                If Not Object.ReferenceEquals(
+                PartGeometryBuilder.GetSegmentEndPoint(
+                    profile.Segments(i)),
+                PartGeometryBuilder.GetSegmentStartPoint(
+                    profile.Segments(i + 1))) Then
+
+                    continuityValid = False
+                    Exit For
+
+                End If
+
+            Next
+
+            check(
+            continuityValid AndAlso
+            profile.IsClosed = originallyClosed AndAlso
+            IsProfileGeometricallyClosed(
+                profile, tolerance) = originallyClosed,
+            testName & " | Continuity and closure")
+
+            '================================================
+            ' TEST 9 - Profile area updated.
+            '
+            ' Closed rectangle:
+            ' Remaining area = 100 - 4 + PI.
+            '================================================
+
+            Dim expectedArea As Double =
+            If(originallyClosed,
+               96.0R + Math.PI,
+               0.0R)
+
+            check(
+            Math.Abs(
+                profile.SignedArea -
+                expectedArea) <= 0.000001R,
+            testName & " | Signed area")
+
+            '================================================
+            ' TEST 10 - WorkZone inheritance.
+            '
+            ' Assigned profile members inherit its WorkZone
+            ' without creating another direct assignment.
+            '================================================
+
+            check(
+            Object.ReferenceEquals(
+                mm.WorkZoneAssignments,
+                assignmentCollection) AndAlso
+            mm.WorkZoneAssignments.SequenceEqual(
+                originalAssignments) AndAlso
+            If(assignedProfile,
+               mm.WorkZoneAssignments.Count = 1 AndAlso
+               Object.ReferenceEquals(
+                   mm.WorkZoneAssignments(0).Entity,
+                   profile) AndAlso
+               mm.WorkZoneAssignments(0).
+                   WorkZoneIndex.GetValueOrDefault(-1) = 0,
+               mm.WorkZoneAssignments.Count = 0),
+            testName & " | WorkZone inheritance")
+
+            '================================================
+            ' TEST 11 - Exactly one transaction recorded.
+            '================================================
+
+            check(
+            history.UndoCount = 1 AndAlso
+            history.RedoCount = 0,
+            testName & " | Single transaction")
+
+            '================================================
+            ' Capture completed model references for Redo.
+            '================================================
+
+            Dim resultingGeometry =
+            part.Geometry.ToList()
+
+            Dim resultingSegments =
+            profile.Segments.ToList()
+
+            Dim resultingEntities =
+            profile.Entities.ToList()
+
+            Dim resultingArea As Double =
+            profile.SignedArea
+
+            Dim resultingFirstTangent =
+            newFillet.StartPoint
+
+            Dim resultingSecondTangent =
+            newFillet.EndPoint
+
+            '================================================
+            ' TEST 12 - Undo.
+            '================================================
+
+            Dim undone As Boolean =
+            history.Undo()
+
+            check(undone,
+              testName & " | Undo succeeds")
+
+            '================================================
+            ' TEST 13 - Exact original state restored.
+            '================================================
+
+            check(
+            part.Geometry.SequenceEqual(originalGeometry) AndAlso
+            profile.Entities.SequenceEqual(originalGeometry) AndAlso
+            profile.Segments.SequenceEqual(originalSegments) AndAlso
+            profile.IsClosed = originallyClosed AndAlso
+            profile.SignedArea = originalArea AndAlso
+            mm.WorkZoneAssignments.SequenceEqual(
+                originalAssignments) AndAlso
+            Enumerable.Range(0, originalCount).All(
+                Function(i) Object.ReferenceEquals(
+                    originalLines(i).StartPoint,
+                    originalStarts(i)) AndAlso
+                    Object.ReferenceEquals(
+                        originalLines(i).EndPoint,
+                        originalEnds(i)) AndAlso
+                    ArePartFilletPointsCoincident(
+                        New PointD(originalStarts(i).X,
+                                   originalStarts(i).Y),
+                        originalStartCoordinates(i),
+                        0.0R) AndAlso
+                    ArePartFilletPointsCoincident(
+                        New PointD(originalEnds(i).X,
+                                   originalEnds(i).Y),
+                        originalEndCoordinates(i),
+                        0.0R)) AndAlso
+            history.UndoCount = 0 AndAlso
+            history.RedoCount = 1,
+            testName & " | Original model restored")
+
+            '================================================
+            ' TEST 14 - Redo.
+            '================================================
+
+            Dim redone As Boolean =
+            history.Redo()
+
+            check(redone,
+              testName & " | Redo succeeds")
+
+            '================================================
+            ' TEST 15 - Completed state and identity restored.
+            '================================================
+
+            check(
+            part.Geometry.SequenceEqual(resultingGeometry) AndAlso
+            profile.Entities.SequenceEqual(resultingEntities) AndAlso
+            profile.Segments.SequenceEqual(resultingSegments) AndAlso
+            profile.IsClosed = originallyClosed AndAlso
+            profile.SignedArea = resultingArea AndAlso
+            newFillet.ID = filletID AndAlso
+            Object.ReferenceEquals(
+                newFillet.StartPoint,
+                resultingFirstTangent) AndAlso
+            Object.ReferenceEquals(
+                newFillet.EndPoint,
+                resultingSecondTangent) AndAlso
+            Object.ReferenceEquals(
+                GetPartFilletEndpoint(
+                    firstEntity, firstMovesStart),
+                resultingFirstTangent) AndAlso
+            Object.ReferenceEquals(
+                GetPartFilletEndpoint(
+                    secondEntity, secondMovesStart),
+                resultingSecondTangent) AndAlso
+            mm.WorkZoneAssignments.SequenceEqual(
+                originalAssignments),
+            testName & " | Completed model restored")
+
+            '================================================
+            ' TEST 16 - Redo retains single transaction.
+            '================================================
+
+            check(
+            history.UndoCount = 1 AndAlso
+            history.RedoCount = 0,
+            testName & " | Final history state")
+
+        Next
+
+        '====================================================
+        ' Regression summary.
+        '====================================================
+
+        Debug.WriteLine(
+        "--------------------------------------------")
+
+        Debug.WriteLine(
+        $"FILLET PROFILE CONFIGURATIONS: {configurations}")
+
+        Debug.WriteLine(
+        $"FILLET PROFILE PASSED: {passed}")
+
+        Debug.WriteLine(
+        $"FILLET PROFILE FAILED: {failed}")
+
+        Debug.WriteLine(
+        $"FILLET PROFILE TOTAL:  {passed + failed}")
+
+        Debug.WriteLine(
+        "============================================")
+
+    End Sub
+
 
 
     '========================================================

@@ -17915,6 +17915,7278 @@ Namespace ToolShapes
 
 		End Function
 
+		Private Shared Function IsValidFilletCircleTangency(
+	originalCenter As PointD,
+	originalRadius As Double,
+	filletCenter As PointD,
+	filletRadius As Double,
+	tangentPoint As PointD,
+	isInternal As Boolean
+) As Boolean
+
+			Const tolerance As Double = 0.000000001R
+
+			If Not IsValidFilletPoint(originalCenter) OrElse
+	   Not IsValidFilletPoint(filletCenter) OrElse
+	   Not IsValidFilletPoint(tangentPoint) Then Return False
+
+			If Not IsValidFilletRadius(originalRadius) OrElse
+	   Not IsValidFilletRadius(filletRadius) Then Return False
+
+			'--------------------------------------------------
+			' Normalize the original circle radial vector.
+			'--------------------------------------------------
+
+			Dim originalX As Double =
+		(tangentPoint.X - originalCenter.X) / originalRadius
+
+			Dim originalY As Double =
+		(tangentPoint.Y - originalCenter.Y) / originalRadius
+
+			'--------------------------------------------------
+			' Normalize the Fillet circle radial vector.
+			'--------------------------------------------------
+
+			Dim filletX As Double =
+		(tangentPoint.X - filletCenter.X) / filletRadius
+
+			Dim filletY As Double =
+		(tangentPoint.Y - filletCenter.Y) / filletRadius
+
+			If Not IsValidFilletPoint(
+		New PointD(originalX, originalY)) OrElse
+	   Not IsValidFilletPoint(
+		New PointD(filletX, filletY)) Then Return False
+
+			'--------------------------------------------------
+			' Validate both radial distances.
+			'--------------------------------------------------
+
+			Dim originalLength As Double =
+		Math.Sqrt(
+			originalX * originalX +
+			originalY * originalY)
+
+			Dim filletLength As Double =
+		Math.Sqrt(
+			filletX * filletX +
+			filletY * filletY)
+
+			If Math.Abs(originalLength - 1.0R) >
+		tolerance Then Return False
+
+			If Math.Abs(filletLength - 1.0R) >
+		tolerance Then Return False
+
+			'--------------------------------------------------
+			' Tangent circles must have collinear radial vectors.
+			'--------------------------------------------------
+
+			Dim cross As Double =
+		originalX * filletY -
+		originalY * filletX
+
+			Dim dot As Double =
+		originalX * filletX +
+		originalY * filletY
+
+			If Math.Abs(cross) > tolerance Then Return False
+
+			'--------------------------------------------------
+			' Internal tangency has matching radial directions.
+			' External tangency has opposing radial directions.
+			'--------------------------------------------------
+
+			Dim expectedDot As Double =
+		If(isInternal, 1.0R, -1.0R)
+
+			If Math.Abs(dot - expectedDot) >
+		tolerance Then Return False
+
+			Return True
+
+		End Function
+
+
+		Private Shared Function GetLineArcFilletCandidates(
+	lineStart As PointD,
+	lineEnd As PointD,
+	arcCenter As PointD,
+	arcRadius As Double,
+	filletRadius As Double
+) As List(Of (
+	Center As PointD,
+	LineTangent As PointD,
+	ArcTangent As PointD,
+	IsInternal As Boolean))
+
+			Const distanceTolerance As Double = 0.000000001R
+			Const angularTolerance As Double = 0.000000000001R
+
+			Dim candidates As New List(Of (
+		Center As PointD,
+		LineTangent As PointD,
+		ArcTangent As PointD,
+		IsInternal As Boolean))
+
+			'--------------------------------------------------
+			' Validate original supporting geometry.
+			'--------------------------------------------------
+
+			If Not IsValidFilletPoint(arcCenter) Then
+				Return candidates
+			End If
+
+			If Not IsValidFilletRadius(arcRadius) OrElse
+	   Not IsValidFilletRadius(filletRadius) Then
+
+				Return candidates
+
+			End If
+
+			Dim lineDirection As PointD
+
+			If Not TryGetFilletLineDirection(
+		lineStart,
+		lineEnd,
+		lineDirection) Then
+
+				Return candidates
+
+			End If
+
+			'--------------------------------------------------
+			' Establish the perpendicular line direction.
+			'--------------------------------------------------
+
+			Dim normal As New PointD(
+		-lineDirection.Y,
+		lineDirection.X)
+
+			'--------------------------------------------------
+			' Calculate the signed perpendicular distance
+			' from the original line to the arc center.
+			'--------------------------------------------------
+
+			Dim centerNormal As Double =
+		(arcCenter.X - lineStart.X) * normal.X +
+		(arcCenter.Y - lineStart.Y) * normal.Y
+
+			If Double.IsNaN(centerNormal) OrElse
+	   Double.IsInfinity(centerNormal) Then
+
+				Return candidates
+
+			End If
+
+			'--------------------------------------------------
+			' Evaluate both external and internal tangency.
+			'--------------------------------------------------
+
+			For Each isInternal As Boolean In
+		New Boolean() {False, True}
+
+				Dim locusRadius As Double =
+			If(isInternal,
+			   Math.Abs(arcRadius - filletRadius),
+			   arcRadius + filletRadius)
+
+				' Equal-radius internal tangency would produce
+				' coincident supporting circles.
+
+				If Not IsValidFilletRadius(locusRadius) Then
+					Continue For
+				End If
+
+				'----------------------------------------------
+				' Evaluate both sides of the supporting line.
+				'----------------------------------------------
+
+				For Each side As Double In
+			New Double() {1.0R, -1.0R}
+
+					Dim lineOffset As Double =
+				side * filletRadius
+
+					'------------------------------------------
+					' Calculate intersections in local line
+					' coordinates using our existing supporting
+					' line/circle intersection function.
+					'------------------------------------------
+
+					Dim intersections =
+				GetSupportingLineCircleIntersections(
+					0.0R,
+					lineOffset,
+					1.0R,
+					lineOffset,
+					0.0R,
+					centerNormal,
+					locusRadius)
+
+					For Each intersection In intersections
+
+						'--------------------------------------
+						' Transform the candidate center back
+						' into world coordinates.
+						'--------------------------------------
+
+						Dim normalDisplacement As Double =
+					lineOffset - centerNormal
+
+						Dim candidateCenter As New PointD(
+					arcCenter.X +
+						intersection.X * lineDirection.X +
+						normalDisplacement * normal.X,
+					arcCenter.Y +
+						intersection.X * lineDirection.Y +
+						normalDisplacement * normal.Y)
+
+						If Not IsValidFilletPoint(
+					candidateCenter) Then Continue For
+
+						'--------------------------------------
+						' Calculate the line tangent point.
+						'--------------------------------------
+
+						Dim lineTangent As New PointD(
+					candidateCenter.X -
+						lineOffset * normal.X,
+					candidateCenter.Y -
+						lineOffset * normal.Y)
+
+						'--------------------------------------
+						' Establish the direction between
+						' the two supporting circle centers.
+						'--------------------------------------
+
+						Dim radialDirection As PointD
+
+						If Not TryGetFilletLineDirection(
+					arcCenter,
+					candidateCenter,
+					radialDirection) Then Continue For
+
+						'--------------------------------------
+						' When the Fillet circle contains the
+						' original circle, the tangent point
+						' lies opposite the center direction.
+						'--------------------------------------
+
+						Dim radialSign As Double =
+					If(isInternal AndAlso
+					   filletRadius > arcRadius,
+					   -1.0R,
+					   1.0R)
+
+						Dim arcTangent As New PointD(
+					arcCenter.X +
+						radialSign * arcRadius *
+						radialDirection.X,
+					arcCenter.Y +
+						radialSign * arcRadius *
+						radialDirection.Y)
+
+						'--------------------------------------
+						' Validate line coincidence.
+						'--------------------------------------
+
+						If Not IsValidFilletSupportingLinePoint(
+					lineStart,
+					lineEnd,
+					lineTangent,
+					distanceTolerance) Then Continue For
+
+						'--------------------------------------
+						' Validate line tangency.
+						'--------------------------------------
+
+						If Not IsValidFilletLineTangency(
+					lineTangent,
+					candidateCenter,
+					lineDirection,
+					filletRadius) Then Continue For
+
+						'--------------------------------------
+						' Validate circle tangency.
+						'--------------------------------------
+
+						If Not IsValidFilletCircleTangency(
+					arcCenter,
+					arcRadius,
+					candidateCenter,
+					filletRadius,
+					arcTangent,
+					isInternal) Then Continue For
+
+						'--------------------------------------
+						' Reject coincident tangent points.
+						' These cannot construct a valid
+						' Fillet arc.
+						'--------------------------------------
+
+						Dim chordX As Double =
+					(arcTangent.X - lineTangent.X) /
+					filletRadius
+
+						Dim chordY As Double =
+					(arcTangent.Y - lineTangent.Y) /
+					filletRadius
+
+						If Not IsValidFilletPoint(
+					New PointD(chordX, chordY)) Then
+							Continue For
+						End If
+
+						If Math.Sqrt(
+					chordX * chordX +
+					chordY * chordY) <=
+					angularTolerance Then Continue For
+
+						'--------------------------------------
+						' Preserve distinct geometric solutions.
+						' Do not choose a preferred solution.
+						'--------------------------------------
+
+						candidates.Add(
+					(candidateCenter,
+					 lineTangent,
+					 arcTangent,
+					 isInternal))
+
+					Next
+
+				Next
+
+			Next
+
+			Return candidates
+
+		End Function
+
+
+		Private Shared Sub AssertLineArcFilletCandidate(
+	candidates As List(Of (
+		Center As PointD,
+		LineTangent As PointD,
+		ArcTangent As PointD,
+		IsInternal As Boolean)),
+	expectedCenter As PointD,
+	expectedLineTangent As PointD,
+	expectedArcTangent As PointD,
+	expectedInternal As Boolean,
+	description As String,
+	ByRef passed As Integer,
+	ByRef failed As Integer
+)
+
+			Dim matches As Integer = 0
+
+			For Each candidate In candidates
+
+				If candidate.IsInternal = expectedInternal AndAlso
+		   FilletTestPointsEqual(
+			   candidate.Center,
+			   expectedCenter) AndAlso
+		   FilletTestPointsEqual(
+			   candidate.LineTangent,
+			   expectedLineTangent) AndAlso
+		   FilletTestPointsEqual(
+			   candidate.ArcTangent,
+			   expectedArcTangent) Then
+
+					matches += 1
+
+				End If
+
+			Next
+
+			AssertFilletRegression(
+		matches = 1,
+		description,
+		passed,
+		failed)
+
+		End Sub
+
+
+		Public Shared Sub TestFilletLineArcCandidates()
+
+			Dim passed As Integer = 0
+			Dim failed As Integer = 0
+
+			Dim lineStart As New PointD(-20.0R, 0.0R)
+			Dim lineEnd As New PointD(20.0R, 0.0R)
+			Dim arcCenter As New PointD(0.0R, 0.0R)
+
+			System.Diagnostics.Debug.WriteLine(
+		"============================================")
+
+			System.Diagnostics.Debug.WriteLine(
+		"FILLET LINE/ARC - CANDIDATE CONSTRUCTION")
+
+			System.Diagnostics.Debug.WriteLine(
+		"============================================")
+
+			'==================================================
+			' CASE A
+			' External and internal tangency.
+			' Original radius is larger than Fillet radius.
+			' Expected: eight distinct candidates.
+			'==================================================
+
+			Dim candidates =
+		GetLineArcFilletCandidates(
+			lineStart,
+			lineEnd,
+			arcCenter,
+			5.0R,
+			1.0R)
+
+			AssertFilletRegression(
+		candidates.Count = 8,
+		"A - Eight candidates",
+		passed,
+		failed)
+
+			For Each side As Double In
+		New Double() {1.0R, -1.0R}
+
+				For Each direction As Double In
+			New Double() {1.0R, -1.0R}
+
+					Dim externalX As Double =
+				direction * Math.Sqrt(35.0R)
+
+					AssertLineArcFilletCandidate(
+				candidates,
+				New PointD(externalX, side),
+				New PointD(externalX, 0.0R),
+				New PointD(
+					externalX * 5.0R / 6.0R,
+					side * 5.0R / 6.0R),
+				False,
+				"A - External candidate",
+				passed,
+				failed)
+
+					Dim internalX As Double =
+				direction * Math.Sqrt(15.0R)
+
+					AssertLineArcFilletCandidate(
+				candidates,
+				New PointD(internalX, side),
+				New PointD(internalX, 0.0R),
+				New PointD(
+					internalX * 5.0R / 4.0R,
+					side * 5.0R / 4.0R),
+				True,
+				"A - Internal candidate",
+				passed,
+				failed)
+
+				Next
+
+			Next
+
+			'==================================================
+			' CASE B
+			' Fillet radius is larger than the original radius.
+			' Expected: four distinct candidates.
+			'==================================================
+
+			candidates =
+		GetLineArcFilletCandidates(
+			lineStart,
+			lineEnd,
+			New PointD(0.0R, 3.0R),
+			2.0R,
+			5.0R)
+
+			AssertFilletRegression(
+		candidates.Count = 4,
+		"B - Four candidates",
+		passed,
+		failed)
+
+			For Each direction As Double In
+		New Double() {1.0R, -1.0R}
+
+				Dim externalX As Double =
+			direction * Math.Sqrt(45.0R)
+
+				AssertLineArcFilletCandidate(
+			candidates,
+			New PointD(externalX, 5.0R),
+			New PointD(externalX, 0.0R),
+			New PointD(
+				externalX * 2.0R / 7.0R,
+				3.0R + 4.0R / 7.0R),
+			False,
+			"B - External candidate",
+			passed,
+			failed)
+
+				Dim internalX As Double =
+			direction * Math.Sqrt(5.0R)
+
+				AssertLineArcFilletCandidate(
+			candidates,
+			New PointD(internalX, 5.0R),
+			New PointD(internalX, 0.0R),
+			New PointD(
+				-internalX * 2.0R / 3.0R,
+				3.0R - 4.0R / 3.0R),
+			True,
+			"B - Larger internal Fillet",
+			passed,
+			failed)
+
+			Next
+
+			'==================================================
+			' CASE C
+			' Single supporting-locus intersection.
+			' Distinct antipodal tangent points.
+			'==================================================
+
+			candidates =
+		GetLineArcFilletCandidates(
+			lineStart,
+			lineEnd,
+			New PointD(0.0R, 7.0R),
+			5.0R,
+			1.0R)
+
+			AssertFilletRegression(
+		candidates.Count = 1,
+		"C - Single candidate",
+		passed,
+		failed)
+
+			AssertLineArcFilletCandidate(
+		candidates,
+		New PointD(0.0R, 1.0R),
+		New PointD(0.0R, 0.0R),
+		New PointD(0.0R, 2.0R),
+		False,
+		"C - Antipodal tangent points",
+		passed,
+		failed)
+
+			'==================================================
+			' CASE D
+			' Equal radii.
+			' External tangency remains available.
+			'==================================================
+
+			candidates =
+		GetLineArcFilletCandidates(
+			lineStart,
+			lineEnd,
+			arcCenter,
+			5.0R,
+			5.0R)
+
+			AssertFilletRegression(
+		candidates.Count = 4,
+		"D - Equal-radius candidates",
+		passed,
+		failed)
+
+			'==================================================
+			' CASE E
+			' Reject coincident tangent points while preserving
+			' other valid candidates.
+			'==================================================
+
+			candidates =
+		GetLineArcFilletCandidates(
+			lineStart,
+			lineEnd,
+			New PointD(0.0R, 5.0R),
+			5.0R,
+			1.0R)
+
+			AssertFilletRegression(
+		candidates.Count = 2,
+		"E - Coincident tangent point rejection",
+		passed,
+		failed)
+
+			'==================================================
+			' CASE F
+			' No possible tangent construction.
+			'==================================================
+
+			candidates =
+		GetLineArcFilletCandidates(
+			lineStart,
+			lineEnd,
+			New PointD(0.0R, 20.0R),
+			2.0R,
+			1.0R)
+
+			AssertFilletRegression(
+		candidates.Count = 0,
+		"F - No geometric solution",
+		passed,
+		failed)
+
+			'==================================================
+			' CASE G
+			' Invalid supporting line.
+			'==================================================
+
+			candidates =
+		GetLineArcFilletCandidates(
+			lineStart,
+			lineStart,
+			arcCenter,
+			5.0R,
+			1.0R)
+
+			AssertFilletRegression(
+		candidates.Count = 0,
+		"G - Degenerate line",
+		passed,
+		failed)
+
+			'==================================================
+			' CASE H
+			' Invalid original arc radius.
+			'==================================================
+
+			candidates =
+		GetLineArcFilletCandidates(
+			lineStart,
+			lineEnd,
+			arcCenter,
+			0.0R,
+			1.0R)
+
+			AssertFilletRegression(
+		candidates.Count = 0,
+		"H - Invalid original radius",
+		passed,
+		failed)
+
+			'==================================================
+			' CASE I
+			' Invalid Fillet radius.
+			'==================================================
+
+			candidates =
+		GetLineArcFilletCandidates(
+			lineStart,
+			lineEnd,
+			arcCenter,
+			5.0R,
+			-1.0R)
+
+			AssertFilletRegression(
+		candidates.Count = 0,
+		"I - Invalid Fillet radius",
+		passed,
+		failed)
+
+			'==================================================
+			' CASE J
+			' Translated and rotated supporting geometry.
+			'==================================================
+
+			candidates =
+		GetLineArcFilletCandidates(
+			New PointD(10.0R, 0.0R),
+			New PointD(10.0R, 40.0R),
+			New PointD(10.0R, 20.0R),
+			5.0R,
+			1.0R)
+
+			AssertFilletRegression(
+		candidates.Count = 8,
+		"J - Translated/rotated candidates",
+		passed,
+		failed)
+
+			AssertLineArcFilletCandidate(
+		candidates,
+		New PointD(
+			9.0R,
+			20.0R + Math.Sqrt(35.0R)),
+		New PointD(
+			10.0R,
+			20.0R + Math.Sqrt(35.0R)),
+		New PointD(
+			10.0R - 5.0R / 6.0R,
+			20.0R + Math.Sqrt(35.0R) * 5.0R / 6.0R),
+		False,
+		"J - Transformed tangent geometry",
+		passed,
+		failed)
+
+			System.Diagnostics.Debug.WriteLine(
+		"--------------------------------------------")
+
+			System.Diagnostics.Debug.WriteLine(
+		$"LINE/ARC CANDIDATES PASSED: {passed}")
+
+			System.Diagnostics.Debug.WriteLine(
+		$"LINE/ARC CANDIDATES FAILED: {failed}")
+
+			System.Diagnostics.Debug.WriteLine(
+		$"LINE/ARC CANDIDATES TOTAL:  {passed + failed}")
+
+			System.Diagnostics.Debug.WriteLine(
+		"============================================")
+
+		End Sub
+
+		Private Shared Function GetFilletMixedAngularTravel(
+	fromAngle As Double,
+	toAngle As Double,
+	isClockwise As Boolean
+) As Double
+
+			Const twoPi As Double = 2.0R * Math.PI
+			Const tolerance As Double = 0.000000000001R
+
+			Dim travel As Double =
+		If(isClockwise,
+		   fromAngle - toAngle,
+		   toAngle - fromAngle)
+
+			travel = travel Mod twoPi
+
+			If travel < 0.0R Then travel += twoPi
+
+			If travel >= twoPi - tolerance Then
+				travel = 0.0R
+			End If
+
+			Return travel
+
+		End Function
+
+
+		Private Shared Function GetFilletMixedProjection(
+	origin As PointD,
+	target As PointD,
+	direction As PointD
+) As Double
+
+			Return (target.X - origin.X) * direction.X +
+		   (target.Y - origin.Y) * direction.Y
+
+		End Function
+
+
+		Private Shared Function GetFilletMixedTangentDirection(
+	radial As PointD,
+	isClockwise As Boolean
+) As PointD
+
+			If isClockwise Then
+
+				Return New PointD(
+			radial.Y,
+			-radial.X)
+
+			End If
+
+			Return New PointD(
+		-radial.Y,
+		radial.X)
+
+		End Function
+
+
+		Private Shared Function TryGetFilletMixedPickAngle(
+	arcCenter As PointD,
+	arcStartAngle As Double,
+	arcEndAngle As Double,
+	arcIsClockwise As Boolean,
+	arcPick As PointD,
+	ByRef pickAngle As Double
+) As Boolean
+
+			Const tolerance As Double = 0.000000000001R
+
+			pickAngle = 0.0R
+
+			Dim pickDirection As PointD
+
+			If Not TryGetFilletLineDirection(
+		arcCenter,
+		arcPick,
+		pickDirection) Then Return False
+
+			Dim candidateAngle As Double =
+		Math.Atan2(
+			pickDirection.Y,
+			pickDirection.X)
+
+			'--------------------------------------------------
+			' The graphical pick is projected onto the
+			' original supporting circle.
+			'--------------------------------------------------
+
+			If IsAngleOnArc(
+		candidateAngle,
+		arcStartAngle,
+		arcEndAngle,
+		arcIsClockwise) Then
+
+				pickAngle = candidateAngle
+
+				Return True
+
+			End If
+
+			'--------------------------------------------------
+			' A graphical hit near an arc endpoint may project
+			' slightly outside the original arc.
+			'
+			' Resolve to the closest original endpoint.
+			' Reject an equally distant endpoint selection.
+			'--------------------------------------------------
+
+			Dim startDistance As Double =
+		Math.Abs(
+			Math.Atan2(
+				Math.Sin(candidateAngle - arcStartAngle),
+				Math.Cos(candidateAngle - arcStartAngle)))
+
+			Dim endDistance As Double =
+		Math.Abs(
+			Math.Atan2(
+				Math.Sin(candidateAngle - arcEndAngle),
+				Math.Cos(candidateAngle - arcEndAngle)))
+
+			If Math.Abs(startDistance - endDistance) <=
+		tolerance Then Return False
+
+			pickAngle =
+		If(startDistance < endDistance,
+		   arcStartAngle,
+		   arcEndAngle)
+
+			Return True
+
+		End Function
+
+
+		Private Shared Function IsLineArcFilletConnectionSelected(
+	junctions As List(Of (X As Double, Y As Double)),
+	linePick As PointD,
+	lineTangent As PointD,
+	lineRetainedEndpoint As PointD,
+	lineRetainedDirection As PointD,
+	arcCenter As PointD,
+	arcPickAngle As Double,
+	arcTangentAngle As Double,
+	arcRetainedAngle As Double,
+	arcRetainedClockwise As Boolean
+) As Boolean
+
+			Const distanceTolerance As Double = 0.000000000001R
+			Const angularTolerance As Double = 0.000000000001R
+
+			'==================================================
+			' DISCONNECTED SUPPORTING GEOMETRY
+			'
+			' No original geometric junction exists.
+			' Require the graphical picks to identify the
+			' retained portions of the candidate connection.
+			'==================================================
+
+			If junctions.Count = 0 Then
+
+				Dim linePickDistance As Double =
+			GetFilletMixedProjection(
+				lineTangent,
+				linePick,
+				lineRetainedDirection)
+
+				If Double.IsNaN(linePickDistance) OrElse
+		   Double.IsInfinity(linePickDistance) OrElse
+		   linePickDistance <= distanceTolerance Then
+
+					Return False
+
+				End If
+
+				Dim arcRetainedSweep As Double =
+			GetFilletMixedAngularTravel(
+				arcTangentAngle,
+				arcRetainedAngle,
+				arcRetainedClockwise)
+
+				Dim arcPickTravel As Double =
+			GetFilletMixedAngularTravel(
+				arcTangentAngle,
+				arcPickAngle,
+				arcRetainedClockwise)
+
+				Return arcPickTravel > angularTolerance AndAlso
+			   arcPickTravel <=
+				   arcRetainedSweep + angularTolerance
+
+			End If
+
+			'==================================================
+			' INTERSECTING SUPPORTING GEOMETRY
+			'
+			' Evaluate the original theoretical junctions.
+			' The graphical picks determine the retained sides.
+			'
+			' Picks do not have to remain on the replacement
+			' geometry after trimming.
+			'==================================================
+
+			For junctionIndex As Integer = 0 To junctions.Count - 1
+
+				Dim junction As New PointD(
+			junctions(junctionIndex).X,
+			junctions(junctionIndex).Y)
+
+				'----------------------------------------------
+				' Establish line positions relative to the
+				' original geometric junction.
+				'----------------------------------------------
+
+				Dim linePickDistance As Double =
+			GetFilletMixedProjection(
+				junction,
+				linePick,
+				lineRetainedDirection)
+
+				Dim lineTangentDistance As Double =
+			GetFilletMixedProjection(
+				junction,
+				lineTangent,
+				lineRetainedDirection)
+
+				Dim lineKeepDistance As Double =
+			GetFilletMixedProjection(
+				junction,
+				lineRetainedEndpoint,
+				lineRetainedDirection)
+
+				If Double.IsNaN(linePickDistance) OrElse
+		   Double.IsInfinity(linePickDistance) OrElse
+		   Double.IsNaN(lineTangentDistance) OrElse
+		   Double.IsInfinity(lineTangentDistance) OrElse
+		   Double.IsNaN(lineKeepDistance) OrElse
+		   Double.IsInfinity(lineKeepDistance) Then
+
+					Continue For
+
+				End If
+
+				' The pick and tangent must lie on the
+				' operator-selected side of the junction.
+
+				If linePickDistance <= distanceTolerance Then
+					Continue For
+				End If
+
+				If lineTangentDistance < -distanceTolerance Then
+					Continue For
+				End If
+
+				If lineKeepDistance <=
+			lineTangentDistance + distanceTolerance Then
+
+					Continue For
+
+				End If
+
+				'----------------------------------------------
+				' Establish angular positions relative to the
+				' original geometric junction.
+				'----------------------------------------------
+
+				Dim junctionAngle As Double =
+			Math.Atan2(
+				junction.Y - arcCenter.Y,
+				junction.X - arcCenter.X)
+
+				Dim arcPickTravel As Double =
+			GetFilletMixedAngularTravel(
+				junctionAngle,
+				arcPickAngle,
+				arcRetainedClockwise)
+
+				Dim arcTangentTravel As Double =
+			GetFilletMixedAngularTravel(
+				junctionAngle,
+				arcTangentAngle,
+				arcRetainedClockwise)
+
+				Dim arcKeepTravel As Double =
+			GetFilletMixedAngularTravel(
+				junctionAngle,
+				arcRetainedAngle,
+				arcRetainedClockwise)
+
+				If arcPickTravel <= angularTolerance Then
+					Continue For
+				End If
+
+				If arcPickTravel >
+			arcKeepTravel + angularTolerance Then
+
+					Continue For
+
+				End If
+
+				If arcTangentTravel >=
+			arcKeepTravel - angularTolerance Then
+
+					Continue For
+
+				End If
+
+				'----------------------------------------------
+				' Prevent a different original junction from
+				' being crossed while interpreting either pick.
+				'----------------------------------------------
+
+				Dim blocked As Boolean = False
+
+				For otherIndex As Integer = 0 To junctions.Count - 1
+
+					If otherIndex = junctionIndex Then
+						Continue For
+					End If
+
+					Dim otherJunction As New PointD(
+				junctions(otherIndex).X,
+				junctions(otherIndex).Y)
+
+					Dim otherLineDistance As Double =
+				GetFilletMixedProjection(
+					junction,
+					otherJunction,
+					lineRetainedDirection)
+
+					If otherLineDistance > distanceTolerance AndAlso
+			   otherLineDistance <=
+				   Math.Max(
+					   linePickDistance,
+					   lineTangentDistance) +
+				   distanceTolerance Then
+
+						blocked = True
+
+						Exit For
+
+					End If
+
+					Dim otherAngle As Double =
+				Math.Atan2(
+					otherJunction.Y - arcCenter.Y,
+					otherJunction.X - arcCenter.X)
+
+					Dim otherArcTravel As Double =
+				GetFilletMixedAngularTravel(
+					junctionAngle,
+					otherAngle,
+					arcRetainedClockwise)
+
+					If otherArcTravel > angularTolerance AndAlso
+			   otherArcTravel <=
+				   Math.Max(
+					   arcPickTravel,
+					   arcTangentTravel) +
+				   angularTolerance Then
+
+						blocked = True
+
+						Exit For
+
+					End If
+
+				Next
+
+				If Not blocked Then Return True
+
+			Next
+
+			Return False
+
+		End Function
+
+
+		Private Shared Function TryGetLineArcFilletDirectedAngles(
+	filletCenter As PointD,
+	lineTangent As PointD,
+	arcTangent As PointD,
+	lineRetainedDirection As PointD,
+	originalArcCenter As PointD,
+	arcRetainedClockwise As Boolean,
+	ByRef filletStartAngle As Double,
+	ByRef filletEndAngle As Double,
+	ByRef filletIsClockwise As Boolean
+) As Boolean
+
+			Const angularTolerance As Double = 0.000000000001R
+			Const directionTolerance As Double = 0.000000001R
+			Const twoPi As Double = 2.0R * Math.PI
+
+			filletStartAngle = 0.0R
+			filletEndAngle = 0.0R
+			filletIsClockwise = False
+
+			'--------------------------------------------------
+			' Establish the radial vectors of both Fillet
+			' tangent points.
+			'--------------------------------------------------
+
+			Dim lineRadial As PointD
+			Dim arcRadial As PointD
+			Dim originalArcRadial As PointD
+
+			If Not TryGetFilletLineDirection(
+		filletCenter,
+		lineTangent,
+		lineRadial) Then Return False
+
+			If Not TryGetFilletLineDirection(
+		filletCenter,
+		arcTangent,
+		arcRadial) Then Return False
+
+			If Not TryGetFilletLineDirection(
+		originalArcCenter,
+		arcTangent,
+		originalArcRadial) Then Return False
+
+			'--------------------------------------------------
+			' Traversal approaches the Fillet along the line.
+			' This is opposite the retained line direction.
+			'--------------------------------------------------
+
+			Dim incoming As New PointD(
+		-lineRetainedDirection.X,
+		-lineRetainedDirection.Y)
+
+			Dim counterclockwiseDirection As PointD =
+		GetFilletMixedTangentDirection(
+			lineRadial,
+			False)
+
+			Dim directionDot As Double =
+		incoming.X * counterclockwiseDirection.X +
+		incoming.Y * counterclockwiseDirection.Y
+
+			If Math.Abs(Math.Abs(directionDot) - 1.0R) >
+		directionTolerance Then Return False
+
+			Dim candidateClockwise As Boolean =
+		directionDot < 0.0R
+
+			'--------------------------------------------------
+			' Confirm continuous directional tangency from
+			' the Fillet into the retained original arc.
+			'--------------------------------------------------
+
+			Dim filletOutgoing As PointD =
+		GetFilletMixedTangentDirection(
+			arcRadial,
+			candidateClockwise)
+
+			Dim originalOutgoing As PointD =
+		GetFilletMixedTangentDirection(
+			originalArcRadial,
+			arcRetainedClockwise)
+
+			Dim outgoingDot As Double =
+		filletOutgoing.X * originalOutgoing.X +
+		filletOutgoing.Y * originalOutgoing.Y
+
+			Dim outgoingCross As Double =
+		filletOutgoing.X * originalOutgoing.Y -
+		filletOutgoing.Y * originalOutgoing.X
+
+			If Math.Abs(outgoingDot - 1.0R) >
+		directionTolerance Then Return False
+
+			If Math.Abs(outgoingCross) >
+		directionTolerance Then Return False
+
+			'--------------------------------------------------
+			' Calculate the directed Fillet sweep.
+			'--------------------------------------------------
+
+			Dim candidateStart As Double =
+		Math.Atan2(
+			lineRadial.Y,
+			lineRadial.X)
+
+			Dim tangentEndAngle As Double =
+		Math.Atan2(
+			arcRadial.Y,
+			arcRadial.X)
+
+			If candidateStart < 0.0R Then
+				candidateStart += twoPi
+			End If
+
+			Dim candidateSweep As Double =
+		GetFilletMixedAngularTravel(
+			candidateStart,
+			tangentEndAngle,
+			candidateClockwise)
+
+			If candidateSweep <= angularTolerance OrElse
+	   candidateSweep >= twoPi - angularTolerance Then
+
+				Return False
+
+			End If
+
+			'--------------------------------------------------
+			' Represent the endpoint relative to the start
+			' angle, preserving the directed sweep.
+			'--------------------------------------------------
+
+			Dim candidateEnd As Double =
+		If(candidateClockwise,
+		   candidateStart - candidateSweep,
+		   candidateStart + candidateSweep)
+
+			Dim verifiedSweep As Double =
+		GetDirectedArcSweep(
+			candidateStart,
+			candidateEnd,
+			candidateClockwise)
+
+			If Double.IsNaN(verifiedSweep) OrElse
+	   Math.Abs(verifiedSweep - candidateSweep) >
+		   angularTolerance Then Return False
+
+			If verifiedSweep >= twoPi Then Return False
+
+			filletStartAngle = candidateStart
+			filletEndAngle = candidateEnd
+			filletIsClockwise = candidateClockwise
+
+			Return True
+
+		End Function
+
+		Private Shared Function IsFilletJunctionOnFiniteLine(
+	junction As PointD,
+	lineStart As PointD,
+	lineEnd As PointD
+) As Boolean
+
+			Const tolerance As Double = 0.000000001R
+
+			Dim direction As PointD
+
+			If Not TryGetFilletLineDirection(
+		lineStart,
+		lineEnd,
+		direction) Then Return False
+
+			If Not IsValidFilletSupportingLinePoint(
+		lineStart,
+		lineEnd,
+		junction,
+		tolerance) Then Return False
+
+			Dim lineLength As Double =
+		GetFilletMixedProjection(
+			lineStart,
+			lineEnd,
+			direction)
+
+			Dim junctionPosition As Double =
+		GetFilletMixedProjection(
+			lineStart,
+			junction,
+			direction)
+
+			If Double.IsNaN(lineLength) OrElse
+	   Double.IsInfinity(lineLength) OrElse
+	   Double.IsNaN(junctionPosition) OrElse
+	   Double.IsInfinity(junctionPosition) Then
+
+				Return False
+
+			End If
+
+			Return junctionPosition >= -tolerance AndAlso
+		   junctionPosition <= lineLength + tolerance
+
+		End Function
+
+
+		Private Shared Function IsFilletJunctionOnFiniteArc(
+	junction As PointD,
+	arcCenter As PointD,
+	arcStartAngle As Double,
+	arcEndAngle As Double,
+	arcClockwise As Boolean
+) As Boolean
+
+			If Not IsValidFilletPoint(junction) OrElse
+	   Not IsValidFilletPoint(arcCenter) Then Return False
+
+			Dim junctionAngle As Double =
+		Math.Atan2(
+			junction.Y - arcCenter.Y,
+			junction.X - arcCenter.X)
+
+			Return IsAngleOnArc(
+		junctionAngle,
+		arcStartAngle,
+		arcEndAngle,
+		arcClockwise)
+
+		End Function
+
+
+		Private Shared Function GetFilletApplicableJunctions(
+	junctions As List(Of (X As Double, Y As Double)),
+	firstContains As Func(Of PointD, Boolean),
+	secondContains As Func(Of PointD, Boolean)
+) As List(Of (X As Double, Y As Double))
+
+			Dim finiteJunctions As New List(Of (
+		X As Double,
+		Y As Double))
+
+			'==================================================
+			' Identify intersections that exist on both
+			' original finite geometry entities.
+			'==================================================
+
+			For Each junction In junctions
+
+				Dim junctionPoint As New PointD(
+			junction.X,
+			junction.Y)
+
+				If firstContains(junctionPoint) AndAlso
+		   secondContains(junctionPoint) Then
+
+					finiteJunctions.Add(junction)
+
+				End If
+
+			Next
+
+			'==================================================
+			' Actual finite-geometry intersections take
+			' precedence over theoretical intersections.
+			'==================================================
+
+			If finiteJunctions.Count > 0 Then
+
+				Return finiteJunctions
+
+			End If
+
+			'==================================================
+			' No actual finite-geometry intersection exists.
+			'
+			' Preserve theoretical junctions for permitted
+			' Trim/Extend construction.
+			'==================================================
+
+			Return junctions
+
+		End Function
+
+
+		Public Shared Function TryCalculateLineArcFillet(
+	lineStart As PointD,
+	lineEnd As PointD,
+	linePick As PointD,
+	arcCenter As PointD,
+	arcRadius As Double,
+	arcStartAngle As Double,
+	arcEndAngle As Double,
+	arcIsClockwise As Boolean,
+	arcPick As PointD,
+	radius As Double,
+	ByRef lineReplacementStart As PointD,
+	ByRef lineReplacementEnd As PointD,
+	ByRef arcReplacementStartAngle As Double,
+	ByRef arcReplacementEndAngle As Double,
+	ByRef filletCenter As PointD,
+	ByRef filletStartAngle As Double,
+	ByRef filletEndAngle As Double,
+	ByRef filletIsClockwise As Boolean
+) As Boolean
+
+			Const angularTolerance As Double = 0.000000000001R
+			Const distanceTolerance As Double = 0.000000000001R
+			Const twoPi As Double = 2.0R * Math.PI
+
+			'==================================================
+			' Initialize all outputs.
+			'
+			' No output geometry is changed unless exactly
+			' one valid solution has been established.
+			'==================================================
+
+			lineReplacementStart = lineStart
+			lineReplacementEnd = lineEnd
+
+			arcReplacementStartAngle = arcStartAngle
+			arcReplacementEndAngle = arcEndAngle
+
+			filletCenter = New PointD(0.0R, 0.0R)
+			filletStartAngle = 0.0R
+			filletEndAngle = 0.0R
+			filletIsClockwise = False
+
+			'==================================================
+			' Validate original geometry.
+			'==================================================
+
+			If Not IsValidFilletRadius(radius) OrElse
+	   Not IsValidFilletRadius(arcRadius) Then Return False
+
+			If Not IsValidFilletPoint(linePick) OrElse
+	   Not IsValidFilletPoint(arcPick) OrElse
+	   Not IsValidFilletPoint(arcCenter) Then Return False
+
+			Dim lineDirection As PointD
+
+			If Not TryGetFilletLineDirection(
+		lineStart,
+		lineEnd,
+		lineDirection) Then Return False
+
+			Dim originalArcSweep As Double =
+		GetDirectedArcSweep(
+			arcStartAngle,
+			arcEndAngle,
+			arcIsClockwise)
+
+			If Double.IsNaN(originalArcSweep) OrElse
+	   Double.IsInfinity(originalArcSweep) OrElse
+	   originalArcSweep <= angularTolerance OrElse
+	   originalArcSweep >= twoPi - angularTolerance Then
+
+				Return False
+
+			End If
+
+			'==================================================
+			' Establish the actual graphical arc pick.
+			'==================================================
+
+			Dim arcPickAngle As Double
+
+			If Not TryGetFilletMixedPickAngle(
+		arcCenter,
+		arcStartAngle,
+		arcEndAngle,
+		arcIsClockwise,
+		arcPick,
+		arcPickAngle) Then Return False
+
+			'==================================================
+			' Calculate original supporting intersections.
+			'==================================================
+
+			Dim junctions =
+			GetSupportingLineCircleIntersections(
+				lineStart.X,
+				lineStart.Y,
+				lineEnd.X,
+				lineEnd.Y,
+				arcCenter.X,
+				arcCenter.Y,
+				arcRadius)
+
+			'==================================================
+			' Prefer actual finite-geometry intersections.
+			'==================================================
+
+			junctions = GetFilletApplicableJunctions(
+				junctions,
+				Function(point As PointD) IsFilletJunctionOnFiniteLine(point, lineStart, lineEnd),
+				Function(point As PointD) IsFilletJunctionOnFiniteArc(point, arcCenter, arcStartAngle, arcEndAngle, arcIsClockwise))
+
+			'--------------------------------------------------
+			' Do not interpret a numerical intersection failure
+			' as disconnected supporting geometry.
+			'--------------------------------------------------
+
+			Dim supportingDistance As Double =
+		Math.Abs(
+			(arcCenter.X - lineStart.X) * lineDirection.Y -
+			(arcCenter.Y - lineStart.Y) * lineDirection.X)
+
+			If Double.IsNaN(supportingDistance) OrElse
+	   Double.IsInfinity(supportingDistance) Then Return False
+
+			If junctions.Count = 0 AndAlso
+	   supportingDistance <= arcRadius Then Return False
+
+			'--------------------------------------------------
+			' Reject graphical picks located at an original
+			' geometric junction.
+			'--------------------------------------------------
+
+			For Each junction In junctions
+
+				Dim junctionPoint As New PointD(
+			junction.X,
+			junction.Y)
+
+				Dim linePickPosition As Double =
+			GetFilletMixedProjection(
+				junctionPoint,
+				linePick,
+				lineDirection)
+
+				If Math.Abs(linePickPosition) <=
+			distanceTolerance Then Return False
+
+				Dim junctionAngle As Double =
+			Math.Atan2(
+				junction.Y - arcCenter.Y,
+				junction.X - arcCenter.X)
+
+				Dim angularDifference As Double =
+			Math.Atan2(
+				Math.Sin(arcPickAngle - junctionAngle),
+				Math.Cos(arcPickAngle - junctionAngle))
+
+				If Math.Abs(angularDifference) <=
+			angularTolerance Then Return False
+
+			Next
+
+			'==================================================
+			' Generate all geometric Fillet candidates.
+			'==================================================
+
+			Dim candidates =
+		GetLineArcFilletCandidates(
+			lineStart,
+			lineEnd,
+			arcCenter,
+			arcRadius,
+			radius)
+
+			If candidates.Count = 0 Then Return False
+
+			'==================================================
+			' Store the accepted solution locally until
+			' uniqueness has been established.
+			'==================================================
+
+			Dim solutionCount As Integer = 0
+
+			Dim acceptedLineStart As PointD
+			Dim acceptedLineEnd As PointD
+
+			Dim acceptedArcStart As Double
+			Dim acceptedArcEnd As Double
+
+			Dim acceptedCenter As PointD
+			Dim acceptedFilletStart As Double
+			Dim acceptedFilletEnd As Double
+			Dim acceptedFilletClockwise As Boolean
+
+			'==================================================
+			' Evaluate every candidate and endpoint connection.
+			'==================================================
+
+			For Each candidate In candidates
+
+				Dim arcTangentAngle As Double =
+			Math.Atan2(
+				candidate.ArcTangent.Y - arcCenter.Y,
+				candidate.ArcTangent.X - arcCenter.X)
+
+				For Each retainLineEnd As Boolean In
+			New Boolean() {False, True}
+
+					Dim lineRetainedDirection As PointD =
+				If(retainLineEnd,
+				   lineDirection,
+				   New PointD(
+					   -lineDirection.X,
+					   -lineDirection.Y))
+
+					Dim lineRetainedEndpoint As PointD =
+				If(retainLineEnd,
+				   lineEnd,
+				   lineStart)
+
+					'------------------------------------------
+					' Preserve the original line orientation.
+					' Reject collapsed or reversed lines.
+					'------------------------------------------
+
+					Dim proposedLineStart As PointD
+					Dim proposedLineEnd As PointD
+
+					If Not TryGetFilletReplacementLine(
+				lineStart,
+				lineEnd,
+				lineRetainedDirection,
+				candidate.LineTangent,
+				proposedLineStart,
+				proposedLineEnd) Then Continue For
+
+					If Not IsValidFilletRetainedEndpoint(
+				candidate.LineTangent,
+				lineRetainedEndpoint,
+				lineRetainedDirection) Then Continue For
+
+					For Each moveArcStart As Boolean In
+				New Boolean() {False, True}
+
+						'--------------------------------------
+						' Establish retained arc traversal.
+						'
+						' The stored original arc direction
+						' itself will never be changed.
+						'--------------------------------------
+
+						Dim arcRetainedAngle As Double =
+					If(moveArcStart,
+					   arcEndAngle,
+					   arcStartAngle)
+
+						Dim arcRetainedClockwise As Boolean =
+					If(moveArcStart,
+					   arcIsClockwise,
+					   Not arcIsClockwise)
+
+						'--------------------------------------
+						' Validate the selected retained sides.
+						'--------------------------------------
+
+						If Not IsLineArcFilletConnectionSelected(
+					junctions,
+					linePick,
+					candidate.LineTangent,
+					lineRetainedEndpoint,
+					lineRetainedDirection,
+					arcCenter,
+					arcPickAngle,
+					arcTangentAngle,
+					arcRetainedAngle,
+					arcRetainedClockwise) Then Continue For
+
+						'--------------------------------------
+						' Calculate the replacement arc using
+						' the existing Trim/Extend helper.
+						'--------------------------------------
+
+						Dim proposedAngle As Double
+
+						If Not TryGetTrimExtendArcEndpointAngle(
+					arcCenter.X,
+					arcCenter.Y,
+					arcRadius,
+					arcStartAngle,
+					arcEndAngle,
+					arcIsClockwise,
+					candidate.ArcTangent.X,
+					candidate.ArcTangent.Y,
+					moveArcStart,
+					proposedAngle) Then Continue For
+
+						Dim proposedArcStart As Double =
+					If(moveArcStart,
+					   proposedAngle,
+					   arcStartAngle)
+
+						Dim proposedArcEnd As Double =
+					If(moveArcStart,
+					   arcEndAngle,
+					   proposedAngle)
+
+						'--------------------------------------
+						' Validate the replacement arc sweep.
+						'--------------------------------------
+
+						Dim proposedArcSweep As Double =
+					GetDirectedArcSweep(
+						proposedArcStart,
+						proposedArcEnd,
+						arcIsClockwise)
+
+						If Double.IsNaN(proposedArcSweep) OrElse
+				   proposedArcSweep <= angularTolerance OrElse
+				   proposedArcSweep >=
+					   twoPi - angularTolerance Then
+
+							Continue For
+
+						End If
+
+						'--------------------------------------
+						' Establish continuous Fillet traversal
+						' from the line into the original arc.
+						'--------------------------------------
+
+						Dim proposedFilletStart As Double
+						Dim proposedFilletEnd As Double
+						Dim proposedFilletClockwise As Boolean
+
+						If Not TryGetLineArcFilletDirectedAngles(
+					candidate.Center,
+					candidate.LineTangent,
+					candidate.ArcTangent,
+					lineRetainedDirection,
+					arcCenter,
+					arcRetainedClockwise,
+					proposedFilletStart,
+					proposedFilletEnd,
+					proposedFilletClockwise) Then Continue For
+
+						'--------------------------------------
+						' Reject ambiguous solutions.
+						'
+						' Do not rank or automatically choose
+						' among valid geometric alternatives.
+						'--------------------------------------
+
+						solutionCount += 1
+
+						If solutionCount > 1 Then Return False
+
+						acceptedLineStart = proposedLineStart
+						acceptedLineEnd = proposedLineEnd
+
+						acceptedArcStart = proposedArcStart
+						acceptedArcEnd = proposedArcEnd
+
+						acceptedCenter = candidate.Center
+
+						acceptedFilletStart = proposedFilletStart
+						acceptedFilletEnd = proposedFilletEnd
+
+						acceptedFilletClockwise =
+					proposedFilletClockwise
+
+					Next
+
+				Next
+
+			Next
+
+			'==================================================
+			' Exactly one solution must exist.
+			'==================================================
+
+			If solutionCount <> 1 Then Return False
+
+			lineReplacementStart = acceptedLineStart
+			lineReplacementEnd = acceptedLineEnd
+
+			arcReplacementStartAngle = acceptedArcStart
+			arcReplacementEndAngle = acceptedArcEnd
+
+			filletCenter = acceptedCenter
+			filletStartAngle = acceptedFilletStart
+			filletEndAngle = acceptedFilletEnd
+			filletIsClockwise = acceptedFilletClockwise
+
+			Return True
+
+		End Function
+
+
+		Public Shared Function TryCalculateArcLineFillet(
+	arcCenter As PointD,
+	arcRadius As Double,
+	arcStartAngle As Double,
+	arcEndAngle As Double,
+	arcIsClockwise As Boolean,
+	arcPick As PointD,
+	lineStart As PointD,
+	lineEnd As PointD,
+	linePick As PointD,
+	radius As Double,
+	ByRef arcReplacementStartAngle As Double,
+	ByRef arcReplacementEndAngle As Double,
+	ByRef lineReplacementStart As PointD,
+	ByRef lineReplacementEnd As PointD,
+	ByRef filletCenter As PointD,
+	ByRef filletStartAngle As Double,
+	ByRef filletEndAngle As Double,
+	ByRef filletIsClockwise As Boolean
+) As Boolean
+
+			'==================================================
+			' Use the identical geometric calculation engine.
+			'==================================================
+
+			If Not TryCalculateLineArcFillet(
+		lineStart,
+		lineEnd,
+		linePick,
+		arcCenter,
+		arcRadius,
+		arcStartAngle,
+		arcEndAngle,
+		arcIsClockwise,
+		arcPick,
+		radius,
+		lineReplacementStart,
+		lineReplacementEnd,
+		arcReplacementStartAngle,
+		arcReplacementEndAngle,
+		filletCenter,
+		filletStartAngle,
+		filletEndAngle,
+		filletIsClockwise) Then Return False
+
+			'==================================================
+			' Reverse only the new Fillet traversal.
+			'
+			' The replacement line and original arc retain
+			' their original stored orientations.
+			'==================================================
+
+			Dim temporaryAngle As Double =
+		filletStartAngle
+
+			filletStartAngle = filletEndAngle
+			filletEndAngle = temporaryAngle
+
+			filletIsClockwise = Not filletIsClockwise
+
+			Return True
+
+		End Function
+
+
+		Public Shared Sub TestFilletLineArcCalculation()
+
+			Const tolerance As Double = 0.000000001R
+
+			Dim passed As Integer = 0
+			Dim failed As Integer = 0
+
+			Dim arcCenter As New PointD(0.0R, 3.0R)
+
+			Const arcRadius As Double = 5.0R
+			Const radius As Double = 1.0R
+
+			Dim junctionAngle As Double =
+		Math.Atan2(-3.0R, 4.0R)
+
+			Dim expectedX As Double =
+		Math.Sqrt(32.0R)
+
+			Dim expectedCenter As New PointD(
+		expectedX,
+		1.0R)
+
+			Dim expectedLineTangent As New PointD(
+		expectedX,
+		0.0R)
+
+			Dim expectedArcTangent As New PointD(
+		expectedX * 5.0R / 6.0R,
+		3.0R - 10.0R / 6.0R)
+
+			Dim expectedArcAngle As Double =
+		Math.Atan2(
+			expectedArcTangent.Y - arcCenter.Y,
+			expectedArcTangent.X - arcCenter.X)
+
+			Dim arcFarAngle As Double =
+		Math.PI / 2.0R
+
+			Dim lineFar As New PointD(12.0R, 0.0R)
+
+			System.Diagnostics.Debug.WriteLine(
+		"============================================")
+
+			System.Diagnostics.Debug.WriteLine(
+		"FILLET LINE/ARC - GEOMETRIC CALCULATION")
+
+			System.Diagnostics.Debug.WriteLine(
+		"============================================")
+
+			'==================================================
+			' Validate Trim/Extend, endpoint orientation,
+			' and both selection orders.
+			'==================================================
+
+			For Each extend As Boolean In
+		New Boolean() {False, True}
+
+				Dim lineNear As New PointD(
+			If(extend, 6.5R, 4.0R),
+			0.0R)
+
+				Dim arcNearAngle As Double =
+			If(extend,
+			   -10.0R * Math.PI / 180.0R,
+			   junctionAngle)
+
+				' In the Trim case both picks deliberately
+				' lie on geometry that will be removed.
+
+				Dim linePick As New PointD(
+			If(extend, 8.0R, 4.5R),
+			0.0R)
+
+				Dim arcPick As PointD =
+			PointOnCircleD(
+				arcCenter,
+				arcRadius,
+				If(extend,
+				   45.0R,
+				   -30.0R) * Math.PI / 180.0R)
+
+				For Each reversed As Boolean In
+			New Boolean() {False, True}
+
+					Dim testName As String =
+				$"{If(extend, "Extend", "Trim")} - " &
+				$"{If(reversed, "Reversed", "Original")}"
+
+					Dim lineStart As PointD =
+				If(reversed, lineFar, lineNear)
+
+					Dim lineEnd As PointD =
+				If(reversed, lineNear, lineFar)
+
+					Dim arcStart As Double =
+				If(reversed, arcFarAngle, arcNearAngle)
+
+					Dim arcEnd As Double =
+				If(reversed, arcNearAngle, arcFarAngle)
+
+					Dim lineReplacementStart As PointD
+					Dim lineReplacementEnd As PointD
+
+					Dim arcReplacementStart As Double
+					Dim arcReplacementEnd As Double
+
+					Dim center As PointD
+					Dim filletStart As Double
+					Dim filletEnd As Double
+					Dim clockwise As Boolean
+
+					Dim result As Boolean =
+				TryCalculateLineArcFillet(
+					lineStart,
+					lineEnd,
+					linePick,
+					arcCenter,
+					arcRadius,
+					arcStart,
+					arcEnd,
+					reversed,
+					arcPick,
+					radius,
+					lineReplacementStart,
+					lineReplacementEnd,
+					arcReplacementStart,
+					arcReplacementEnd,
+					center,
+					filletStart,
+					filletEnd,
+					clockwise)
+
+					AssertFilletRegression(
+				result,
+				testName & " - Construction accepted",
+				passed,
+				failed)
+
+					If Not result Then Continue For
+
+					AssertFilletRegression(
+				FilletTestPointsEqual(
+					lineReplacementStart,
+					If(reversed,
+					   lineFar,
+					   expectedLineTangent)) AndAlso
+				FilletTestPointsEqual(
+					lineReplacementEnd,
+					If(reversed,
+					   expectedLineTangent,
+					   lineFar)),
+				testName & " - Replacement line",
+				passed,
+				failed)
+
+					AssertFilletRegression(
+				FilletTestAnglesEqual(
+					arcReplacementStart,
+					If(reversed,
+					   arcFarAngle,
+					   expectedArcAngle)) AndAlso
+				FilletTestAnglesEqual(
+					arcReplacementEnd,
+					If(reversed,
+					   expectedArcAngle,
+					   arcFarAngle)),
+				testName & " - Replacement arc",
+				passed,
+				failed)
+
+					AssertFilletRegression(
+				FilletTestPointsEqual(
+					center,
+					expectedCenter),
+				testName & " - Fillet center",
+				passed,
+				failed)
+
+					AssertFilletRegression(
+				FilletTestPointsEqual(
+					PointOnCircleD(
+						center,
+						radius,
+						filletStart),
+					expectedLineTangent) AndAlso
+				FilletTestPointsEqual(
+					PointOnCircleD(
+						center,
+						radius,
+						filletEnd),
+					expectedArcTangent) AndAlso
+				clockwise,
+				testName & " - Directed Fillet continuity",
+				passed,
+				failed)
+
+					'------------------------------------------
+					' Repeat with reversed selection order.
+					'------------------------------------------
+
+					Dim reverseLineStart As PointD
+					Dim reverseLineEnd As PointD
+
+					Dim reverseArcStart As Double
+					Dim reverseArcEnd As Double
+
+					Dim reverseCenter As PointD
+					Dim reverseFilletStart As Double
+					Dim reverseFilletEnd As Double
+					Dim reverseClockwise As Boolean
+
+					result =
+				TryCalculateArcLineFillet(
+					arcCenter,
+					arcRadius,
+					arcStart,
+					arcEnd,
+					reversed,
+					arcPick,
+					lineStart,
+					lineEnd,
+					linePick,
+					radius,
+					reverseArcStart,
+					reverseArcEnd,
+					reverseLineStart,
+					reverseLineEnd,
+					reverseCenter,
+					reverseFilletStart,
+					reverseFilletEnd,
+					reverseClockwise)
+
+					AssertFilletRegression(
+				result,
+				testName & " - Arc/Line accepted",
+				passed,
+				failed)
+
+					AssertFilletRegression(
+				result AndAlso
+				FilletTestPointsEqual(
+					reverseLineStart,
+					lineReplacementStart) AndAlso
+				FilletTestPointsEqual(
+					reverseLineEnd,
+					lineReplacementEnd) AndAlso
+				FilletTestAnglesEqual(
+					reverseArcStart,
+					arcReplacementStart) AndAlso
+				FilletTestAnglesEqual(
+					reverseArcEnd,
+					arcReplacementEnd) AndAlso
+				FilletTestPointsEqual(
+					reverseCenter,
+					center) AndAlso
+				FilletTestAnglesEqual(
+					reverseFilletStart,
+					filletEnd) AndAlso
+				FilletTestAnglesEqual(
+					reverseFilletEnd,
+					filletStart) AndAlso
+				reverseClockwise = Not clockwise,
+				testName & " - Selection order invariance",
+				passed,
+				failed)
+
+				Next
+
+			Next
+
+			'==================================================
+			' Disconnected supporting geometry.
+			' A unique semicircular Fillet connection.
+			'==================================================
+
+			Dim replacementStart As PointD
+			Dim replacementEnd As PointD
+
+			Dim replacementArcStart As Double
+			Dim replacementArcEnd As Double
+
+			Dim newCenter As PointD
+			Dim newStart As Double
+			Dim newEnd As Double
+			Dim newClockwise As Boolean
+
+			Dim disconnectedCenter As New PointD(0.0R, 7.0R)
+
+			Dim disconnectedResult As Boolean =
+		TryCalculateLineArcFillet(
+			New PointD(-10.0R, 0.0R),
+			New PointD(-2.0R, 0.0R),
+			New PointD(-5.0R, 0.0R),
+			disconnectedCenter,
+			5.0R,
+			Math.PI,
+			250.0R * Math.PI / 180.0R,
+			False,
+			PointOnCircleD(
+				disconnectedCenter,
+				5.0R,
+				220.0R * Math.PI / 180.0R),
+			1.0R,
+			replacementStart,
+			replacementEnd,
+			replacementArcStart,
+			replacementArcEnd,
+			newCenter,
+			newStart,
+			newEnd,
+			newClockwise)
+
+			AssertFilletRegression(
+		disconnectedResult AndAlso
+		FilletTestPointsEqual(
+			replacementStart,
+			New PointD(-10.0R, 0.0R)) AndAlso
+		FilletTestPointsEqual(
+			replacementEnd,
+			New PointD(0.0R, 0.0R)) AndAlso
+		FilletTestPointsEqual(
+			newCenter,
+			New PointD(0.0R, 1.0R)) AndAlso
+		FilletTestAnglesEqual(
+			replacementArcEnd,
+			1.5R * Math.PI) AndAlso
+		Math.Abs(
+			GetDirectedArcSweep(
+				newStart,
+				newEnd,
+				newClockwise) -
+			Math.PI) <= tolerance,
+		"Disconnected - Semicircular connection",
+		passed,
+		failed)
+
+			'==================================================
+			' Reject a graphical pick located at the original
+			' geometric junction and verify output integrity.
+			'==================================================
+
+			Dim rejectedStart As New PointD(4.0R, 0.0R)
+			Dim rejectedEnd As New PointD(12.0R, 0.0R)
+
+			Dim rejectedResult As Boolean =
+		TryCalculateLineArcFillet(
+			rejectedStart,
+			rejectedEnd,
+			rejectedStart,
+			arcCenter,
+			arcRadius,
+			junctionAngle,
+			arcFarAngle,
+			False,
+			PointOnCircleD(
+				arcCenter,
+				arcRadius,
+				Math.PI / 4.0R),
+			radius,
+			replacementStart,
+			replacementEnd,
+			replacementArcStart,
+			replacementArcEnd,
+			newCenter,
+			newStart,
+			newEnd,
+			newClockwise)
+
+			AssertFilletRegression(
+		Not rejectedResult,
+		"Junction pick - Rejected",
+		passed,
+		failed)
+
+			AssertFilletRegression(
+		FilletTestPointsEqual(
+			replacementStart,
+			rejectedStart,
+			0.0R) AndAlso
+		FilletTestPointsEqual(
+			replacementEnd,
+			rejectedEnd,
+			0.0R) AndAlso
+		replacementArcStart = junctionAngle AndAlso
+		replacementArcEnd = arcFarAngle AndAlso
+		FilletTestPointsEqual(
+			newCenter,
+			New PointD(0.0R, 0.0R),
+			0.0R) AndAlso
+		newStart = 0.0R AndAlso
+		newEnd = 0.0R AndAlso
+		Not newClockwise,
+		"Junction pick - Rejection integrity",
+		passed,
+		failed)
+
+			System.Diagnostics.Debug.WriteLine(
+		"--------------------------------------------")
+
+			System.Diagnostics.Debug.WriteLine(
+		$"LINE/ARC CALCULATION PASSED: {passed}")
+
+			System.Diagnostics.Debug.WriteLine(
+		$"LINE/ARC CALCULATION FAILED: {failed}")
+
+			System.Diagnostics.Debug.WriteLine(
+		$"LINE/ARC CALCULATION TOTAL:  {passed + failed}")
+
+			System.Diagnostics.Debug.WriteLine(
+		"============================================")
+
+		End Sub
+
+		Private Shared Sub AssertFinalLineArcAccepted(
+	description As String,
+	originalLineStart As PointD,
+	originalLineEnd As PointD,
+	originalLinePick As PointD,
+	originalArcCenter As PointD,
+	arcRadius As Double,
+	arcStartDegrees As Double,
+	arcEndDegrees As Double,
+	arcPickDegrees As Double,
+	filletRadius As Double,
+	expectedLineTangent As PointD,
+	expectedArcTangent As PointD,
+	expectedCenter As PointD,
+	moveLineStart As Boolean,
+	moveArcStart As Boolean,
+	expectedClockwise As Boolean,
+	reverseLine As Boolean,
+	reverseArc As Boolean,
+	reverseSelection As Boolean,
+	rotationDegrees As Double,
+	translation As PointD,
+	ByRef passed As Integer,
+	ByRef failed As Integer
+)
+
+			Const tolerance As Double = 0.000000001R
+			Const twoPi As Double = 2.0R * Math.PI
+
+			Dim rotation As Double =
+		rotationDegrees * Math.PI / 180.0R
+
+			Dim normalizeAngle As Func(Of Double, Double) =
+		Function(angle As Double)
+			Dim normalized As Double = angle Mod twoPi
+
+			If normalized < 0.0R Then
+				normalized += twoPi
+			End If
+
+			Return normalized
+		End Function
+
+			'==================================================
+			' Independently establish expected replacement
+			' geometry before applying spatial transformations.
+			'==================================================
+
+			Dim originalExpectedLineStart As PointD =
+		If(moveLineStart,
+		   expectedLineTangent,
+		   originalLineStart)
+
+			Dim originalExpectedLineEnd As PointD =
+		If(moveLineStart,
+		   originalLineEnd,
+		   expectedLineTangent)
+
+			Dim originalArcStart As Double =
+		arcStartDegrees * Math.PI / 180.0R
+
+			Dim originalArcEnd As Double =
+		arcEndDegrees * Math.PI / 180.0R
+
+			Dim expectedTangentAngle As Double =
+		Math.Atan2(
+			expectedArcTangent.Y - originalArcCenter.Y,
+			expectedArcTangent.X - originalArcCenter.X)
+
+			Dim originalExpectedArcStart As Double =
+		If(moveArcStart,
+		   expectedTangentAngle,
+		   originalArcStart)
+
+			Dim originalExpectedArcEnd As Double =
+		If(moveArcStart,
+		   originalArcEnd,
+		   expectedTangentAngle)
+
+			'==================================================
+			' Independently calculate the expected Fillet sweep.
+			'==================================================
+
+			Dim expectedFilletStart As Double =
+		Math.Atan2(
+			expectedLineTangent.Y - expectedCenter.Y,
+			expectedLineTangent.X - expectedCenter.X)
+
+			Dim expectedFilletEnd As Double =
+		Math.Atan2(
+			expectedArcTangent.Y - expectedCenter.Y,
+			expectedArcTangent.X - expectedCenter.X)
+
+			Dim expectedSweep As Double =
+		If(expectedClockwise,
+		   expectedFilletStart - expectedFilletEnd,
+		   expectedFilletEnd - expectedFilletStart)
+
+			expectedSweep = normalizeAngle(expectedSweep)
+
+			'==================================================
+			' Transform original line geometry and graphical pick.
+			'==================================================
+
+			Dim lineStart As PointD =
+		TransformFilletTestPoint(
+			originalLineStart,
+			rotation,
+			translation)
+
+			Dim lineEnd As PointD =
+		TransformFilletTestPoint(
+			originalLineEnd,
+			rotation,
+			translation)
+
+			Dim linePick As PointD =
+		TransformFilletTestPoint(
+			originalLinePick,
+			rotation,
+			translation)
+
+			'==================================================
+			' Transform original arc geometry and graphical pick.
+			'==================================================
+
+			Dim arcCenter As PointD =
+		TransformFilletTestPoint(
+			originalArcCenter,
+			rotation,
+			translation)
+
+			Dim arcPickRadians As Double =
+		arcPickDegrees * Math.PI / 180.0R
+
+			Dim originalArcPick As New PointD(
+		originalArcCenter.X +
+			arcRadius * Math.Cos(arcPickRadians),
+		originalArcCenter.Y +
+			arcRadius * Math.Sin(arcPickRadians))
+
+			Dim arcPick As PointD =
+		TransformFilletTestPoint(
+			originalArcPick,
+			rotation,
+			translation)
+
+			Dim arcStart As Double =
+		normalizeAngle(originalArcStart + rotation)
+
+			Dim arcEnd As Double =
+		normalizeAngle(originalArcEnd + rotation)
+
+			'==================================================
+			' Transform expected replacement geometry.
+			'==================================================
+
+			Dim expectedLineStart As PointD =
+		TransformFilletTestPoint(
+			originalExpectedLineStart,
+			rotation,
+			translation)
+
+			Dim expectedLineEnd As PointD =
+		TransformFilletTestPoint(
+			originalExpectedLineEnd,
+			rotation,
+			translation)
+
+			Dim expectedArcStart As Double =
+		normalizeAngle(
+			originalExpectedArcStart + rotation)
+
+			Dim expectedArcEnd As Double =
+		normalizeAngle(
+			originalExpectedArcEnd + rotation)
+
+			expectedCenter =
+		TransformFilletTestPoint(
+			expectedCenter,
+			rotation,
+			translation)
+
+			expectedLineTangent =
+		TransformFilletTestPoint(
+			expectedLineTangent,
+			rotation,
+			translation)
+
+			expectedArcTangent =
+		TransformFilletTestPoint(
+			expectedArcTangent,
+			rotation,
+			translation)
+
+			'==================================================
+			' Apply requested original line orientation.
+			'==================================================
+
+			If reverseLine Then
+
+				Dim temporaryPoint As PointD = lineStart
+
+				lineStart = lineEnd
+				lineEnd = temporaryPoint
+
+				temporaryPoint = expectedLineStart
+
+				expectedLineStart = expectedLineEnd
+				expectedLineEnd = temporaryPoint
+
+				moveLineStart = Not moveLineStart
+
+			End If
+
+			'==================================================
+			' Apply requested original arc orientation.
+			'==================================================
+
+			If reverseArc Then
+
+				Dim temporaryAngle As Double = arcStart
+
+				arcStart = arcEnd
+				arcEnd = temporaryAngle
+
+				temporaryAngle = expectedArcStart
+
+				expectedArcStart = expectedArcEnd
+				expectedArcEnd = temporaryAngle
+
+				moveArcStart = Not moveArcStart
+
+			End If
+
+			'==================================================
+			' Establish calculation outputs.
+			'==================================================
+
+			Dim replacementLineStart As PointD
+			Dim replacementLineEnd As PointD
+
+			Dim replacementArcStart As Double
+			Dim replacementArcEnd As Double
+
+			Dim center As PointD
+			Dim filletStart As Double
+			Dim filletEnd As Double
+			Dim filletClockwise As Boolean
+
+			Dim result As Boolean
+
+			'==================================================
+			' Execute requested selection order.
+			'==================================================
+
+			If reverseSelection Then
+
+				result =
+			TryCalculateArcLineFillet(
+				arcCenter,
+				arcRadius,
+				arcStart,
+				arcEnd,
+				reverseArc,
+				arcPick,
+				lineStart,
+				lineEnd,
+				linePick,
+				filletRadius,
+				replacementArcStart,
+				replacementArcEnd,
+				replacementLineStart,
+				replacementLineEnd,
+				center,
+				filletStart,
+				filletEnd,
+				filletClockwise)
+
+			Else
+
+				result =
+			TryCalculateLineArcFillet(
+				lineStart,
+				lineEnd,
+				linePick,
+				arcCenter,
+				arcRadius,
+				arcStart,
+				arcEnd,
+				reverseArc,
+				arcPick,
+				filletRadius,
+				replacementLineStart,
+				replacementLineEnd,
+				replacementArcStart,
+				replacementArcEnd,
+				center,
+				filletStart,
+				filletEnd,
+				filletClockwise)
+
+			End If
+
+			'==================================================
+			' 1. Construction accepted.
+			'==================================================
+
+			AssertFilletRegression(
+		result,
+		description & " - Construction accepted",
+		passed,
+		failed)
+
+			If Not result Then Return
+
+			'==================================================
+			' 2. Replacement line geometry.
+			'==================================================
+
+			AssertFilletRegression(
+		FilletTestPointsEqual(
+			replacementLineStart,
+			expectedLineStart,
+			tolerance) AndAlso
+		FilletTestPointsEqual(
+			replacementLineEnd,
+			expectedLineEnd,
+			tolerance),
+		description & " - Replacement line",
+		passed,
+		failed)
+
+			'==================================================
+			' 3. Replacement arc geometry.
+			'==================================================
+
+			AssertFilletRegression(
+		FilletTestAnglesEqual(
+			replacementArcStart,
+			expectedArcStart,
+			tolerance) AndAlso
+		FilletTestAnglesEqual(
+			replacementArcEnd,
+			expectedArcEnd,
+			tolerance),
+		description & " - Replacement arc",
+		passed,
+		failed)
+
+			'==================================================
+			' 4. Fillet center.
+			'==================================================
+
+			AssertFilletRegression(
+		FilletTestPointsEqual(
+			center,
+			expectedCenter,
+			tolerance),
+		description & " - Fillet center",
+		passed,
+		failed)
+
+			'==================================================
+			' 5. Independently reconstruct the Fillet endpoints.
+			'==================================================
+
+			Dim actualFilletStart As New PointD(
+		center.X + filletRadius * Math.Cos(filletStart),
+		center.Y + filletRadius * Math.Sin(filletStart))
+
+			Dim actualFilletEnd As New PointD(
+		center.X + filletRadius * Math.Cos(filletEnd),
+		center.Y + filletRadius * Math.Sin(filletEnd))
+
+			Dim expectedStartPoint As PointD =
+		If(reverseSelection,
+		   expectedArcTangent,
+		   expectedLineTangent)
+
+			Dim expectedEndPoint As PointD =
+		If(reverseSelection,
+		   expectedLineTangent,
+		   expectedArcTangent)
+
+			AssertFilletRegression(
+		FilletTestPointsEqual(
+			actualFilletStart,
+			expectedStartPoint,
+			tolerance) AndAlso
+		FilletTestPointsEqual(
+			actualFilletEnd,
+			expectedEndPoint,
+			tolerance),
+		description & " - Fillet continuity",
+		passed,
+		failed)
+
+			'==================================================
+			' 6. Fillet direction and directed sweep.
+			'==================================================
+
+			Dim expectedDirection As Boolean =
+		If(reverseSelection,
+		   Not expectedClockwise,
+		   expectedClockwise)
+
+			Dim actualSweep As Double =
+		GetDirectedArcSweep(
+			filletStart,
+			filletEnd,
+			filletClockwise)
+
+			AssertFilletRegression(
+		filletClockwise = expectedDirection AndAlso
+		Math.Abs(actualSweep - expectedSweep) <=
+			tolerance,
+		description & " - Fillet direction and sweep",
+		passed,
+		failed)
+
+			'==================================================
+			' 7. Exact preservation of unchanged endpoints.
+			'==================================================
+
+			Dim actualRetainedLineEndpoint As PointD =
+		If(moveLineStart,
+		   replacementLineEnd,
+		   replacementLineStart)
+
+			Dim originalRetainedLineEndpoint As PointD =
+		If(moveLineStart,
+		   lineEnd,
+		   lineStart)
+
+			Dim actualRetainedArcAngle As Double =
+		If(moveArcStart,
+		   replacementArcEnd,
+		   replacementArcStart)
+
+			Dim originalRetainedArcAngle As Double =
+		If(moveArcStart,
+		   arcEnd,
+		   arcStart)
+
+			AssertFilletRegression(
+		FilletTestPointsEqual(
+			actualRetainedLineEndpoint,
+			originalRetainedLineEndpoint,
+			0.0R) AndAlso
+		actualRetainedArcAngle = originalRetainedArcAngle,
+		description & " - Unchanged endpoint preservation",
+		passed,
+		failed)
+
+		End Sub
+
+
+		Private Shared Sub AssertFinalLineArcRejected(
+	description As String,
+	lineStart As PointD,
+	lineEnd As PointD,
+	linePick As PointD,
+	arcCenter As PointD,
+	arcRadius As Double,
+	arcStart As Double,
+	arcEnd As Double,
+	arcPick As PointD,
+	filletRadius As Double,
+	reverseSelection As Boolean,
+	ByRef passed As Integer,
+	ByRef failed As Integer
+)
+
+			'==================================================
+			' Initialize outputs with deliberately unrelated
+			' values to detect stale results after rejection.
+			'==================================================
+
+			Dim replacementLineStart As New PointD(111.0R, 222.0R)
+			Dim replacementLineEnd As New PointD(333.0R, 444.0R)
+
+			Dim replacementArcStart As Double = 1.234R
+			Dim replacementArcEnd As Double = 5.678R
+
+			Dim center As New PointD(555.0R, 666.0R)
+
+			Dim filletStart As Double = 2.345R
+			Dim filletEnd As Double = 6.789R
+			Dim filletClockwise As Boolean = True
+
+			Dim result As Boolean
+
+			If reverseSelection Then
+
+				result =
+			TryCalculateArcLineFillet(
+				arcCenter,
+				arcRadius,
+				arcStart,
+				arcEnd,
+				False,
+				arcPick,
+				lineStart,
+				lineEnd,
+				linePick,
+				filletRadius,
+				replacementArcStart,
+				replacementArcEnd,
+				replacementLineStart,
+				replacementLineEnd,
+				center,
+				filletStart,
+				filletEnd,
+				filletClockwise)
+
+			Else
+
+				result =
+			TryCalculateLineArcFillet(
+				lineStart,
+				lineEnd,
+				linePick,
+				arcCenter,
+				arcRadius,
+				arcStart,
+				arcEnd,
+				False,
+				arcPick,
+				filletRadius,
+				replacementLineStart,
+				replacementLineEnd,
+				replacementArcStart,
+				replacementArcEnd,
+				center,
+				filletStart,
+				filletEnd,
+				filletClockwise)
+
+			End If
+
+			'==================================================
+			' 1. Construction rejected.
+			'==================================================
+
+			AssertFilletRegression(
+		Not result,
+		description & " - Construction rejected",
+		passed,
+		failed)
+
+			'==================================================
+			' 2. Original geometry restored and Fillet cleared.
+			'==================================================
+
+			AssertFilletRegression(
+		FilletTestPointsEqual(
+			replacementLineStart,
+			lineStart,
+			0.0R) AndAlso
+		FilletTestPointsEqual(
+			replacementLineEnd,
+			lineEnd,
+			0.0R) AndAlso
+		replacementArcStart.Equals(arcStart) AndAlso
+		replacementArcEnd.Equals(arcEnd) AndAlso
+		FilletTestPointsEqual(
+			center,
+			New PointD(0.0R, 0.0R),
+			0.0R) AndAlso
+		filletStart = 0.0R AndAlso
+		filletEnd = 0.0R AndAlso
+		Not filletClockwise,
+		description & " - Rejection integrity",
+		passed,
+		failed)
+
+		End Sub
+
+
+		Public Shared Sub TestFilletLineArcFinalRegression()
+
+			Dim passed As Integer = 0
+			Dim failed As Integer = 0
+			Dim configurations As Integer = 0
+
+			Const twoPi As Double = 2.0R * Math.PI
+
+			Dim origin As New PointD(0.0R, 0.0R)
+
+			Dim externalArcCenter As New PointD(0.0R, 3.0R)
+
+			Dim junctionDegrees As Double =
+		Math.Atan2(-3.0R, 4.0R) * 180.0R / Math.PI
+
+			Dim externalX As Double =
+		Math.Sqrt(32.0R)
+
+			Dim externalCenter As New PointD(
+		externalX,
+		1.0R)
+
+			Dim externalLineTangent As New PointD(
+		externalX,
+		0.0R)
+
+			Dim externalArcTangent As New PointD(
+		externalX * 5.0R / 6.0R,
+		3.0R - 10.0R / 6.0R)
+
+			System.Diagnostics.Debug.WriteLine(
+		"============================================")
+
+			System.Diagnostics.Debug.WriteLine(
+		"FILLET LINE/ARC - FINAL REGRESSION")
+
+			System.Diagnostics.Debug.WriteLine(
+		"============================================")
+
+			'==================================================
+			' GROUP A
+			' All four Trim/Extend combinations.
+			' Original and reversed endpoint orientations.
+			'
+			' 8 configurations / 56 assertions.
+			'==================================================
+
+			For Each lineExtend As Boolean In
+		New Boolean() {False, True}
+
+				For Each arcExtend As Boolean In
+			New Boolean() {False, True}
+
+					For Each reversed As Boolean In
+				New Boolean() {False, True}
+
+						configurations += 1
+
+						Dim description As String =
+					$"A.{configurations} - " &
+					$"{If(lineExtend, "Extend", "Trim")}/" &
+					$"{If(arcExtend, "Extend", "Trim")} - " &
+					$"{If(reversed, "Reversed", "Original")}"
+
+						AssertFinalLineArcAccepted(
+					description,
+					New PointD(
+						If(lineExtend, 6.5R, 4.0R),
+						0.0R),
+					New PointD(12.0R, 0.0R),
+					New PointD(
+						If(lineExtend, 8.0R, 4.5R),
+						0.0R),
+					externalArcCenter,
+					5.0R,
+					If(arcExtend,
+					   -10.0R,
+					   junctionDegrees),
+					90.0R,
+					If(arcExtend, 45.0R, -30.0R),
+					1.0R,
+					externalLineTangent,
+					externalArcTangent,
+					externalCenter,
+					True,
+					True,
+					True,
+					reversed,
+					reversed,
+					reversed,
+					0.0R,
+					origin,
+					passed,
+					failed)
+
+					Next
+
+				Next
+
+			Next
+
+			'==================================================
+			' GROUP B
+			' Translated and rotated external tangency.
+			' Independent endpoint orientations.
+			'
+			' 4 configurations / 28 assertions.
+			'==================================================
+
+			Dim rotations As Double() = {
+		30.0R,
+		90.0R,
+		180.0R,
+		315.0R
+	}
+
+			Dim translations As PointD() = {
+		New PointD(25.0R, 50.0R),
+		New PointD(-25.0R, 50.0R),
+		New PointD(-100.0R, -200.0R),
+		New PointD(100.0R, -200.0R)
+	}
+
+			For index As Integer = 0 To rotations.Length - 1
+
+				configurations += 1
+
+				AssertFinalLineArcAccepted(
+			$"B.{index + 1} - Translated/rotated geometry",
+			New PointD(4.0R, 0.0R),
+			New PointD(12.0R, 0.0R),
+			New PointD(4.5R, 0.0R),
+			externalArcCenter,
+			5.0R,
+			junctionDegrees,
+			90.0R,
+			-30.0R,
+			1.0R,
+			externalLineTangent,
+			externalArcTangent,
+			externalCenter,
+			True,
+			True,
+			True,
+			index = 1 OrElse index = 3,
+			index = 2 OrElse index = 3,
+			index = 1 OrElse index = 3,
+			rotations(index),
+			translations(index),
+			passed,
+			failed)
+
+			Next
+
+			'==================================================
+			' GROUP C
+			' Internal tangency.
+			'
+			' Original arc radius = 5.
+			' Fillet radius = 1.
+			'
+			' Supporting center distance = 4.
+			' Expected Fillet center = (SQRT(12), -1).
+			'
+			' Line trims and arc extends.
+			'
+			' 4 configurations / 28 assertions.
+			'==================================================
+
+			Dim smallerX As Double =
+		Math.Sqrt(12.0R)
+
+			Dim smallerArcCenter As New PointD(0.0R, 1.0R)
+
+			Dim smallerCenter As New PointD(
+		smallerX,
+		-1.0R)
+
+			Dim smallerLineTangent As New PointD(
+		smallerX,
+		0.0R)
+
+			Dim smallerArcTangent As New PointD(
+		smallerX * 5.0R / 4.0R,
+		-1.5R)
+
+			For index As Integer = 0 To 3
+
+				configurations += 1
+
+				AssertFinalLineArcAccepted(
+			$"C.{index + 1} - Smaller internal Fillet",
+			New PointD(-2.0R, 0.0R),
+			New PointD(4.0R, 0.0R),
+			New PointD(3.0R, 0.0R),
+			smallerArcCenter,
+			5.0R,
+			-180.0R,
+			-150.0R,
+			-165.0R,
+			1.0R,
+			smallerLineTangent,
+			smallerArcTangent,
+			smallerCenter,
+			False,
+			False,
+			True,
+			index = 1 OrElse index = 3,
+			index = 2 OrElse index = 3,
+			index = 1 OrElse index = 3,
+			If(index = 0, 0.0R, rotations(index)),
+			If(index = 0, origin, translations(index)),
+			passed,
+			failed)
+
+			Next
+
+			'==================================================
+			' GROUP D
+			' Internal tangency.
+			'
+			' Original arc radius = 2.
+			' Fillet radius = 5.
+			'
+			' The Fillet supporting circle contains the
+			' original supporting circle.
+			'
+			' Supporting center distance = 3.
+			' Expected Fillet center = (SQRT(5), 5).
+			'
+			' Both entities extend.
+			'
+			' 4 configurations / 28 assertions.
+			'==================================================
+
+			Dim largerX As Double =
+		Math.Sqrt(5.0R)
+
+			Dim largerArcCenter As New PointD(0.0R, 3.0R)
+
+			Dim largerCenter As New PointD(
+		largerX,
+		5.0R)
+
+			Dim largerLineTangent As New PointD(
+		largerX,
+		0.0R)
+
+			Dim largerArcTangent As New PointD(
+		-largerX * 2.0R / 3.0R,
+		3.0R - 4.0R / 3.0R)
+
+			For index As Integer = 0 To 3
+
+				configurations += 1
+
+				AssertFinalLineArcAccepted(
+			$"D.{index + 1} - Larger internal Fillet",
+			New PointD(6.0R, 0.0R),
+			New PointD(7.0R, 0.0R),
+			New PointD(6.3R, 0.0R),
+			largerArcCenter,
+			2.0R,
+			-70.0R,
+			180.0R,
+			70.0R,
+			5.0R,
+			largerLineTangent,
+			largerArcTangent,
+			largerCenter,
+			True,
+			False,
+			True,
+			index = 1 OrElse index = 3,
+			index = 2 OrElse index = 3,
+			index = 1 OrElse index = 3,
+			If(index = 0, 0.0R, rotations(index)),
+			If(index = 0, origin, translations(index)),
+			passed,
+			failed)
+
+			Next
+
+			'==================================================
+			' GROUP E
+			' Multiple valid endpoint connections.
+			'
+			' Neither graphical selection order uniquely
+			' resolves this geometry.
+			'
+			' 2 configurations / 4 assertions.
+			'==================================================
+
+			Dim junctionAngle As Double =
+		Math.Atan2(-3.0R, 4.0R)
+
+			Dim arcFarAngle As Double =
+		Math.PI / 2.0R
+
+			Dim validArcPick As New PointD(
+		5.0R * Math.Cos(Math.PI / 4.0R),
+		3.0R + 5.0R * Math.Sin(Math.PI / 4.0R))
+
+			For Each reverseSelection As Boolean In
+		New Boolean() {False, True}
+
+				configurations += 1
+
+				AssertFinalLineArcRejected(
+			$"E - Ambiguous {If(reverseSelection, "Arc/Line", "Line/Arc")}",
+				New PointD(-2.0R, 0.0R),
+				New PointD(3.9R, 0.0R),
+				New PointD(3.0R, 0.0R),
+			externalArcCenter,
+			5.0R,
+			junctionAngle,
+			arcFarAngle,
+			validArcPick,
+			1.0R,
+			reverseSelection,
+			passed,
+			failed)
+
+			Next
+
+			'==================================================
+			' GROUP F
+			' Invalid geometry and rejection integrity.
+			'
+			' 7 configurations / 14 assertions.
+			'==================================================
+
+			Dim validLineStart As New PointD(4.0R, 0.0R)
+			Dim validLineEnd As New PointD(12.0R, 0.0R)
+			Dim validLinePick As New PointD(8.0R, 0.0R)
+
+			'--------------------------------------------------
+			' F1 - Zero Fillet radius.
+			'--------------------------------------------------
+
+			configurations += 1
+
+			AssertFinalLineArcRejected(
+		"F1 - Zero Fillet radius",
+		validLineStart,
+		validLineEnd,
+		validLinePick,
+		externalArcCenter,
+		5.0R,
+		junctionAngle,
+		arcFarAngle,
+		validArcPick,
+		0.0R,
+		False,
+		passed,
+		failed)
+
+			'--------------------------------------------------
+			' F2 - Nonfinite Fillet radius.
+			'--------------------------------------------------
+
+			configurations += 1
+
+			AssertFinalLineArcRejected(
+		"F2 - NaN Fillet radius",
+		validLineStart,
+		validLineEnd,
+		validLinePick,
+		externalArcCenter,
+		5.0R,
+		junctionAngle,
+		arcFarAngle,
+		validArcPick,
+		Double.NaN,
+		True,
+		passed,
+		failed)
+
+			'--------------------------------------------------
+			' F3 - Degenerate original line.
+			'--------------------------------------------------
+
+			configurations += 1
+
+			AssertFinalLineArcRejected(
+		"F3 - Degenerate line",
+		validLineStart,
+		validLineStart,
+		validLinePick,
+		externalArcCenter,
+		5.0R,
+		junctionAngle,
+		arcFarAngle,
+		validArcPick,
+		1.0R,
+		False,
+		passed,
+		failed)
+
+			'--------------------------------------------------
+			' F4 - Full-circle arc representation.
+			'--------------------------------------------------
+
+			configurations += 1
+
+			AssertFinalLineArcRejected(
+		"F4 - Full-circle arc",
+		validLineStart,
+		validLineEnd,
+		validLinePick,
+		externalArcCenter,
+		5.0R,
+		0.0R,
+		twoPi,
+		validArcPick,
+		1.0R,
+		True,
+		passed,
+		failed)
+
+			'--------------------------------------------------
+			' F5 - Collapsed original arc.
+			'--------------------------------------------------
+
+			configurations += 1
+
+			AssertFinalLineArcRejected(
+		"F5 - Collapsed arc",
+		validLineStart,
+		validLineEnd,
+		validLinePick,
+		externalArcCenter,
+		5.0R,
+		junctionAngle,
+		junctionAngle,
+		validArcPick,
+		1.0R,
+		False,
+		passed,
+		failed)
+
+			'--------------------------------------------------
+			' F6 - Invalid graphical pick.
+			'--------------------------------------------------
+
+			configurations += 1
+
+			AssertFinalLineArcRejected(
+		"F6 - Invalid graphical pick",
+		validLineStart,
+		validLineEnd,
+		New PointD(Double.NaN, 0.0R),
+		externalArcCenter,
+		5.0R,
+		junctionAngle,
+		arcFarAngle,
+		validArcPick,
+		1.0R,
+		True,
+		passed,
+		failed)
+
+			'--------------------------------------------------
+			' F7 - No possible supporting tangency.
+			'--------------------------------------------------
+
+			configurations += 1
+
+			AssertFinalLineArcRejected(
+		"F7 - No geometric solution",
+		New PointD(-10.0R, 0.0R),
+		New PointD(10.0R, 0.0R),
+		New PointD(5.0R, 0.0R),
+		New PointD(0.0R, 20.0R),
+		2.0R,
+		0.0R,
+		Math.PI,
+		New PointD(0.0R, 22.0R),
+		1.0R,
+		False,
+		passed,
+		failed)
+
+			'==================================================
+			' GROUP G
+			' Recovery following rejection.
+			'
+			' A valid construction must remain available.
+			'
+			' 1 configuration / 7 assertions.
+			'==================================================
+
+			configurations += 1
+
+			AssertFinalLineArcAccepted(
+		"G1 - Recovery following rejection",
+		validLineStart,
+		validLineEnd,
+		validLinePick,
+		externalArcCenter,
+		5.0R,
+		junctionDegrees,
+		90.0R,
+		45.0R,
+		1.0R,
+		externalLineTangent,
+		externalArcTangent,
+		externalCenter,
+		True,
+		True,
+		True,
+		False,
+		False,
+		True,
+		0.0R,
+		origin,
+		passed,
+		failed)
+
+			'==================================================
+			' Final regression summary.
+			'==================================================
+
+			System.Diagnostics.Debug.WriteLine(
+		"--------------------------------------------")
+
+			System.Diagnostics.Debug.WriteLine(
+		$"LINE/ARC FINAL CONFIGURATIONS: {configurations}")
+
+			System.Diagnostics.Debug.WriteLine(
+		$"LINE/ARC FINAL PASSED: {passed}")
+
+			System.Diagnostics.Debug.WriteLine(
+		$"LINE/ARC FINAL FAILED: {failed}")
+
+			System.Diagnostics.Debug.WriteLine(
+		$"LINE/ARC FINAL TOTAL: {passed + failed}")
+
+			System.Diagnostics.Debug.WriteLine(
+		"============================================")
+
+		End Sub
+
+		Private Shared Function TryGetArcArcFilletTangent(
+	originalCenter As PointD,
+	originalRadius As Double,
+	filletCenter As PointD,
+	filletRadius As Double,
+	isInternal As Boolean,
+	ByRef tangentPoint As PointD
+) As Boolean
+
+			tangentPoint = New PointD(0.0R, 0.0R)
+
+			'==================================================
+			' Validate original supporting geometry.
+			'==================================================
+
+			If Not IsValidFilletRadius(originalRadius) OrElse
+	   Not IsValidFilletRadius(filletRadius) Then Return False
+
+			Dim radialDirection As PointD
+
+			If Not TryGetFilletLineDirection(
+		originalCenter,
+		filletCenter,
+		radialDirection) Then Return False
+
+			'==================================================
+			' Determine the correct tangent point direction.
+			'
+			' When the Fillet circle contains the original
+			' circle, the tangent point lies opposite the
+			' direction between their centers.
+			'==================================================
+
+			Dim radialSign As Double =
+		If(isInternal AndAlso
+		   filletRadius > originalRadius,
+		   -1.0R,
+		   1.0R)
+
+			Dim candidateTangent As New PointD(
+		originalCenter.X +
+			radialSign * originalRadius * radialDirection.X,
+		originalCenter.Y +
+			radialSign * originalRadius * radialDirection.Y)
+
+			'==================================================
+			' Reuse our existing circle tangency validation.
+			'==================================================
+
+			If Not IsValidFilletCircleTangency(
+		originalCenter,
+		originalRadius,
+		filletCenter,
+		filletRadius,
+		candidateTangent,
+		isInternal) Then Return False
+
+			tangentPoint = candidateTangent
+
+			Return True
+
+		End Function
+
+
+		Private Shared Function GetArcArcFilletCandidates(
+	firstCenter As PointD,
+	firstRadius As Double,
+	secondCenter As PointD,
+	secondRadius As Double,
+	filletRadius As Double
+) As List(Of (
+	Center As PointD,
+	FirstTangent As PointD,
+	SecondTangent As PointD,
+	FirstIsInternal As Boolean,
+	SecondIsInternal As Boolean))
+
+			Const angularTolerance As Double = 0.000000000001R
+
+			Dim candidates As New List(Of (
+		Center As PointD,
+		FirstTangent As PointD,
+		SecondTangent As PointD,
+		FirstIsInternal As Boolean,
+		SecondIsInternal As Boolean))
+
+			'==================================================
+			' Validate original supporting geometry.
+			'==================================================
+
+			If Not IsValidFilletPoint(firstCenter) OrElse
+	   Not IsValidFilletPoint(secondCenter) Then
+
+				Return candidates
+
+			End If
+
+			If Not IsValidFilletRadius(firstRadius) OrElse
+	   Not IsValidFilletRadius(secondRadius) OrElse
+	   Not IsValidFilletRadius(filletRadius) Then
+
+				Return candidates
+
+			End If
+
+			'==================================================
+			' Reject concentric supporting circles.
+			'
+			' Concentric offset circles either have no
+			' intersection or infinitely many solutions.
+			'==================================================
+
+			Dim centerDirection As PointD
+
+			If Not TryGetFilletLineDirection(
+		firstCenter,
+		secondCenter,
+		centerDirection) Then
+
+				Return candidates
+
+			End If
+
+			'==================================================
+			' Evaluate external and internal tangency relative
+			' to the first original supporting circle.
+			'==================================================
+
+			For Each firstInternal As Boolean In
+		New Boolean() {False, True}
+
+				Dim firstLocusRadius As Double =
+			If(firstInternal,
+			   Math.Abs(firstRadius - filletRadius),
+			   firstRadius + filletRadius)
+
+				' Equal-radius internal tangency would require
+				' coincident supporting circles.
+
+				If Not IsValidFilletRadius(
+			firstLocusRadius) Then Continue For
+
+				'==============================================
+				' Evaluate external and internal tangency
+				' relative to the second supporting circle.
+				'==============================================
+
+				For Each secondInternal As Boolean In
+			New Boolean() {False, True}
+
+					Dim secondLocusRadius As Double =
+				If(secondInternal,
+				   Math.Abs(secondRadius - filletRadius),
+				   secondRadius + filletRadius)
+
+					If Not IsValidFilletRadius(
+				secondLocusRadius) Then Continue For
+
+					'------------------------------------------
+					' Intersect the two supporting offset
+					' circles to establish possible centers.
+					'------------------------------------------
+
+					Dim intersections =
+				GetSupportingCircleIntersections(
+					firstCenter.X,
+					firstCenter.Y,
+					firstLocusRadius,
+					secondCenter.X,
+					secondCenter.Y,
+					secondLocusRadius)
+
+					For Each intersection In intersections
+
+						Dim candidateCenter As New PointD(
+					intersection.X,
+					intersection.Y)
+
+						If Not IsValidFilletPoint(
+					candidateCenter) Then Continue For
+
+						'--------------------------------------
+						' Calculate and validate the first
+						' original arc tangent point.
+						'--------------------------------------
+
+						Dim firstTangent As PointD
+
+						If Not TryGetArcArcFilletTangent(
+					firstCenter,
+					firstRadius,
+					candidateCenter,
+					filletRadius,
+					firstInternal,
+					firstTangent) Then Continue For
+
+						'--------------------------------------
+						' Calculate and validate the second
+						' original arc tangent point.
+						'--------------------------------------
+
+						Dim secondTangent As PointD
+
+						If Not TryGetArcArcFilletTangent(
+					secondCenter,
+					secondRadius,
+					candidateCenter,
+					filletRadius,
+					secondInternal,
+					secondTangent) Then Continue For
+
+						'--------------------------------------
+						' Reject coincident tangent points.
+						'
+						' A valid Fillet must connect two
+						' distinct tangent points.
+						'--------------------------------------
+
+						Dim chordX As Double =
+					(secondTangent.X - firstTangent.X) /
+					filletRadius
+
+						Dim chordY As Double =
+					(secondTangent.Y - firstTangent.Y) /
+					filletRadius
+
+						If Not IsValidFilletPoint(
+					New PointD(chordX, chordY)) Then
+
+							Continue For
+
+						End If
+
+						Dim normalizedChord As Double =
+					Math.Sqrt(
+						chordX * chordX +
+						chordY * chordY)
+
+						If normalizedChord <=
+					angularTolerance Then Continue For
+
+						'--------------------------------------
+						' Preserve the valid geometric candidate.
+						'
+						' No graphical solution resolution is
+						' performed at this stage.
+						'--------------------------------------
+
+						candidates.Add(
+					(candidateCenter,
+					 firstTangent,
+					 secondTangent,
+					 firstInternal,
+					 secondInternal))
+
+					Next
+
+				Next
+
+			Next
+
+			Return candidates
+
+		End Function
+
+
+		Private Shared Sub AssertArcArcFilletCandidateExpected(
+	candidates As List(Of (
+		Center As PointD,
+		FirstTangent As PointD,
+		SecondTangent As PointD,
+		FirstIsInternal As Boolean,
+		SecondIsInternal As Boolean)),
+	expectedCenter As PointD,
+	firstOriginalCenter As PointD,
+	secondOriginalCenter As PointD,
+	firstRadialFactor As Double,
+	secondRadialFactor As Double,
+	firstInternal As Boolean,
+	secondInternal As Boolean,
+	description As String,
+	ByRef passed As Integer,
+	ByRef failed As Integer
+)
+
+			'==================================================
+			' Independently establish expected tangent points
+			' from the analytically calculated Fillet center.
+			'==================================================
+
+			Dim expectedFirstTangent As New PointD(
+		firstOriginalCenter.X +
+			firstRadialFactor *
+			(expectedCenter.X - firstOriginalCenter.X),
+		firstOriginalCenter.Y +
+			firstRadialFactor *
+			(expectedCenter.Y - firstOriginalCenter.Y))
+
+			Dim expectedSecondTangent As New PointD(
+		secondOriginalCenter.X +
+			secondRadialFactor *
+			(expectedCenter.X - secondOriginalCenter.X),
+		secondOriginalCenter.Y +
+			secondRadialFactor *
+			(expectedCenter.Y - secondOriginalCenter.Y))
+
+			Dim matches As Integer = 0
+
+			For Each candidate In candidates
+
+				If candidate.FirstIsInternal = firstInternal AndAlso
+		   candidate.SecondIsInternal = secondInternal AndAlso
+		   FilletTestPointsEqual(
+			   candidate.Center,
+			   expectedCenter) AndAlso
+		   FilletTestPointsEqual(
+			   candidate.FirstTangent,
+			   expectedFirstTangent) AndAlso
+		   FilletTestPointsEqual(
+			   candidate.SecondTangent,
+			   expectedSecondTangent) Then
+
+					matches += 1
+
+				End If
+
+			Next
+
+			AssertFilletRegression(
+		matches = 1,
+		description,
+		passed,
+		failed)
+
+		End Sub
+
+
+		Public Shared Sub TestFilletArcArcCandidates()
+
+			Dim passed As Integer = 0
+			Dim failed As Integer = 0
+
+			Dim firstCenter As New PointD(0.0R, 0.0R)
+
+			System.Diagnostics.Debug.WriteLine(
+		"============================================")
+
+			System.Diagnostics.Debug.WriteLine(
+		"FILLET ARC/ARC - CANDIDATE CONSTRUCTION")
+
+			System.Diagnostics.Debug.WriteLine(
+		"============================================")
+
+			'==================================================
+			' CASE A
+			' All four tangency combinations.
+			'
+			' First radius = 5
+			' Second radius = 5
+			' Fillet radius = 1
+			' Center separation = 6
+			'
+			' Expected: eight distinct candidates.
+			'==================================================
+
+			Dim secondCenter As New PointD(6.0R, 0.0R)
+
+			Dim candidates =
+		GetArcArcFilletCandidates(
+			firstCenter,
+			5.0R,
+			secondCenter,
+			5.0R,
+			1.0R)
+
+			AssertFilletRegression(
+		candidates.Count = 8,
+		"A - Eight distinct candidates",
+		passed,
+		failed)
+
+			For Each side As Double In
+		New Double() {1.0R, -1.0R}
+
+				'----------------------------------------------
+				' External / External.
+				'----------------------------------------------
+
+				AssertArcArcFilletCandidateExpected(
+			candidates,
+			New PointD(
+				3.0R,
+				side * Math.Sqrt(27.0R)),
+			firstCenter,
+			secondCenter,
+			5.0R / 6.0R,
+			5.0R / 6.0R,
+			False,
+			False,
+			"A - External/External",
+			passed,
+			failed)
+
+				'----------------------------------------------
+				' External / Internal.
+				'----------------------------------------------
+
+				AssertArcArcFilletCandidateExpected(
+			candidates,
+			New PointD(
+				14.0R / 3.0R,
+				side * Math.Sqrt(128.0R) / 3.0R),
+			firstCenter,
+			secondCenter,
+			5.0R / 6.0R,
+			5.0R / 4.0R,
+			False,
+			True,
+			"A - External/Internal",
+			passed,
+			failed)
+
+				'----------------------------------------------
+				' Internal / External.
+				'----------------------------------------------
+
+				AssertArcArcFilletCandidateExpected(
+			candidates,
+			New PointD(
+				4.0R / 3.0R,
+				side * Math.Sqrt(128.0R) / 3.0R),
+			firstCenter,
+			secondCenter,
+			5.0R / 4.0R,
+			5.0R / 6.0R,
+			True,
+			False,
+			"A - Internal/External",
+			passed,
+			failed)
+
+				'----------------------------------------------
+				' Internal / Internal.
+				'----------------------------------------------
+
+				AssertArcArcFilletCandidateExpected(
+			candidates,
+			New PointD(
+				3.0R,
+				side * Math.Sqrt(7.0R)),
+			firstCenter,
+			secondCenter,
+			5.0R / 4.0R,
+			5.0R / 4.0R,
+			True,
+			True,
+			"A - Internal/Internal",
+			passed,
+			failed)
+
+			Next
+
+			'==================================================
+			' CASE B
+			' Fillet radius larger than both original radii.
+			'
+			' First radius = 2
+			' Second radius = 3
+			' Fillet radius = 5
+			' Center separation = 4
+			'
+			' Expected: four distinct candidates.
+			'==================================================
+
+			secondCenter = New PointD(4.0R, 0.0R)
+
+			candidates =
+		GetArcArcFilletCandidates(
+			firstCenter,
+			2.0R,
+			secondCenter,
+			3.0R,
+			5.0R)
+
+			AssertFilletRegression(
+		candidates.Count = 4,
+		"B - Larger radius candidates",
+		passed,
+		failed)
+
+			For Each side As Double In
+		New Double() {1.0R, -1.0R}
+
+				AssertArcArcFilletCandidateExpected(
+			candidates,
+			New PointD(
+				1.0R / 8.0R,
+				side * Math.Sqrt(3135.0R) / 8.0R),
+			firstCenter,
+			secondCenter,
+			2.0R / 7.0R,
+			3.0R / 8.0R,
+			False,
+			False,
+			"B - External/External",
+			passed,
+			failed)
+
+				AssertArcArcFilletCandidateExpected(
+			candidates,
+			New PointD(
+				21.0R / 8.0R,
+				side * Math.Sqrt(135.0R) / 8.0R),
+			firstCenter,
+			secondCenter,
+			-2.0R / 3.0R,
+			-3.0R / 2.0R,
+			True,
+			True,
+			"B - Fillet contains both original circles",
+			passed,
+			failed)
+
+			Next
+
+			'==================================================
+			' CASE C
+			' Nested supporting circles.
+			'
+			' First radius = 2
+			' Second radius = 7
+			' Fillet radius = 4
+			' Center separation = 4
+			'
+			' The Fillet may contain the smaller circle
+			' while being contained by the larger circle.
+			'
+			' Expected: four distinct candidates.
+			'==================================================
+
+			candidates =
+		GetArcArcFilletCandidates(
+			firstCenter,
+			2.0R,
+			secondCenter,
+			7.0R,
+			4.0R)
+
+			AssertFilletRegression(
+		candidates.Count = 4,
+		"C - Nested circle candidates",
+		passed,
+		failed)
+
+			For Each side As Double In
+		New Double() {1.0R, -1.0R}
+
+				AssertArcArcFilletCandidateExpected(
+			candidates,
+			New PointD(
+				43.0R / 8.0R,
+				side * Math.Sqrt(455.0R) / 8.0R),
+			firstCenter,
+			secondCenter,
+			2.0R / 6.0R,
+			7.0R / 3.0R,
+			False,
+			True,
+			"C - External/Internal",
+			passed,
+			failed)
+
+				AssertArcArcFilletCandidateExpected(
+			candidates,
+			New PointD(
+				11.0R / 8.0R,
+				side * Math.Sqrt(135.0R) / 8.0R),
+			firstCenter,
+			secondCenter,
+			-1.0R,
+			7.0R / 3.0R,
+			True,
+			True,
+			"C - Mixed internal radius relationship",
+			passed,
+			failed)
+
+			Next
+
+			'==================================================
+			' CASE D
+			' Tangent offset circles.
+			'
+			' Two distinct antipodal Fillet tangent points.
+			' Expected: one candidate.
+			'==================================================
+
+			secondCenter = New PointD(6.0R, 0.0R)
+
+			candidates =
+		GetArcArcFilletCandidates(
+			firstCenter,
+			2.0R,
+			secondCenter,
+			2.0R,
+			1.0R)
+
+			AssertFilletRegression(
+		candidates.Count = 1,
+		"D - Single supporting intersection",
+		passed,
+		failed)
+
+			AssertArcArcFilletCandidateExpected(
+		candidates,
+		New PointD(3.0R, 0.0R),
+		firstCenter,
+		secondCenter,
+		2.0R / 3.0R,
+		2.0R / 3.0R,
+		False,
+		False,
+		"D - Antipodal tangent points",
+		passed,
+		failed)
+
+			'==================================================
+			' CASE E
+			' Original supporting circles are tangent.
+			'
+			' Reject coincident Fillet tangent points while
+			' preserving valid alternatives.
+			'
+			' Expected: two candidates.
+			'==================================================
+
+			secondCenter = New PointD(4.0R, 0.0R)
+
+			candidates =
+		GetArcArcFilletCandidates(
+			firstCenter,
+			2.0R,
+			secondCenter,
+			2.0R,
+			1.0R)
+
+			AssertFilletRegression(
+		candidates.Count = 2,
+		"E - Coincident tangent point rejection",
+		passed,
+		failed)
+
+			For Each side As Double In
+		New Double() {1.0R, -1.0R}
+
+				AssertArcArcFilletCandidateExpected(
+			candidates,
+			New PointD(
+				2.0R,
+				side * Math.Sqrt(5.0R)),
+			firstCenter,
+			secondCenter,
+			2.0R / 3.0R,
+			2.0R / 3.0R,
+			False,
+			False,
+			"E - Valid remaining candidate",
+			passed,
+			failed)
+
+			Next
+
+			'==================================================
+			' CASE F
+			' Equal original and Fillet radii.
+			'
+			' Coincident internal circles are not candidates.
+			' External tangency remains valid.
+			'==================================================
+
+			candidates =
+		GetArcArcFilletCandidates(
+			firstCenter,
+			2.0R,
+			New PointD(3.0R, 0.0R),
+			2.0R,
+			2.0R)
+
+			AssertFilletRegression(
+		candidates.Count = 2,
+		"F - Equal-radius candidates",
+		passed,
+		failed)
+
+			Dim externalOnly As Boolean = True
+
+			For Each candidate In candidates
+
+				If candidate.FirstIsInternal OrElse
+		   candidate.SecondIsInternal Then
+
+					externalOnly = False
+
+				End If
+
+			Next
+
+			AssertFilletRegression(
+		externalOnly,
+		"F - External tangency only",
+		passed,
+		failed)
+
+			'==================================================
+			' CASE G
+			' No possible geometric construction.
+			'==================================================
+
+			candidates =
+		GetArcArcFilletCandidates(
+			firstCenter,
+			2.0R,
+			New PointD(10.0R, 0.0R),
+			2.0R,
+			1.0R)
+
+			AssertFilletRegression(
+		candidates.Count = 0,
+		"G - No geometric solution",
+		passed,
+		failed)
+
+			'==================================================
+			' CASE H
+			' Concentric and coincident circles.
+			'==================================================
+
+			candidates =
+		GetArcArcFilletCandidates(
+			firstCenter,
+			5.0R,
+			firstCenter,
+			3.0R,
+			1.0R)
+
+			AssertFilletRegression(
+		candidates.Count = 0,
+		"H - Concentric circles",
+		passed,
+		failed)
+
+			candidates =
+		GetArcArcFilletCandidates(
+			firstCenter,
+			5.0R,
+			firstCenter,
+			5.0R,
+			1.0R)
+
+			AssertFilletRegression(
+		candidates.Count = 0,
+		"H - Coincident circles",
+		passed,
+		failed)
+
+			'==================================================
+			' CASE I
+			' Invalid supporting geometry and radius values.
+			'==================================================
+
+			secondCenter = New PointD(6.0R, 0.0R)
+
+			candidates =
+		GetArcArcFilletCandidates(
+			firstCenter,
+			0.0R,
+			secondCenter,
+			5.0R,
+			1.0R)
+
+			AssertFilletRegression(
+		candidates.Count = 0,
+		"I - Invalid first radius",
+		passed,
+		failed)
+
+			candidates =
+		GetArcArcFilletCandidates(
+			firstCenter,
+			5.0R,
+			secondCenter,
+			-5.0R,
+			1.0R)
+
+			AssertFilletRegression(
+		candidates.Count = 0,
+		"I - Invalid second radius",
+		passed,
+		failed)
+
+			candidates =
+		GetArcArcFilletCandidates(
+			firstCenter,
+			5.0R,
+			secondCenter,
+			5.0R,
+			Double.NaN)
+
+			AssertFilletRegression(
+		candidates.Count = 0,
+		"I - Invalid Fillet radius",
+		passed,
+		failed)
+
+			candidates =
+		GetArcArcFilletCandidates(
+			New PointD(Double.NaN, 0.0R),
+			5.0R,
+			secondCenter,
+			5.0R,
+			1.0R)
+
+			AssertFilletRegression(
+		candidates.Count = 0,
+		"I - Invalid original center",
+		passed,
+		failed)
+
+			'==================================================
+			' CASE J
+			' Translated and rotated original geometry with
+			' reversed selection order.
+			'
+			' Transformation:
+			'     X = 10 - OriginalY
+			'     Y = 20 + OriginalX
+			'==================================================
+
+			Dim transformedFirstCenter As New PointD(
+		10.0R,
+		26.0R)
+
+			Dim transformedSecondCenter As New PointD(
+		10.0R,
+		20.0R)
+
+			candidates =
+		GetArcArcFilletCandidates(
+			transformedFirstCenter,
+			5.0R,
+			transformedSecondCenter,
+			5.0R,
+			1.0R)
+
+			AssertFilletRegression(
+		candidates.Count = 8,
+		"J - Transformed candidate count",
+		passed,
+		failed)
+
+			AssertArcArcFilletCandidateExpected(
+		candidates,
+		New PointD(
+			10.0R - Math.Sqrt(128.0R) / 3.0R,
+			20.0R + 14.0R / 3.0R),
+		transformedFirstCenter,
+		transformedSecondCenter,
+		5.0R / 4.0R,
+		5.0R / 6.0R,
+		True,
+		False,
+		"J - Transformed and reversed candidate",
+		passed,
+		failed)
+
+			'==================================================
+			' Regression summary.
+			'==================================================
+
+			System.Diagnostics.Debug.WriteLine(
+		"--------------------------------------------")
+
+			System.Diagnostics.Debug.WriteLine(
+		$"ARC/ARC CANDIDATES PASSED: {passed}")
+
+			System.Diagnostics.Debug.WriteLine(
+		$"ARC/ARC CANDIDATES FAILED: {failed}")
+
+			System.Diagnostics.Debug.WriteLine(
+		$"ARC/ARC CANDIDATES TOTAL:  {passed + failed}")
+
+			System.Diagnostics.Debug.WriteLine(
+		"============================================")
+
+		End Sub
+
+		Private Shared Function GetArcArcFilletPickedJunction(
+	junctions As List(Of (X As Double, Y As Double)),
+	arcCenter As PointD,
+	pickAngle As Double
+) As Integer
+
+			Const tolerance As Double = 0.000000000001R
+
+			Dim selectedIndex As Integer = -1
+			Dim bestDistance As Double = Double.PositiveInfinity
+			Dim ambiguous As Boolean = False
+
+			'==================================================
+			' Identify the original supporting intersection
+			' indicated by the graphical arc pick.
+			'
+			' This selects an original junction, not a
+			' preferred Fillet candidate.
+			'==================================================
+
+			For index As Integer = 0 To junctions.Count - 1
+
+				Dim junctionAngle As Double =
+			Math.Atan2(
+				junctions(index).Y - arcCenter.Y,
+				junctions(index).X - arcCenter.X)
+
+				Dim distance As Double =
+			Math.Abs(
+				Math.Atan2(
+					Math.Sin(pickAngle - junctionAngle),
+					Math.Cos(pickAngle - junctionAngle)))
+
+				' Reject a pick located directly at a junction.
+
+				If distance <= tolerance Then Return -1
+
+				If distance < bestDistance - tolerance Then
+
+					selectedIndex = index
+					bestDistance = distance
+					ambiguous = False
+
+				ElseIf Math.Abs(distance - bestDistance) <=
+			tolerance Then
+
+					ambiguous = True
+
+				End If
+
+			Next
+
+			If ambiguous Then Return -1
+
+			Return selectedIndex
+
+		End Function
+
+
+		Private Shared Function TryGetArcArcFilletRetainedDirection(
+	arcStart As Double,
+	arcEnd As Double,
+	arcClockwise As Boolean,
+	junctionAngle As Double,
+	pickAngle As Double,
+	ByRef retainedClockwise As Boolean
+) As Boolean
+
+			Const tolerance As Double = 0.000000000001R
+
+			retainedClockwise = False
+
+			Dim originalSweep As Double =
+		GetDirectedArcSweep(
+			arcStart,
+			arcEnd,
+			arcClockwise)
+
+			Dim junctionPosition As Double =
+		GetFilletMixedAngularTravel(
+			arcStart,
+			junctionAngle,
+			arcClockwise)
+
+			Dim pickPosition As Double =
+		GetFilletMixedAngularTravel(
+			arcStart,
+			pickAngle,
+			arcClockwise)
+
+			'==================================================
+			' Original junction lies on the finite arc.
+			'
+			' Use the original arc traversal to establish
+			' which portion the operator selected.
+			'==================================================
+
+			If junctionPosition <= originalSweep + tolerance Then
+
+				If Math.Abs(
+			pickPosition - junctionPosition) <=
+			tolerance Then Return False
+
+				retainedClockwise =
+			If(pickPosition > junctionPosition,
+			   arcClockwise,
+			   Not arcClockwise)
+
+				Return True
+
+			End If
+
+			'==================================================
+			' Original junction lies outside the finite arc.
+			'
+			' Identify the local angular side indicated by
+			' the graphical pick.
+			'==================================================
+
+			Dim signedTravel As Double =
+		Math.Atan2(
+			Math.Sin(pickAngle - junctionAngle),
+			Math.Cos(pickAngle - junctionAngle))
+
+			If Math.Abs(signedTravel) <= tolerance Then
+				Return False
+			End If
+
+			' Antipodal picks cannot identify a unique side.
+
+			If Math.Abs(
+		Math.Abs(signedTravel) - Math.PI) <=
+		tolerance Then Return False
+
+			retainedClockwise = signedTravel < 0.0R
+
+			Return True
+
+		End Function
+
+
+		Private Shared Function IsArcArcFilletRetainedCandidate(
+	junctions As List(Of (X As Double, Y As Double)),
+	junctionIndex As Integer,
+	arcCenter As PointD,
+	pickAngle As Double,
+	tangentAngle As Double,
+	retainedAngle As Double,
+	retainedClockwise As Boolean
+) As Boolean
+
+			Const tolerance As Double = 0.000000000001R
+
+			'==================================================
+			' Validate the proposed retained arc sweep.
+			'==================================================
+
+			Dim retainedSweep As Double =
+		GetFilletMixedAngularTravel(
+			tangentAngle,
+			retainedAngle,
+			retainedClockwise)
+
+			If retainedSweep <= tolerance Then Return False
+
+			'==================================================
+			' Disconnected supporting circles.
+			'
+			' Require the graphical pick to identify the
+			' retained portion of the proposed connection.
+			'==================================================
+
+			If junctions.Count = 0 Then
+
+				Dim pickTravel As Double =
+			GetFilletMixedAngularTravel(
+				tangentAngle,
+				pickAngle,
+				retainedClockwise)
+
+				Return pickTravel > tolerance AndAlso
+			   pickTravel <= retainedSweep + tolerance
+
+			End If
+
+			'==================================================
+			' Intersecting supporting circles.
+			'
+			' Evaluate the graphical pick and tangent relative
+			' to the operator-selected original junction.
+			'==================================================
+
+			If junctionIndex < 0 OrElse
+	   junctionIndex >= junctions.Count Then Return False
+
+			Dim junctionAngle As Double =
+		Math.Atan2(
+			junctions(junctionIndex).Y - arcCenter.Y,
+			junctions(junctionIndex).X - arcCenter.X)
+
+			Dim junctionPickTravel As Double =
+		GetFilletMixedAngularTravel(
+			junctionAngle,
+			pickAngle,
+			retainedClockwise)
+
+			Dim junctionTangentTravel As Double =
+		GetFilletMixedAngularTravel(
+			junctionAngle,
+			tangentAngle,
+			retainedClockwise)
+
+			Dim junctionKeepTravel As Double =
+		GetFilletMixedAngularTravel(
+			junctionAngle,
+			retainedAngle,
+			retainedClockwise)
+
+			If junctionPickTravel <= tolerance Then
+				Return False
+			End If
+
+			If junctionPickTravel >
+		junctionKeepTravel + tolerance Then Return False
+
+			If junctionTangentTravel >=
+		junctionKeepTravel - tolerance Then Return False
+
+			'==================================================
+			' Do not cross another original junction while
+			' interpreting the selected pick or tangent point.
+			'==================================================
+
+			For index As Integer = 0 To junctions.Count - 1
+
+				If index = junctionIndex Then Continue For
+
+				Dim otherAngle As Double =
+			Math.Atan2(
+				junctions(index).Y - arcCenter.Y,
+				junctions(index).X - arcCenter.X)
+
+				Dim otherTravel As Double =
+			GetFilletMixedAngularTravel(
+				junctionAngle,
+				otherAngle,
+				retainedClockwise)
+
+				If otherTravel > tolerance AndAlso
+		   otherTravel <=
+			   Math.Max(
+				   junctionPickTravel,
+				   junctionTangentTravel) +
+			   tolerance Then
+
+					Return False
+
+				End If
+
+			Next
+
+			Return True
+
+		End Function
+
+
+		Private Shared Function TryGetArcArcFilletDirectedAngles(
+	firstOriginalCenter As PointD,
+	secondOriginalCenter As PointD,
+	firstTangent As PointD,
+	secondTangent As PointD,
+	firstRetainedClockwise As Boolean,
+	secondRetainedClockwise As Boolean,
+	filletCenter As PointD,
+	ByRef filletStartAngle As Double,
+	ByRef filletEndAngle As Double,
+	ByRef filletClockwise As Boolean
+) As Boolean
+
+			Const angularTolerance As Double = 0.000000000001R
+			Const directionTolerance As Double = 0.000000001R
+			Const twoPi As Double = 2.0R * Math.PI
+
+			filletStartAngle = 0.0R
+			filletEndAngle = 0.0R
+			filletClockwise = False
+
+			'==================================================
+			' Calculate original arc radial directions.
+			'==================================================
+
+			Dim firstOriginalRadial As PointD
+			Dim secondOriginalRadial As PointD
+
+			If Not TryGetFilletLineDirection(
+		firstOriginalCenter,
+		firstTangent,
+		firstOriginalRadial) Then Return False
+
+			If Not TryGetFilletLineDirection(
+		secondOriginalCenter,
+		secondTangent,
+		secondOriginalRadial) Then Return False
+
+			'==================================================
+			' Calculate Fillet radial directions.
+			'==================================================
+
+			Dim firstFilletRadial As PointD
+			Dim secondFilletRadial As PointD
+
+			If Not TryGetFilletLineDirection(
+		filletCenter,
+		firstTangent,
+		firstFilletRadial) Then Return False
+
+			If Not TryGetFilletLineDirection(
+		filletCenter,
+		secondTangent,
+		secondFilletRadial) Then Return False
+
+			'==================================================
+			' Determine incoming traversal from the first arc.
+			'
+			' Incoming traversal is opposite the direction
+			' extending toward the retained first arc endpoint.
+			'==================================================
+
+			Dim incoming As PointD =
+		GetFilletMixedTangentDirection(
+			firstOriginalRadial,
+			Not firstRetainedClockwise)
+
+			Dim outgoing As PointD =
+		GetFilletMixedTangentDirection(
+			secondOriginalRadial,
+			secondRetainedClockwise)
+
+			'==================================================
+			' Establish Fillet traversal direction.
+			'==================================================
+
+			Dim firstCounterclockwise As PointD =
+		GetFilletMixedTangentDirection(
+			firstFilletRadial,
+			False)
+
+			Dim incomingDot As Double =
+		incoming.X * firstCounterclockwise.X +
+		incoming.Y * firstCounterclockwise.Y
+
+			Dim incomingCross As Double =
+		incoming.X * firstCounterclockwise.Y -
+		incoming.Y * firstCounterclockwise.X
+
+			If Math.Abs(Math.Abs(incomingDot) - 1.0R) >
+		directionTolerance Then Return False
+
+			If Math.Abs(incomingCross) >
+		directionTolerance Then Return False
+
+			Dim candidateClockwise As Boolean =
+		incomingDot < 0.0R
+
+			'==================================================
+			' Validate outgoing directional tangency.
+			'==================================================
+
+			Dim filletOutgoing As PointD =
+		GetFilletMixedTangentDirection(
+			secondFilletRadial,
+			candidateClockwise)
+
+			Dim outgoingDot As Double =
+		filletOutgoing.X * outgoing.X +
+		filletOutgoing.Y * outgoing.Y
+
+			Dim outgoingCross As Double =
+		filletOutgoing.X * outgoing.Y -
+		filletOutgoing.Y * outgoing.X
+
+			If Math.Abs(outgoingDot - 1.0R) >
+		directionTolerance Then Return False
+
+			If Math.Abs(outgoingCross) >
+		directionTolerance Then Return False
+
+			'==================================================
+			' Establish directed Fillet arc parameters.
+			'==================================================
+
+			Dim candidateStart As Double =
+		Math.Atan2(
+			firstFilletRadial.Y,
+			firstFilletRadial.X)
+
+			Dim secondTangentAngle As Double =
+		Math.Atan2(
+			secondFilletRadial.Y,
+			secondFilletRadial.X)
+
+			If candidateStart < 0.0R Then
+				candidateStart += twoPi
+			End If
+
+			Dim candidateSweep As Double =
+		GetFilletMixedAngularTravel(
+			candidateStart,
+			secondTangentAngle,
+			candidateClockwise)
+
+			If candidateSweep <= angularTolerance OrElse
+	   candidateSweep >= twoPi - angularTolerance Then
+
+				Return False
+
+			End If
+
+			'==================================================
+			' Express the endpoint relative to the start angle.
+			'==================================================
+
+			Dim candidateEnd As Double =
+		If(candidateClockwise,
+		   candidateStart - candidateSweep,
+		   candidateStart + candidateSweep)
+
+			Dim verifiedSweep As Double =
+		GetDirectedArcSweep(
+			candidateStart,
+			candidateEnd,
+			candidateClockwise)
+
+			If Double.IsNaN(verifiedSweep) OrElse
+	   Double.IsInfinity(verifiedSweep) OrElse
+	   verifiedSweep >= twoPi OrElse
+	   Math.Abs(verifiedSweep - candidateSweep) >
+		   angularTolerance Then
+
+				Return False
+
+			End If
+
+			filletStartAngle = candidateStart
+			filletEndAngle = candidateEnd
+			filletClockwise = candidateClockwise
+
+			Return True
+
+		End Function
+
+
+		Public Shared Function TryCalculateArcArcFillet(
+	firstCenter As PointD,
+	firstRadius As Double,
+	firstStartAngle As Double,
+	firstEndAngle As Double,
+	firstClockwise As Boolean,
+	firstPick As PointD,
+	secondCenter As PointD,
+	secondRadius As Double,
+	secondStartAngle As Double,
+	secondEndAngle As Double,
+	secondClockwise As Boolean,
+	secondPick As PointD,
+	radius As Double,
+	ByRef firstReplacementStartAngle As Double,
+	ByRef firstReplacementEndAngle As Double,
+	ByRef secondReplacementStartAngle As Double,
+	ByRef secondReplacementEndAngle As Double,
+	ByRef filletCenter As PointD,
+	ByRef filletStartAngle As Double,
+	ByRef filletEndAngle As Double,
+	ByRef filletClockwise As Boolean
+) As Boolean
+
+			Const angularTolerance As Double = 0.000000000001R
+			Const distanceTolerance As Double = 0.000000000001R
+			Const twoPi As Double = 2.0R * Math.PI
+
+			'==================================================
+			' Initialize outputs to their original geometry.
+			'==================================================
+
+			firstReplacementStartAngle = firstStartAngle
+			firstReplacementEndAngle = firstEndAngle
+
+			secondReplacementStartAngle = secondStartAngle
+			secondReplacementEndAngle = secondEndAngle
+
+			filletCenter = New PointD(0.0R, 0.0R)
+			filletStartAngle = 0.0R
+			filletEndAngle = 0.0R
+			filletClockwise = False
+
+			'==================================================
+			' Validate original geometry.
+			'==================================================
+
+			If Not IsValidFilletRadius(firstRadius) OrElse
+	   Not IsValidFilletRadius(secondRadius) OrElse
+	   Not IsValidFilletRadius(radius) Then Return False
+
+			If Not IsValidFilletPoint(firstCenter) OrElse
+	   Not IsValidFilletPoint(secondCenter) OrElse
+	   Not IsValidFilletPoint(firstPick) OrElse
+	   Not IsValidFilletPoint(secondPick) Then Return False
+
+			Dim firstSweep As Double =
+		GetDirectedArcSweep(
+			firstStartAngle,
+			firstEndAngle,
+			firstClockwise)
+
+			Dim secondSweep As Double =
+		GetDirectedArcSweep(
+			secondStartAngle,
+			secondEndAngle,
+			secondClockwise)
+
+			If Double.IsNaN(firstSweep) OrElse
+	   Double.IsInfinity(firstSweep) OrElse
+	   firstSweep <= angularTolerance OrElse
+	   firstSweep >= twoPi - angularTolerance Then
+
+				Return False
+
+			End If
+
+			If Double.IsNaN(secondSweep) OrElse
+	   Double.IsInfinity(secondSweep) OrElse
+	   secondSweep <= angularTolerance OrElse
+	   secondSweep >= twoPi - angularTolerance Then
+
+				Return False
+
+			End If
+
+			'==================================================
+			' Establish original center separation.
+			'==================================================
+
+			Dim centerDx As Double =
+		secondCenter.X - firstCenter.X
+
+			Dim centerDy As Double =
+		secondCenter.Y - firstCenter.Y
+
+			Dim centerDistance As Double =
+		Math.Sqrt(
+			centerDx * centerDx +
+			centerDy * centerDy)
+
+			If Double.IsNaN(centerDistance) OrElse
+	   Double.IsInfinity(centerDistance) OrElse
+	   centerDistance <= distanceTolerance Then
+
+				Return False
+
+			End If
+
+			'==================================================
+			' Establish actual graphical pick angles.
+			'==================================================
+
+			Dim firstPickAngle As Double
+			Dim secondPickAngle As Double
+
+			If Not TryGetFilletMixedPickAngle(
+		firstCenter,
+		firstStartAngle,
+		firstEndAngle,
+		firstClockwise,
+		firstPick,
+		firstPickAngle) Then Return False
+
+			If Not TryGetFilletMixedPickAngle(
+		secondCenter,
+		secondStartAngle,
+		secondEndAngle,
+		secondClockwise,
+		secondPick,
+		secondPickAngle) Then Return False
+
+			'==================================================
+			' Establish original theoretical junctions.
+			'==================================================
+
+			Dim junctions =
+		GetSupportingCircleIntersections(
+			firstCenter.X,
+			firstCenter.Y,
+			firstRadius,
+			secondCenter.X,
+			secondCenter.Y,
+			secondRadius)
+
+			'==================================================
+			' Prefer actual finite-geometry intersections.
+			'==================================================
+
+			junctions = GetFilletApplicableJunctions(
+	junctions,
+	Function(point As PointD) IsFilletJunctionOnFiniteArc(point, firstCenter, firstStartAngle, firstEndAngle, firstClockwise),
+	Function(point As PointD) IsFilletJunctionOnFiniteArc(point, secondCenter, secondStartAngle, secondEndAngle, secondClockwise))
+
+			' Do not confuse numerical intersection failure
+			' with disconnected supporting geometry.
+
+			If junctions.Count = 0 Then
+
+				If centerDistance <= firstRadius + secondRadius AndAlso
+		   centerDistance >=
+			   Math.Abs(firstRadius - secondRadius) Then
+
+					Return False
+
+				End If
+
+			End If
+
+			'==================================================
+			' Resolve the original junction from both picks.
+			'==================================================
+
+			Dim junctionIndex As Integer = -1
+
+			Dim firstPickedClockwise As Boolean
+			Dim secondPickedClockwise As Boolean
+
+			If junctions.Count > 0 Then
+
+				Dim firstJunctionIndex As Integer =
+			GetArcArcFilletPickedJunction(
+				junctions,
+				firstCenter,
+				firstPickAngle)
+
+				Dim secondJunctionIndex As Integer =
+			GetArcArcFilletPickedJunction(
+				junctions,
+				secondCenter,
+				secondPickAngle)
+
+				If firstJunctionIndex < 0 OrElse
+		   secondJunctionIndex < 0 Then Return False
+
+				' Both selections must indicate the same
+				' original geometric junction.
+
+				If firstJunctionIndex <>
+			secondJunctionIndex Then Return False
+
+				junctionIndex = firstJunctionIndex
+
+				Dim firstJunctionAngle As Double =
+			Math.Atan2(
+				junctions(junctionIndex).Y - firstCenter.Y,
+				junctions(junctionIndex).X - firstCenter.X)
+
+				Dim secondJunctionAngle As Double =
+			Math.Atan2(
+				junctions(junctionIndex).Y - secondCenter.Y,
+				junctions(junctionIndex).X - secondCenter.X)
+
+				If Not TryGetArcArcFilletRetainedDirection(
+			firstStartAngle,
+			firstEndAngle,
+			firstClockwise,
+			firstJunctionAngle,
+			firstPickAngle,
+			firstPickedClockwise) Then Return False
+
+				If Not TryGetArcArcFilletRetainedDirection(
+			secondStartAngle,
+			secondEndAngle,
+			secondClockwise,
+			secondJunctionAngle,
+			secondPickAngle,
+			secondPickedClockwise) Then Return False
+
+			End If
+
+			'==================================================
+			' Generate all geometric Fillet candidates.
+			'==================================================
+
+			Dim candidates =
+		GetArcArcFilletCandidates(
+			firstCenter,
+			firstRadius,
+			secondCenter,
+			secondRadius,
+			radius)
+
+			If candidates.Count = 0 Then Return False
+
+			'==================================================
+			' Store accepted geometry locally.
+			'==================================================
+
+			Dim solutionCount As Integer = 0
+
+			Dim acceptedFirstStart As Double
+			Dim acceptedFirstEnd As Double
+
+			Dim acceptedSecondStart As Double
+			Dim acceptedSecondEnd As Double
+
+			Dim acceptedCenter As PointD
+			Dim acceptedFilletStart As Double
+			Dim acceptedFilletEnd As Double
+			Dim acceptedFilletClockwise As Boolean
+
+			'==================================================
+			' Evaluate every geometric candidate.
+			'==================================================
+
+			For Each candidate In candidates
+
+				Dim firstTangentAngle As Double =
+			Math.Atan2(
+				candidate.FirstTangent.Y - firstCenter.Y,
+				candidate.FirstTangent.X - firstCenter.X)
+
+				Dim secondTangentAngle As Double =
+			Math.Atan2(
+				candidate.SecondTangent.Y - secondCenter.Y,
+				candidate.SecondTangent.X - secondCenter.X)
+
+				'==============================================
+				' Evaluate first arc endpoint connections.
+				'==============================================
+
+				For Each moveFirstStart As Boolean In
+			New Boolean() {False, True}
+
+					Dim firstRetainedAngle As Double =
+				If(moveFirstStart,
+				   firstEndAngle,
+				   firstStartAngle)
+
+					Dim firstRetainedClockwise As Boolean =
+				If(moveFirstStart,
+				   firstClockwise,
+				   Not firstClockwise)
+
+					If junctionIndex >= 0 AndAlso
+			   firstRetainedClockwise <>
+				   firstPickedClockwise Then
+
+						Continue For
+
+					End If
+
+					If Not IsArcArcFilletRetainedCandidate(
+				junctions,
+				junctionIndex,
+				firstCenter,
+				firstPickAngle,
+				firstTangentAngle,
+				firstRetainedAngle,
+				firstRetainedClockwise) Then Continue For
+
+					'------------------------------------------
+					' Calculate first replacement arc.
+					'------------------------------------------
+
+					Dim firstProposedAngle As Double
+
+					If Not TryGetTrimExtendArcEndpointAngle(
+				firstCenter.X,
+				firstCenter.Y,
+				firstRadius,
+				firstStartAngle,
+				firstEndAngle,
+				firstClockwise,
+				candidate.FirstTangent.X,
+				candidate.FirstTangent.Y,
+				moveFirstStart,
+				firstProposedAngle) Then Continue For
+
+					Dim proposedFirstStart As Double =
+				If(moveFirstStart,
+				   firstProposedAngle,
+				   firstStartAngle)
+
+					Dim proposedFirstEnd As Double =
+				If(moveFirstStart,
+				   firstEndAngle,
+				   firstProposedAngle)
+
+					'==========================================
+					' Evaluate second arc endpoint connections.
+					'==========================================
+
+					For Each moveSecondStart As Boolean In
+				New Boolean() {False, True}
+
+						Dim secondRetainedAngle As Double =
+					If(moveSecondStart,
+					   secondEndAngle,
+					   secondStartAngle)
+
+						Dim secondRetainedClockwise As Boolean =
+					If(moveSecondStart,
+					   secondClockwise,
+					   Not secondClockwise)
+
+						If junctionIndex >= 0 AndAlso
+				   secondRetainedClockwise <>
+					   secondPickedClockwise Then
+
+							Continue For
+
+						End If
+
+						If Not IsArcArcFilletRetainedCandidate(
+					junctions,
+					junctionIndex,
+					secondCenter,
+					secondPickAngle,
+					secondTangentAngle,
+					secondRetainedAngle,
+					secondRetainedClockwise) Then Continue For
+
+						'--------------------------------------
+						' Calculate second replacement arc.
+						'--------------------------------------
+
+						Dim secondProposedAngle As Double
+
+						If Not TryGetTrimExtendArcEndpointAngle(
+					secondCenter.X,
+					secondCenter.Y,
+					secondRadius,
+					secondStartAngle,
+					secondEndAngle,
+					secondClockwise,
+					candidate.SecondTangent.X,
+					candidate.SecondTangent.Y,
+					moveSecondStart,
+					secondProposedAngle) Then Continue For
+
+						Dim proposedSecondStart As Double =
+					If(moveSecondStart,
+					   secondProposedAngle,
+					   secondStartAngle)
+
+						Dim proposedSecondEnd As Double =
+					If(moveSecondStart,
+					   secondEndAngle,
+					   secondProposedAngle)
+
+						'--------------------------------------
+						' Calculate continuous Fillet traversal.
+						'--------------------------------------
+
+						Dim proposedFilletStart As Double
+						Dim proposedFilletEnd As Double
+						Dim proposedFilletClockwise As Boolean
+
+						If Not TryGetArcArcFilletDirectedAngles(
+					firstCenter,
+					secondCenter,
+					candidate.FirstTangent,
+					candidate.SecondTangent,
+					firstRetainedClockwise,
+					secondRetainedClockwise,
+					candidate.Center,
+					proposedFilletStart,
+					proposedFilletEnd,
+					proposedFilletClockwise) Then Continue For
+
+						'--------------------------------------
+						' Reject multiple valid solutions.
+						'
+						' Do not rank candidates or choose a
+						' preferred Fillet automatically.
+						'--------------------------------------
+
+						solutionCount += 1
+
+						If solutionCount > 1 Then Return False
+
+						acceptedFirstStart = proposedFirstStart
+						acceptedFirstEnd = proposedFirstEnd
+
+						acceptedSecondStart = proposedSecondStart
+						acceptedSecondEnd = proposedSecondEnd
+
+						acceptedCenter = candidate.Center
+
+						acceptedFilletStart = proposedFilletStart
+						acceptedFilletEnd = proposedFilletEnd
+						acceptedFilletClockwise =
+					proposedFilletClockwise
+
+					Next
+
+				Next
+
+			Next
+
+			'==================================================
+			' Commit outputs only when one unique solution
+			' has been established.
+			'==================================================
+
+			If solutionCount <> 1 Then Return False
+
+			firstReplacementStartAngle = acceptedFirstStart
+			firstReplacementEndAngle = acceptedFirstEnd
+
+			secondReplacementStartAngle = acceptedSecondStart
+			secondReplacementEndAngle = acceptedSecondEnd
+
+			filletCenter = acceptedCenter
+			filletStartAngle = acceptedFilletStart
+			filletEndAngle = acceptedFilletEnd
+			filletClockwise = acceptedFilletClockwise
+
+			Return True
+
+		End Function
+
+
+		Public Shared Sub TestFilletArcArcCalculation()
+
+			Const tolerance As Double = 0.000000001R
+			Const radians As Double = Math.PI / 180.0R
+
+			Dim passed As Integer = 0
+			Dim failed As Integer = 0
+
+			Dim firstCenter As New PointD(0.0R, 0.0R)
+			Dim secondCenter As New PointD(6.0R, 0.0R)
+
+			Dim firstJunctionAngle As Double =
+		Math.Atan2(4.0R, 3.0R)
+
+			Dim secondJunctionAngle As Double =
+		Math.Atan2(4.0R, -3.0R)
+
+			Dim expectedCenter As New PointD(
+		3.0R,
+		Math.Sqrt(27.0R))
+
+			Dim expectedFirstTangent As New PointD(
+		2.5R,
+		5.0R * Math.Sqrt(3.0R) / 2.0R)
+
+			Dim expectedSecondTangent As New PointD(
+		3.5R,
+		5.0R * Math.Sqrt(3.0R) / 2.0R)
+
+			System.Diagnostics.Debug.WriteLine(
+		"============================================")
+
+			System.Diagnostics.Debug.WriteLine(
+		"FILLET ARC/ARC - GEOMETRIC CALCULATION")
+
+			System.Diagnostics.Debug.WriteLine(
+		"============================================")
+
+			'==================================================
+			' GROUP A
+			' All four Trim/Extend combinations.
+			' Both selection orders.
+			'
+			' Eight configurations / 32 assertions.
+			'==================================================
+
+			For Each firstExtend As Boolean In
+		New Boolean() {False, True}
+
+				For Each secondExtend As Boolean In
+			New Boolean() {False, True}
+
+					Dim firstStart As Double =
+				If(firstExtend,
+				   65.0R * radians,
+				   firstJunctionAngle)
+
+					Dim firstEnd As Double =
+				90.0R * radians
+
+					Dim secondStart As Double =
+				90.0R * radians
+
+					Dim secondEnd As Double =
+				If(secondExtend,
+				   115.0R * radians,
+				   secondJunctionAngle)
+
+					Dim firstPick As PointD =
+				PointOnCircleD(
+					firstCenter,
+					5.0R,
+					If(firstExtend,
+					   75.0R,
+					   55.0R) * radians)
+
+					Dim secondPick As PointD =
+				PointOnCircleD(
+					secondCenter,
+					5.0R,
+					If(secondExtend,
+					   100.0R,
+					   125.0R) * radians)
+
+					For Each reversed As Boolean In
+				New Boolean() {False, True}
+
+						Dim description As String =
+					$"{If(firstExtend, "Extend", "Trim")}/" &
+					$"{If(secondExtend, "Extend", "Trim")} - " &
+					$"{If(reversed, "Selection 2/1", "Selection 1/2")}"
+
+						Dim replacementFirstStart As Double
+						Dim replacementFirstEnd As Double
+
+						Dim replacementSecondStart As Double
+						Dim replacementSecondEnd As Double
+
+						Dim center As PointD
+						Dim filletStart As Double
+						Dim filletEnd As Double
+						Dim clockwise As Boolean
+
+						Dim result As Boolean
+
+						If reversed Then
+
+							result =
+						TryCalculateArcArcFillet(
+							secondCenter,
+							5.0R,
+							secondStart,
+							secondEnd,
+							False,
+							secondPick,
+							firstCenter,
+							5.0R,
+							firstStart,
+							firstEnd,
+							False,
+							firstPick,
+							1.0R,
+							replacementSecondStart,
+							replacementSecondEnd,
+							replacementFirstStart,
+							replacementFirstEnd,
+							center,
+							filletStart,
+							filletEnd,
+							clockwise)
+
+						Else
+
+							result =
+						TryCalculateArcArcFillet(
+							firstCenter,
+							5.0R,
+							firstStart,
+							firstEnd,
+							False,
+							firstPick,
+							secondCenter,
+							5.0R,
+							secondStart,
+							secondEnd,
+							False,
+							secondPick,
+							1.0R,
+							replacementFirstStart,
+							replacementFirstEnd,
+							replacementSecondStart,
+							replacementSecondEnd,
+							center,
+							filletStart,
+							filletEnd,
+							clockwise)
+
+						End If
+
+						AssertFilletRegression(
+					result,
+					description & " - Construction accepted",
+					passed,
+					failed)
+
+						If Not result Then Continue For
+
+						'--------------------------------------
+						' Validate replacement arc endpoints.
+						'--------------------------------------
+
+						AssertFilletRegression(
+					FilletTestAnglesEqual(
+						replacementFirstStart,
+						60.0R * radians) AndAlso
+					replacementFirstEnd = firstEnd AndAlso
+					replacementSecondStart = secondStart AndAlso
+					FilletTestAnglesEqual(
+						replacementSecondEnd,
+						120.0R * radians),
+					description & " - Replacement arcs",
+					passed,
+					failed)
+
+						'--------------------------------------
+						' Validate independently calculated
+						' Fillet center.
+						'--------------------------------------
+
+						AssertFilletRegression(
+					FilletTestPointsEqual(
+						center,
+						expectedCenter),
+					description & " - Fillet center",
+					passed,
+					failed)
+
+						'--------------------------------------
+						' Validate continuity, direction,
+						' and the expected 60-degree sweep.
+						'--------------------------------------
+
+						AssertFilletRegression(
+					FilletTestPointsEqual(
+						PointOnCircleD(
+							center,
+							1.0R,
+							filletStart),
+						If(reversed,
+						   expectedSecondTangent,
+						   expectedFirstTangent)) AndAlso
+					FilletTestPointsEqual(
+						PointOnCircleD(
+							center,
+							1.0R,
+							filletEnd),
+						If(reversed,
+						   expectedFirstTangent,
+						   expectedSecondTangent)) AndAlso
+					clockwise = reversed AndAlso
+					Math.Abs(
+						GetDirectedArcSweep(
+							filletStart,
+							filletEnd,
+							clockwise) -
+						60.0R * radians) <= tolerance,
+					description & " - Directed continuity",
+					passed,
+					failed)
+
+					Next
+
+				Next
+
+			Next
+
+			'==================================================
+			' GROUP B
+			' Disconnected supporting circles.
+			'
+			' One unique semicircular connection.
+			'==================================================
+
+			Dim firstReplacementStart As Double
+			Dim firstReplacementEnd As Double
+
+			Dim secondReplacementStart As Double
+			Dim secondReplacementEnd As Double
+
+			Dim newCenter As PointD
+			Dim newStart As Double
+			Dim newEnd As Double
+			Dim newClockwise As Boolean
+
+			Dim accepted As Boolean =
+		TryCalculateArcArcFillet(
+			firstCenter,
+			2.0R,
+			0.0R,
+			Math.PI / 2.0R,
+			False,
+			PointOnCircleD(
+				firstCenter,
+				2.0R,
+				Math.PI / 4.0R),
+			secondCenter,
+			2.0R,
+			Math.PI / 2.0R,
+			Math.PI,
+			False,
+			PointOnCircleD(
+				secondCenter,
+				2.0R,
+				135.0R * radians),
+			1.0R,
+			firstReplacementStart,
+			firstReplacementEnd,
+			secondReplacementStart,
+			secondReplacementEnd,
+			newCenter,
+			newStart,
+			newEnd,
+			newClockwise)
+
+			AssertFilletRegression(
+		accepted AndAlso
+		FilletTestAnglesEqual(
+			firstReplacementStart,
+			0.0R) AndAlso
+		FilletTestAnglesEqual(
+			firstReplacementEnd,
+			Math.PI / 2.0R) AndAlso
+		FilletTestAnglesEqual(
+			secondReplacementStart,
+			Math.PI / 2.0R) AndAlso
+		FilletTestAnglesEqual(
+			secondReplacementEnd,
+			Math.PI) AndAlso
+		FilletTestPointsEqual(
+			newCenter,
+			New PointD(3.0R, 0.0R)) AndAlso
+		FilletTestPointsEqual(
+			PointOnCircleD(newCenter, 1.0R, newStart),
+			New PointD(2.0R, 0.0R)) AndAlso
+		FilletTestPointsEqual(
+			PointOnCircleD(newCenter, 1.0R, newEnd),
+			New PointD(4.0R, 0.0R)) AndAlso
+		Not newClockwise AndAlso
+		Math.Abs(
+			GetDirectedArcSweep(
+				newStart,
+				newEnd,
+				newClockwise) -
+			Math.PI) <= tolerance,
+		"B - Disconnected semicircular connection",
+		passed,
+		failed)
+
+			'==================================================
+			' GROUP C
+			' Disconnected circles with ambiguous retained
+			' endpoint combinations.
+			'==================================================
+
+			Dim rejected As Boolean =
+		TryCalculateArcArcFillet(
+			firstCenter,
+			2.0R,
+			Math.PI / 2.0R,
+			1.5R * Math.PI,
+			False,
+			New PointD(-2.0R, 0.0R),
+			secondCenter,
+			2.0R,
+			-Math.PI / 2.0R,
+			Math.PI / 2.0R,
+			False,
+			New PointD(8.0R, 0.0R),
+			1.0R,
+			firstReplacementStart,
+			firstReplacementEnd,
+			secondReplacementStart,
+			secondReplacementEnd,
+			newCenter,
+			newStart,
+			newEnd,
+			newClockwise)
+
+			AssertFilletRegression(
+		Not rejected,
+		"C - Ambiguous endpoint connection rejected",
+		passed,
+		failed)
+
+			AssertFilletRegression(
+		firstReplacementStart = Math.PI / 2.0R AndAlso
+		firstReplacementEnd = 1.5R * Math.PI AndAlso
+		secondReplacementStart = -Math.PI / 2.0R AndAlso
+		secondReplacementEnd = Math.PI / 2.0R AndAlso
+		FilletTestPointsEqual(
+			newCenter,
+			New PointD(0.0R, 0.0R),
+			0.0R) AndAlso
+		newStart = 0.0R AndAlso
+		newEnd = 0.0R AndAlso
+		Not newClockwise,
+		"C - Rejection integrity",
+		passed,
+		failed)
+
+			'==================================================
+			' GROUP D
+			' Graphical picks identify different original
+			' theoretical junctions.
+			'==================================================
+
+			rejected =
+		TryCalculateArcArcFillet(
+			firstCenter,
+			5.0R,
+			firstJunctionAngle,
+			Math.PI / 2.0R,
+			False,
+			PointOnCircleD(
+				firstCenter,
+				5.0R,
+				75.0R * radians),
+			secondCenter,
+			5.0R,
+			225.0R * radians,
+			270.0R * radians,
+			False,
+			PointOnCircleD(
+				secondCenter,
+				5.0R,
+				240.0R * radians),
+			1.0R,
+			firstReplacementStart,
+			firstReplacementEnd,
+			secondReplacementStart,
+			secondReplacementEnd,
+			newCenter,
+			newStart,
+			newEnd,
+			newClockwise)
+
+			AssertFilletRegression(
+		Not rejected,
+		"D - Conflicting graphical junctions rejected",
+		passed,
+		failed)
+
+			'==================================================
+			' Regression summary.
+			'==================================================
+
+			System.Diagnostics.Debug.WriteLine(
+		"--------------------------------------------")
+
+			System.Diagnostics.Debug.WriteLine(
+		$"ARC/ARC CALCULATION PASSED: {passed}")
+
+			System.Diagnostics.Debug.WriteLine(
+		$"ARC/ARC CALCULATION FAILED: {failed}")
+
+			System.Diagnostics.Debug.WriteLine(
+		$"ARC/ARC CALCULATION TOTAL:  {passed + failed}")
+
+			System.Diagnostics.Debug.WriteLine(
+		"============================================")
+
+		End Sub
+
+		Private Shared Sub AssertFinalArcArcAccepted(
+	description As String,
+	firstRadius As Double,
+	secondRadius As Double,
+	centerSeparation As Double,
+	firstStartDegrees As Double,
+	firstEndDegrees As Double,
+	firstPickDegrees As Double,
+	secondStartDegrees As Double,
+	secondEndDegrees As Double,
+	secondPickDegrees As Double,
+	filletRadius As Double,
+	expectedCenter As PointD,
+	firstRadialFactor As Double,
+	secondRadialFactor As Double,
+	moveFirstStart As Boolean,
+	moveSecondStart As Boolean,
+	expectedClockwise As Boolean,
+	reverseFirst As Boolean,
+	reverseSecond As Boolean,
+	reverseSelection As Boolean,
+	rotationDegrees As Double,
+	translation As PointD,
+	ByRef passed As Integer,
+	ByRef failed As Integer
+)
+
+			Const tolerance As Double = 0.000000001R
+			Const radians As Double = Math.PI / 180.0R
+			Const twoPi As Double = 2.0R * Math.PI
+
+			Dim normalizeAngle As Func(Of Double, Double) =
+		Function(angle As Double)
+
+			Dim normalized As Double =
+				angle Mod twoPi
+
+			If normalized < 0.0R Then
+				normalized += twoPi
+			End If
+
+			Return normalized
+
+		End Function
+
+			'==================================================
+			' Establish original supporting circle centers.
+			'==================================================
+
+			Dim firstCenter As New PointD(0.0R, 0.0R)
+
+			Dim secondCenter As New PointD(
+		centerSeparation,
+		0.0R)
+
+			'==================================================
+			' Independently calculate expected tangent points.
+			'==================================================
+
+			Dim expectedFirstTangent As New PointD(
+		firstCenter.X +
+			firstRadialFactor *
+			(expectedCenter.X - firstCenter.X),
+		firstCenter.Y +
+			firstRadialFactor *
+			(expectedCenter.Y - firstCenter.Y))
+
+			Dim expectedSecondTangent As New PointD(
+		secondCenter.X +
+			secondRadialFactor *
+			(expectedCenter.X - secondCenter.X),
+		secondCenter.Y +
+			secondRadialFactor *
+			(expectedCenter.Y - secondCenter.Y))
+
+			'==================================================
+			' Calculate independently expected replacement
+			' arc endpoint angles.
+			'==================================================
+
+			Dim firstTangentAngle As Double =
+		Math.Atan2(
+			expectedFirstTangent.Y - firstCenter.Y,
+			expectedFirstTangent.X - firstCenter.X)
+
+			Dim secondTangentAngle As Double =
+		Math.Atan2(
+			expectedSecondTangent.Y - secondCenter.Y,
+			expectedSecondTangent.X - secondCenter.X)
+
+			Dim firstStart As Double =
+		firstStartDegrees * radians
+
+			Dim firstEnd As Double =
+		firstEndDegrees * radians
+
+			Dim secondStart As Double =
+		secondStartDegrees * radians
+
+			Dim secondEnd As Double =
+		secondEndDegrees * radians
+
+			Dim expectedFirstStart As Double =
+		If(moveFirstStart,
+		   firstTangentAngle,
+		   firstStart)
+
+			Dim expectedFirstEnd As Double =
+		If(moveFirstStart,
+		   firstEnd,
+		   firstTangentAngle)
+
+			Dim expectedSecondStart As Double =
+		If(moveSecondStart,
+		   secondTangentAngle,
+		   secondStart)
+
+			Dim expectedSecondEnd As Double =
+		If(moveSecondStart,
+		   secondEnd,
+		   secondTangentAngle)
+
+			'==================================================
+			' Independently calculate the expected Fillet sweep.
+			'==================================================
+
+			Dim expectedFilletStart As Double =
+		Math.Atan2(
+			expectedFirstTangent.Y - expectedCenter.Y,
+			expectedFirstTangent.X - expectedCenter.X)
+
+			Dim expectedFilletEnd As Double =
+		Math.Atan2(
+			expectedSecondTangent.Y - expectedCenter.Y,
+			expectedSecondTangent.X - expectedCenter.X)
+
+			Dim expectedFilletSweep As Double =
+		normalizeAngle(
+			If(expectedClockwise,
+			   expectedFilletStart - expectedFilletEnd,
+			   expectedFilletEnd - expectedFilletStart))
+
+			'==================================================
+			' Establish original graphical pick locations.
+			'==================================================
+
+			Dim firstPickRadians As Double =
+		firstPickDegrees * radians
+
+			Dim secondPickRadians As Double =
+		secondPickDegrees * radians
+
+			Dim firstPick As New PointD(
+		firstCenter.X +
+			firstRadius * Math.Cos(firstPickRadians),
+		firstCenter.Y +
+			firstRadius * Math.Sin(firstPickRadians))
+
+			Dim secondPick As New PointD(
+		secondCenter.X +
+			secondRadius * Math.Cos(secondPickRadians),
+		secondCenter.Y +
+			secondRadius * Math.Sin(secondPickRadians))
+
+			'==================================================
+			' Transform original geometry.
+			'==================================================
+
+			Dim rotation As Double =
+		rotationDegrees * radians
+
+			firstCenter =
+		TransformFilletTestPoint(
+			firstCenter,
+			rotation,
+			translation)
+
+			secondCenter =
+		TransformFilletTestPoint(
+			secondCenter,
+			rotation,
+			translation)
+
+			firstPick =
+		TransformFilletTestPoint(
+			firstPick,
+			rotation,
+			translation)
+
+			secondPick =
+		TransformFilletTestPoint(
+			secondPick,
+			rotation,
+			translation)
+
+			firstStart =
+		normalizeAngle(firstStart + rotation)
+
+			firstEnd =
+		normalizeAngle(firstEnd + rotation)
+
+			secondStart =
+		normalizeAngle(secondStart + rotation)
+
+			secondEnd =
+		normalizeAngle(secondEnd + rotation)
+
+			'==================================================
+			' Transform expected geometry.
+			'==================================================
+
+			expectedCenter =
+		TransformFilletTestPoint(
+			expectedCenter,
+			rotation,
+			translation)
+
+			expectedFirstTangent =
+		TransformFilletTestPoint(
+			expectedFirstTangent,
+			rotation,
+			translation)
+
+			expectedSecondTangent =
+		TransformFilletTestPoint(
+			expectedSecondTangent,
+			rotation,
+			translation)
+
+			expectedFirstStart =
+		normalizeAngle(expectedFirstStart + rotation)
+
+			expectedFirstEnd =
+		normalizeAngle(expectedFirstEnd + rotation)
+
+			expectedSecondStart =
+		normalizeAngle(expectedSecondStart + rotation)
+
+			expectedSecondEnd =
+		normalizeAngle(expectedSecondEnd + rotation)
+
+			'==================================================
+			' Reverse original first arc orientation.
+			'==================================================
+
+			If reverseFirst Then
+
+				Dim temporaryAngle As Double =
+			firstStart
+
+				firstStart = firstEnd
+				firstEnd = temporaryAngle
+
+				temporaryAngle = expectedFirstStart
+				expectedFirstStart = expectedFirstEnd
+				expectedFirstEnd = temporaryAngle
+
+				moveFirstStart = Not moveFirstStart
+
+			End If
+
+			'==================================================
+			' Reverse original second arc orientation.
+			'==================================================
+
+			If reverseSecond Then
+
+				Dim temporaryAngle As Double =
+			secondStart
+
+				secondStart = secondEnd
+				secondEnd = temporaryAngle
+
+				temporaryAngle = expectedSecondStart
+				expectedSecondStart = expectedSecondEnd
+				expectedSecondEnd = temporaryAngle
+
+				moveSecondStart = Not moveSecondStart
+
+			End If
+
+			'==================================================
+			' Establish expected replacement arc sweeps.
+			'==================================================
+
+			Dim expectedFirstSweep As Double =
+		normalizeAngle(
+			If(reverseFirst,
+			   expectedFirstStart - expectedFirstEnd,
+			   expectedFirstEnd - expectedFirstStart))
+
+			Dim expectedSecondSweep As Double =
+		normalizeAngle(
+			If(reverseSecond,
+			   expectedSecondStart - expectedSecondEnd,
+			   expectedSecondEnd - expectedSecondStart))
+
+			'==================================================
+			' Declare calculation outputs.
+			'==================================================
+
+			Dim replacementFirstStart As Double
+			Dim replacementFirstEnd As Double
+
+			Dim replacementSecondStart As Double
+			Dim replacementSecondEnd As Double
+
+			Dim center As PointD
+			Dim filletStart As Double
+			Dim filletEnd As Double
+			Dim clockwise As Boolean
+
+			Dim result As Boolean
+
+			'==================================================
+			' Execute requested selection order.
+			'==================================================
+
+			If reverseSelection Then
+
+				result =
+			TryCalculateArcArcFillet(
+				secondCenter,
+				secondRadius,
+				secondStart,
+				secondEnd,
+				reverseSecond,
+				secondPick,
+				firstCenter,
+				firstRadius,
+				firstStart,
+				firstEnd,
+				reverseFirst,
+				firstPick,
+				filletRadius,
+				replacementSecondStart,
+				replacementSecondEnd,
+				replacementFirstStart,
+				replacementFirstEnd,
+				center,
+				filletStart,
+				filletEnd,
+				clockwise)
+
+			Else
+
+				result =
+			TryCalculateArcArcFillet(
+				firstCenter,
+				firstRadius,
+				firstStart,
+				firstEnd,
+				reverseFirst,
+				firstPick,
+				secondCenter,
+				secondRadius,
+				secondStart,
+				secondEnd,
+				reverseSecond,
+				secondPick,
+				filletRadius,
+				replacementFirstStart,
+				replacementFirstEnd,
+				replacementSecondStart,
+				replacementSecondEnd,
+				center,
+				filletStart,
+				filletEnd,
+				clockwise)
+
+			End If
+
+			'==================================================
+			' 1. Construction accepted.
+			'==================================================
+
+			AssertFilletRegression(
+		result,
+		description & " - Construction accepted",
+		passed,
+		failed)
+
+			If Not result Then Return
+
+			'==================================================
+			' 2. First replacement arc.
+			'
+			' Validate endpoints, directed sweep, and exact
+			' preservation of the unchanged endpoint.
+			'==================================================
+
+			Dim actualFirstSweep As Double =
+		GetDirectedArcSweep(
+			replacementFirstStart,
+			replacementFirstEnd,
+			reverseFirst)
+
+			AssertFilletRegression(
+		FilletTestAnglesEqual(
+			replacementFirstStart,
+			expectedFirstStart,
+			tolerance) AndAlso
+		FilletTestAnglesEqual(
+			replacementFirstEnd,
+			expectedFirstEnd,
+			tolerance) AndAlso
+		Math.Abs(
+			actualFirstSweep -
+			expectedFirstSweep) <= tolerance AndAlso
+		If(moveFirstStart,
+		   replacementFirstEnd = firstEnd,
+		   replacementFirstStart = firstStart),
+		description & " - First replacement arc",
+		passed,
+		failed)
+
+			'==================================================
+			' 3. Second replacement arc.
+			'==================================================
+
+			Dim actualSecondSweep As Double =
+		GetDirectedArcSweep(
+			replacementSecondStart,
+			replacementSecondEnd,
+			reverseSecond)
+
+			AssertFilletRegression(
+		FilletTestAnglesEqual(
+			replacementSecondStart,
+			expectedSecondStart,
+			tolerance) AndAlso
+		FilletTestAnglesEqual(
+			replacementSecondEnd,
+			expectedSecondEnd,
+			tolerance) AndAlso
+		Math.Abs(
+			actualSecondSweep -
+			expectedSecondSweep) <= tolerance AndAlso
+		If(moveSecondStart,
+		   replacementSecondEnd = secondEnd,
+		   replacementSecondStart = secondStart),
+		description & " - Second replacement arc",
+		passed,
+		failed)
+
+			'==================================================
+			' 4. Independently expected Fillet center.
+			'==================================================
+
+			AssertFilletRegression(
+		FilletTestPointsEqual(
+			center,
+			expectedCenter,
+			tolerance),
+		description & " - Fillet center",
+		passed,
+		failed)
+
+			'==================================================
+			' 5. Independently reconstruct Fillet endpoints.
+			'==================================================
+
+			Dim actualFilletStart As New PointD(
+		center.X +
+			filletRadius * Math.Cos(filletStart),
+		center.Y +
+			filletRadius * Math.Sin(filletStart))
+
+			Dim actualFilletEnd As New PointD(
+		center.X +
+			filletRadius * Math.Cos(filletEnd),
+		center.Y +
+			filletRadius * Math.Sin(filletEnd))
+
+			AssertFilletRegression(
+		FilletTestPointsEqual(
+			actualFilletStart,
+			If(reverseSelection,
+			   expectedSecondTangent,
+			   expectedFirstTangent),
+			tolerance) AndAlso
+		FilletTestPointsEqual(
+			actualFilletEnd,
+			If(reverseSelection,
+			   expectedFirstTangent,
+			   expectedSecondTangent),
+			tolerance),
+		description & " - Fillet continuity",
+		passed,
+		failed)
+
+			'==================================================
+			' 6. Fillet direction and directed sweep.
+			'==================================================
+
+			Dim actualFilletSweep As Double =
+		GetDirectedArcSweep(
+			filletStart,
+			filletEnd,
+			clockwise)
+
+			Dim expectedDirection As Boolean =
+		If(reverseSelection,
+		   Not expectedClockwise,
+		   expectedClockwise)
+
+			AssertFilletRegression(
+		clockwise = expectedDirection AndAlso
+		Math.Abs(
+			actualFilletSweep -
+			expectedFilletSweep) <= tolerance,
+		description & " - Fillet direction and sweep",
+		passed,
+		failed)
+
+		End Sub
+
+
+		Private Shared Sub AssertFinalArcArcRejected(
+	description As String,
+	firstCenter As PointD,
+	firstRadius As Double,
+	firstStart As Double,
+	firstEnd As Double,
+	firstPick As PointD,
+	secondCenter As PointD,
+	secondRadius As Double,
+	secondStart As Double,
+	secondEnd As Double,
+	secondPick As PointD,
+	filletRadius As Double,
+	ByRef passed As Integer,
+	ByRef failed As Integer
+)
+
+			'==================================================
+			' Initialize outputs with unrelated values.
+			'==================================================
+
+			Dim replacementFirstStart As Double = 1.234R
+			Dim replacementFirstEnd As Double = 2.345R
+
+			Dim replacementSecondStart As Double = 3.456R
+			Dim replacementSecondEnd As Double = 4.567R
+
+			Dim center As New PointD(111.0R, 222.0R)
+
+			Dim filletStart As Double = 5.678R
+			Dim filletEnd As Double = 6.789R
+			Dim clockwise As Boolean = True
+
+			Dim result As Boolean =
+		TryCalculateArcArcFillet(
+			firstCenter,
+			firstRadius,
+			firstStart,
+			firstEnd,
+			False,
+			firstPick,
+			secondCenter,
+			secondRadius,
+			secondStart,
+			secondEnd,
+			False,
+			secondPick,
+			filletRadius,
+			replacementFirstStart,
+			replacementFirstEnd,
+			replacementSecondStart,
+			replacementSecondEnd,
+			center,
+			filletStart,
+			filletEnd,
+			clockwise)
+
+			AssertFilletRegression(
+		Not result,
+		description & " - Construction rejected",
+		passed,
+		failed)
+
+			AssertFilletRegression(
+		replacementFirstStart.Equals(firstStart) AndAlso
+		replacementFirstEnd.Equals(firstEnd) AndAlso
+		replacementSecondStart.Equals(secondStart) AndAlso
+		replacementSecondEnd.Equals(secondEnd) AndAlso
+		FilletTestPointsEqual(
+			center,
+			New PointD(0.0R, 0.0R),
+			0.0R) AndAlso
+		filletStart = 0.0R AndAlso
+		filletEnd = 0.0R AndAlso
+		Not clockwise,
+		description & " - Rejection integrity",
+		passed,
+		failed)
+
+		End Sub
+
+
+		Public Shared Sub TestFilletArcArcFinalRegression()
+
+			Const radians As Double = Math.PI / 180.0R
+
+			Dim passed As Integer = 0
+			Dim failed As Integer = 0
+			Dim configurations As Integer = 0
+
+			Dim origin As New PointD(0.0R, 0.0R)
+
+			Dim firstJunctionDegrees As Double =
+		Math.Atan2(4.0R, 3.0R) / radians
+
+			Dim secondJunctionDegrees As Double =
+		180.0R - firstJunctionDegrees
+
+			Dim rotations As Double() = {
+		0.0R,
+		90.0R,
+		30.0R,
+		315.0R
+	}
+
+			Dim translations As PointD() = {
+		origin,
+		New PointD(25.0R, 50.0R),
+		New PointD(-100.0R, 200.0R),
+		New PointD(100.0R, -200.0R)
+	}
+
+			System.Diagnostics.Debug.WriteLine(
+		"============================================")
+
+			System.Diagnostics.Debug.WriteLine(
+		"FILLET ARC/ARC - FINAL REGRESSION")
+
+			System.Diagnostics.Debug.WriteLine(
+		"============================================")
+
+			'==================================================
+			' GROUPS A THROUGH F
+			'
+			' Four orientation/selection/transform variants
+			' for each analytically established construction.
+			'==================================================
+
+			For index As Integer = 0 To 3
+
+				Dim reverseFirst As Boolean =
+			index = 1 OrElse index = 3
+
+				Dim reverseSecond As Boolean =
+			index = 2 OrElse index = 3
+
+				Dim reverseSelection As Boolean =
+			index = 1 OrElse index = 3
+
+				Dim rotation As Double =
+			rotations(index)
+
+				Dim translation As PointD =
+			translations(index)
+
+				'==============================================
+				' GROUP A - External / External.
+				'
+				' Both original radii = 5.
+				' Fillet radius = 1.
+				'
+				' Both original arcs trim.
+				'==============================================
+
+				configurations += 1
+
+				AssertFinalArcArcAccepted(
+			$"A.{index + 1} - External/External",
+			5.0R,
+			5.0R,
+			6.0R,
+			firstJunctionDegrees,
+			90.0R,
+			55.0R,
+			90.0R,
+			secondJunctionDegrees,
+			125.0R,
+			1.0R,
+			New PointD(
+				3.0R,
+				Math.Sqrt(27.0R)),
+			5.0R / 6.0R,
+			5.0R / 6.0R,
+			True,
+			False,
+			False,
+			reverseFirst,
+			reverseSecond,
+			reverseSelection,
+			rotation,
+			translation,
+			passed,
+			failed)
+
+				'==============================================
+				' GROUP B - External / Internal.
+				'
+				' Expected center:
+				' (14/3, SQRT(128)/3)
+				'==============================================
+
+				configurations += 1
+
+				AssertFinalArcArcAccepted(
+			$"B.{index + 1} - External/Internal",
+			5.0R,
+			5.0R,
+			6.0R,
+			0.0R,
+			firstJunctionDegrees,
+			45.0R,
+			90.0R,
+			secondJunctionDegrees,
+			120.0R,
+			1.0R,
+			New PointD(
+				14.0R / 3.0R,
+				Math.Sqrt(128.0R) / 3.0R),
+			5.0R / 6.0R,
+			5.0R / 4.0R,
+			False,
+			False,
+			True,
+			reverseFirst,
+			reverseSecond,
+			reverseSelection,
+			rotation,
+			translation,
+			passed,
+			failed)
+
+				'==============================================
+				' GROUP C - Internal / External.
+				'
+				' Expected center:
+				' (4/3, SQRT(128)/3)
+				'==============================================
+
+				configurations += 1
+
+				AssertFinalArcArcAccepted(
+			$"C.{index + 1} - Internal/External",
+			5.0R,
+			5.0R,
+			6.0R,
+			firstJunctionDegrees,
+			90.0R,
+			60.0R,
+			secondJunctionDegrees,
+			180.0R,
+			135.0R,
+			1.0R,
+			New PointD(
+				4.0R / 3.0R,
+				Math.Sqrt(128.0R) / 3.0R),
+			5.0R / 4.0R,
+			5.0R / 6.0R,
+			True,
+			True,
+			True,
+			reverseFirst,
+			reverseSecond,
+			reverseSelection,
+			rotation,
+			translation,
+			passed,
+			failed)
+
+				'==============================================
+				' GROUP D - Internal / Internal.
+				'
+				' Both original circles contain the Fillet.
+				'
+				' Expected center:
+				' (3, SQRT(7))
+				'==============================================
+
+				configurations += 1
+
+				AssertFinalArcArcAccepted(
+			$"D.{index + 1} - Internal/Internal",
+			5.0R,
+			5.0R,
+			6.0R,
+			0.0R,
+			firstJunctionDegrees,
+			45.0R,
+			secondJunctionDegrees,
+			180.0R,
+			135.0R,
+			1.0R,
+			New PointD(
+				3.0R,
+				Math.Sqrt(7.0R)),
+			5.0R / 4.0R,
+			5.0R / 4.0R,
+			False,
+			True,
+			False,
+			reverseFirst,
+			reverseSecond,
+			reverseSelection,
+			rotation,
+			translation,
+			passed,
+			failed)
+
+				'==============================================
+				' GROUP E - Nested supporting circles.
+				'
+				' Original radii = 2 and 7.
+				' Fillet radius = 4.
+				'
+				' The Fillet contains the first original circle
+				' and is contained by the second original circle.
+				'
+				' This also exercises major original arcs and
+				' angle representations crossing zero degrees.
+				'==============================================
+
+				configurations += 1
+
+				AssertFinalArcArcAccepted(
+			$"E.{index + 1} - Nested supporting circles",
+			2.0R,
+			7.0R,
+			4.0R,
+			245.0R,
+			510.0R,
+			377.5R,
+			350.0R,
+			665.0R,
+			507.5R,
+			4.0R,
+			New PointD(
+				11.0R / 8.0R,
+				Math.Sqrt(135.0R) / 8.0R),
+			-1.0R,
+			7.0R / 3.0R,
+			True,
+			False,
+			True,
+			reverseFirst,
+			reverseSecond,
+			reverseSelection,
+			rotation,
+			translation,
+			passed,
+			failed)
+
+				'==============================================
+				' GROUP F - Fillet contains both original circles.
+				'
+				' Original radii = 2 and 3.
+				' Fillet radius = 6.
+				' Center separation = 7.
+				'
+				' Both offset circles are internally tangent
+				' to the proposed Fillet supporting circle.
+				'
+				' The Fillet is a semicircle connecting
+				' (-2, 0) and (10, 0).
+				'
+				' Orthogonal rotations are used for this exact
+				' supporting-intersection boundary fixture.
+				'==============================================
+
+				configurations += 1
+
+				AssertFinalArcArcAccepted(
+			$"F.{index + 1} - Fillet contains both circles",
+			2.0R,
+			3.0R,
+			7.0R,
+			245.0R,
+			545.0R,
+			365.0R,
+			200.0R,
+			525.0R,
+			380.0R,
+			6.0R,
+			New PointD(4.0R, 0.0R),
+			-2.0R / 4.0R,
+			-3.0R / 3.0R,
+			False,
+			True,
+			False,
+			reverseFirst,
+			reverseSecond,
+			reverseSelection,
+			index * 90.0R,
+			translation,
+			passed,
+			failed)
+
+			Next
+
+			'==================================================
+			' GROUP G
+			' Invalid geometry and pick resolution.
+			'
+			' Eight configurations / 16 assertions.
+			'==================================================
+
+			For testIndex As Integer = 1 To 8
+
+				configurations += 1
+
+				'----------------------------------------------
+				' Initialize known-valid original geometry.
+				'----------------------------------------------
+
+				Dim firstCenter As New PointD(0.0R, 0.0R)
+				Dim secondCenter As New PointD(6.0R, 0.0R)
+
+				Dim firstRadius As Double = 5.0R
+				Dim secondRadius As Double = 5.0R
+
+				Dim firstStart As Double =
+			firstJunctionDegrees * radians
+
+				Dim firstEnd As Double =
+			90.0R * radians
+
+				Dim secondStart As Double =
+			90.0R * radians
+
+				Dim secondEnd As Double =
+			secondJunctionDegrees * radians
+
+				Dim firstPickAngle As Double =
+			75.0R * radians
+
+				Dim secondPickAngle As Double =
+			105.0R * radians
+
+				Dim filletRadius As Double = 1.0R
+
+				Dim description As String = String.Empty
+
+				'----------------------------------------------
+				' Introduce one specific rejection condition.
+				'----------------------------------------------
+
+				Select Case testIndex
+
+					Case 1
+
+						description =
+					"G1 - Conflicting graphical junctions"
+
+						secondStart =
+					225.0R * radians
+
+						secondEnd =
+					270.0R * radians
+
+						secondPickAngle =
+					240.0R * radians
+
+					Case 2
+
+						description =
+					"G2 - Pick at original junction"
+
+						firstPickAngle =
+					firstStart
+
+					Case 3
+
+						description =
+					"G3 - Equidistant junction pick"
+
+						firstStart =
+					-20.0R * radians
+
+						firstEnd =
+					20.0R * radians
+
+						firstPickAngle = 0.0R
+
+					Case 4
+
+						description =
+					"G4 - Collapsed original arc"
+
+						firstEnd = firstStart
+
+					Case 5
+
+						description =
+					"G5 - Invalid original radius"
+
+						firstRadius = 0.0R
+
+					Case 6
+
+						description =
+					"G6 - Nonfinite Fillet radius"
+
+						filletRadius = Double.NaN
+
+					Case 7
+
+						description =
+					"G7 - Concentric supporting circles"
+
+						secondCenter = firstCenter
+
+					Case 8
+
+						description =
+					"G8 - No geometric solution"
+
+						secondCenter =
+					New PointD(20.0R, 0.0R)
+
+				End Select
+
+				Dim firstPick As PointD =
+			PointOnCircleD(
+				firstCenter,
+				firstRadius,
+				firstPickAngle)
+
+				Dim secondPick As PointD =
+			PointOnCircleD(
+				secondCenter,
+				secondRadius,
+				secondPickAngle)
+
+				AssertFinalArcArcRejected(
+			description,
+			firstCenter,
+			firstRadius,
+			firstStart,
+			firstEnd,
+			firstPick,
+			secondCenter,
+			secondRadius,
+			secondStart,
+			secondEnd,
+			secondPick,
+			filletRadius,
+			passed,
+			failed)
+
+			Next
+
+			'==================================================
+			' GROUP H
+			' Valid construction following rejected operations.
+			'==================================================
+
+			configurations += 1
+
+			AssertFinalArcArcAccepted(
+		"H1 - Recovery following rejection",
+		5.0R,
+		5.0R,
+		6.0R,
+		firstJunctionDegrees,
+		90.0R,
+		75.0R,
+		90.0R,
+		secondJunctionDegrees,
+		105.0R,
+		1.0R,
+		New PointD(
+			3.0R,
+			Math.Sqrt(27.0R)),
+		5.0R / 6.0R,
+		5.0R / 6.0R,
+		True,
+		False,
+		False,
+		False,
+		False,
+		True,
+		0.0R,
+		origin,
+		passed,
+		failed)
+
+			'==================================================
+			' Regression summary.
+			'==================================================
+
+			System.Diagnostics.Debug.WriteLine(
+		"--------------------------------------------")
+
+			System.Diagnostics.Debug.WriteLine(
+		$"ARC/ARC FINAL CONFIGURATIONS: {configurations}")
+
+			System.Diagnostics.Debug.WriteLine(
+		$"ARC/ARC FINAL PASSED: {passed}")
+
+			System.Diagnostics.Debug.WriteLine(
+		$"ARC/ARC FINAL FAILED: {failed}")
+
+			System.Diagnostics.Debug.WriteLine(
+		$"ARC/ARC FINAL TOTAL: {passed + failed}")
+
+			System.Diagnostics.Debug.WriteLine(
+		"============================================")
+
+		End Sub
+
+		Public Shared Sub TestFilletFiniteJunctionRegression()
+
+			Const radians As Double = Math.PI / 180.0R
+			Const tolerance As Double = 0.000000001R
+			Const radius As Double = 0.75R
+
+			Dim passed As Integer = 0
+			Dim failed As Integer = 0
+			Dim configurations As Integer = 0
+
+			System.Diagnostics.Debug.WriteLine(
+		"============================================")
+
+			System.Diagnostics.Debug.WriteLine(
+		"FILLET - FINITE JUNCTION REGRESSION")
+
+			System.Diagnostics.Debug.WriteLine(
+		"============================================")
+
+			'==================================================
+			' GROUP A - Actual Line/Arc diagnostic geometry.
+			'
+			' Supporting geometry has two intersections,
+			' but only one lies on both finite entities.
+			'
+			' Test both graphical selection orders.
+			'==================================================
+
+			Dim lineStart As New PointD(
+		0.44129031896591187R,
+		6.30193567276001R)
+
+			Dim lineEnd As New PointD(
+		2.4412903189659119R,
+		6.30193567276001R)
+
+			Dim linePick As New PointD(
+		1.9741935729980469R,
+		6.30193567276001R)
+
+			Dim arcCenter As New PointD(
+		2.1894349523071472R,
+		7.0337595357821634R)
+
+			Const arcRadius As Double =
+		0.77394915350007931R
+
+			Dim arcStartAngle As Double =
+		288.99077455639741R * radians
+
+			Dim arcEndAngle As Double =
+		77.170543091838852R * radians
+
+			Dim arcPick As New PointD(
+		2.8103225231170654R,
+		6.6735482215881348R)
+
+			'--------------------------------------------------
+			' Independently established expected geometry.
+			' Internal tangency to the original arc.
+			'--------------------------------------------------
+
+			Dim expectedLineArcCenter As New PointD(
+		2.2050295025710351R,
+		7.05193567276001R)
+
+			Dim expectedLineEnd As New PointD(
+		2.2050295025710351R,
+		6.30193567276001R)
+
+			Dim expectedArcStartAngle As Double =
+		49.37145097531932R * radians
+
+			Dim expectedLineArcStart As Double =
+		270.0R * radians
+
+			Dim expectedLineArcEnd As Double =
+		409.37145097531931R * radians
+
+			Dim expectedLineArcSweep As Double =
+		139.37145097531933R * radians
+
+			For Each reverseSelection As Boolean In
+		New Boolean() {False, True}
+
+				configurations += 1
+
+				Dim testName As String =
+			If(reverseSelection,
+			   "A.2 - Arc/Line",
+			   "A.1 - Line/Arc")
+
+				Dim replacementLineStart As PointD
+				Dim replacementLineEnd As PointD
+
+				Dim replacementArcStart As Double
+				Dim replacementArcEnd As Double
+
+				Dim filletCenter As PointD
+				Dim filletStart As Double
+				Dim filletEnd As Double
+				Dim filletClockwise As Boolean
+
+				Dim result As Boolean
+
+				If reverseSelection Then
+
+					result =
+				TryCalculateArcLineFillet(
+					arcCenter,
+					arcRadius,
+					arcStartAngle,
+					arcEndAngle,
+					False,
+					arcPick,
+					lineStart,
+					lineEnd,
+					linePick,
+					radius,
+					replacementArcStart,
+					replacementArcEnd,
+					replacementLineStart,
+					replacementLineEnd,
+					filletCenter,
+					filletStart,
+					filletEnd,
+					filletClockwise)
+
+				Else
+
+					result =
+				TryCalculateLineArcFillet(
+					lineStart,
+					lineEnd,
+					linePick,
+					arcCenter,
+					arcRadius,
+					arcStartAngle,
+					arcEndAngle,
+					False,
+					arcPick,
+					radius,
+					replacementLineStart,
+					replacementLineEnd,
+					replacementArcStart,
+					replacementArcEnd,
+					filletCenter,
+					filletStart,
+					filletEnd,
+					filletClockwise)
+
+				End If
+
+				AssertFilletRegression(
+			result,
+			testName & " - Construction accepted",
+			passed,
+			failed)
+
+				If Not result Then Continue For
+
+				AssertFilletRegression(
+			FilletTestPointsEqual(
+				replacementLineStart,
+				lineStart,
+				0.0R),
+			testName & " - Retained line endpoint",
+			passed,
+			failed)
+
+				AssertFilletRegression(
+			FilletTestPointsEqual(
+				replacementLineEnd,
+				expectedLineEnd,
+				tolerance),
+			testName & " - Line tangent endpoint",
+			passed,
+			failed)
+
+				AssertFilletRegression(
+			FilletTestAnglesEqual(
+				replacementArcStart,
+				expectedArcStartAngle,
+				tolerance),
+			testName & " - Arc tangent angle",
+			passed,
+			failed)
+
+				AssertFilletRegression(
+			FilletTestAnglesEqual(
+				replacementArcEnd,
+				arcEndAngle,
+				tolerance),
+			testName & " - Retained arc endpoint",
+			passed,
+			failed)
+
+				AssertFilletRegression(
+			FilletTestPointsEqual(
+				filletCenter,
+				expectedLineArcCenter,
+				tolerance),
+			testName & " - Fillet center",
+			passed,
+			failed)
+
+				AssertFilletRegression(
+			FilletTestAnglesEqual(
+				filletStart,
+				If(reverseSelection,
+				   expectedLineArcEnd,
+				   expectedLineArcStart),
+				tolerance),
+			testName & " - Fillet start angle",
+			passed,
+			failed)
+
+				AssertFilletRegression(
+			FilletTestAnglesEqual(
+				filletEnd,
+				If(reverseSelection,
+				   expectedLineArcStart,
+				   expectedLineArcEnd),
+				tolerance),
+			testName & " - Fillet end angle",
+			passed,
+			failed)
+
+				AssertFilletRegression(
+			filletClockwise = reverseSelection,
+			testName & " - Fillet direction",
+			passed,
+			failed)
+
+				AssertFilletRegression(
+			Math.Abs(
+				GetDirectedArcSweep(
+					filletStart,
+					filletEnd,
+					filletClockwise) -
+				expectedLineArcSweep) <= tolerance,
+			testName & " - Fillet sweep",
+			passed,
+			failed)
+
+			Next
+
+			'==================================================
+			' GROUP B - Actual Arc/Arc diagnostic geometry.
+			'
+			' One supporting-circle intersection lies
+			' outside the finite first arc.
+			'
+			' Test both graphical selection orders.
+			'==================================================
+
+			Dim firstCenter As New PointD(
+		6.4457425623350542R,
+		6.4531351484498582R)
+
+			Const firstRadius As Double =
+		0.90307461496876362R
+
+			Dim firstStartAngle As Double =
+		124.20573480198789R * radians
+
+			Dim firstEndAngle As Double =
+		54.084071977385641R * radians
+
+			Dim firstPick As New PointD(
+		6.6193547248840332R,
+		7.2774195671081543R)
+
+			Dim secondCenter As New PointD(
+		7.6881825519659879R,
+		7.4407157466134164R)
+
+			Const secondRadius As Double =
+		0.75734913400957771R
+
+			Dim secondStartAngle As Double =
+		199.7724167205734R * radians
+
+			Dim secondEndAngle As Double =
+		348.74530729805696R * radians
+
+			Dim secondPick As New PointD(
+		7.2077417373657227R,
+		6.7664518356323242R)
+
+			'--------------------------------------------------
+			' Independently established expected geometry.
+			' Internal / external tangency.
+			'--------------------------------------------------
+
+			Dim expectedArcArcCenter As New PointD(
+		6.433252652432949R,
+		6.6056993641050132R)
+
+			Dim expectedFirstEnd As Double =
+		94.680172172209723R * radians
+
+			Dim expectedSecondStart As Double =
+		213.63935198561759R * radians
+
+			Dim expectedArcArcStart As Double =
+		94.680172172209723R * radians
+
+			Dim expectedArcArcEnd As Double =
+		33.6393519856176R * radians
+
+			Dim expectedArcArcSweep As Double =
+		61.040820186592121R * radians
+
+			For Each reverseSelection As Boolean In
+		New Boolean() {False, True}
+
+				configurations += 1
+
+				Dim testName As String =
+			If(reverseSelection,
+			   "B.2 - Arc/Arc reversed",
+			   "B.1 - Arc/Arc original")
+
+				Dim replacementFirstStart As Double
+				Dim replacementFirstEnd As Double
+
+				Dim replacementSecondStart As Double
+				Dim replacementSecondEnd As Double
+
+				Dim filletCenter As PointD
+				Dim filletStart As Double
+				Dim filletEnd As Double
+				Dim filletClockwise As Boolean
+
+				Dim result As Boolean
+
+				If reverseSelection Then
+
+					result =
+				TryCalculateArcArcFillet(
+					secondCenter,
+					secondRadius,
+					secondStartAngle,
+					secondEndAngle,
+					False,
+					secondPick,
+					firstCenter,
+					firstRadius,
+					firstStartAngle,
+					firstEndAngle,
+					True,
+					firstPick,
+					radius,
+					replacementSecondStart,
+					replacementSecondEnd,
+					replacementFirstStart,
+					replacementFirstEnd,
+					filletCenter,
+					filletStart,
+					filletEnd,
+					filletClockwise)
+
+				Else
+
+					result =
+				TryCalculateArcArcFillet(
+					firstCenter,
+					firstRadius,
+					firstStartAngle,
+					firstEndAngle,
+					True,
+					firstPick,
+					secondCenter,
+					secondRadius,
+					secondStartAngle,
+					secondEndAngle,
+					False,
+					secondPick,
+					radius,
+					replacementFirstStart,
+					replacementFirstEnd,
+					replacementSecondStart,
+					replacementSecondEnd,
+					filletCenter,
+					filletStart,
+					filletEnd,
+					filletClockwise)
+
+				End If
+
+				AssertFilletRegression(
+			result,
+			testName & " - Construction accepted",
+			passed,
+			failed)
+
+				If Not result Then Continue For
+
+				AssertFilletRegression(
+			FilletTestAnglesEqual(
+				replacementFirstStart,
+				firstStartAngle,
+				tolerance),
+			testName & " - First retained endpoint",
+			passed,
+			failed)
+
+				AssertFilletRegression(
+			FilletTestAnglesEqual(
+				replacementFirstEnd,
+				expectedFirstEnd,
+				tolerance),
+			testName & " - First tangent endpoint",
+			passed,
+			failed)
+
+				AssertFilletRegression(
+			FilletTestAnglesEqual(
+				replacementSecondStart,
+				expectedSecondStart,
+				tolerance),
+			testName & " - Second tangent endpoint",
+			passed,
+			failed)
+
+				AssertFilletRegression(
+			FilletTestAnglesEqual(
+				replacementSecondEnd,
+				secondEndAngle,
+				tolerance),
+			testName & " - Second retained endpoint",
+			passed,
+			failed)
+
+				AssertFilletRegression(
+			FilletTestPointsEqual(
+				filletCenter,
+				expectedArcArcCenter,
+				tolerance),
+			testName & " - Fillet center",
+			passed,
+			failed)
+
+				AssertFilletRegression(
+			FilletTestAnglesEqual(
+				filletStart,
+				If(reverseSelection,
+				   expectedArcArcEnd,
+				   expectedArcArcStart),
+				tolerance),
+			testName & " - Fillet start angle",
+			passed,
+			failed)
+
+				AssertFilletRegression(
+			FilletTestAnglesEqual(
+				filletEnd,
+				If(reverseSelection,
+				   expectedArcArcStart,
+				   expectedArcArcEnd),
+				tolerance),
+			testName & " - Fillet end angle",
+			passed,
+			failed)
+
+				AssertFilletRegression(
+			filletClockwise = Not reverseSelection,
+			testName & " - Fillet direction",
+			passed,
+			failed)
+
+				AssertFilletRegression(
+			Math.Abs(
+				GetDirectedArcSweep(
+					filletStart,
+					filletEnd,
+					filletClockwise) -
+				expectedArcArcSweep) <= tolerance,
+			testName & " - Fillet sweep",
+			passed,
+			failed)
+
+			Next
+
+			'==================================================
+			' Regression summary.
+			'==================================================
+
+			System.Diagnostics.Debug.WriteLine(
+		"--------------------------------------------")
+
+			System.Diagnostics.Debug.WriteLine(
+		$"FINITE JUNCTION CONFIGURATIONS: {configurations}")
+
+			System.Diagnostics.Debug.WriteLine(
+		$"FINITE JUNCTION PASSED: {passed}")
+
+			System.Diagnostics.Debug.WriteLine(
+		$"FINITE JUNCTION FAILED: {failed}")
+
+			System.Diagnostics.Debug.WriteLine(
+		$"FINITE JUNCTION TOTAL:  {passed + failed}")
+
+			System.Diagnostics.Debug.WriteLine(
+		"============================================")
+
+		End Sub
+
+
+
 		Private Shared Sub AssertFilletRegression(
 	condition As Boolean,
 	description As String,
