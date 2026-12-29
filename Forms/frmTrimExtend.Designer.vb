@@ -37,6 +37,7 @@ Partial Class frmTrimExtend
         Me.repTrimExtendSolution = New DevExpress.XtraEditors.Repository.RepositoryItemButtonEdit()
         Me.repPreviewColor = New DevExpress.XtraEditors.Repository.RepositoryItemColorPickEdit()
         Me.catTrimExtendMain = New DevExpress.XtraVerticalGrid.Rows.CategoryRow()
+        Me.rowPreviewColor = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
         Me.rowGeometryFilter = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
         Me.row1stEntity = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
         Me.row2ndEntity = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
@@ -44,7 +45,6 @@ Partial Class frmTrimExtend
         Me.catTrimExtendSolutions = New DevExpress.XtraVerticalGrid.Rows.CategoryRow()
         Me.row1stSolution = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
         Me.row2ndSolution = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
-        Me.rowPreviewColor = New DevExpress.XtraVerticalGrid.Rows.EditorRow()
         Me.pcTrimExtend2 = New DevExpress.XtraEditors.PanelControl()
         Me.sbCancel = New DevExpress.XtraEditors.SimpleButton()
         Me.sbAccept = New DevExpress.XtraEditors.SimpleButton()
@@ -115,6 +115,12 @@ Partial Class frmTrimExtend
         Me.catTrimExtendMain.Name = "catTrimExtendMain"
         Me.catTrimExtendMain.Properties.Caption = "Trim Extend Entities"
         '
+        'rowPreviewColor
+        '
+        Me.rowPreviewColor.Name = "rowPreviewColor"
+        Me.rowPreviewColor.Properties.Caption = "Preview Color"
+        Me.rowPreviewColor.Properties.RowEdit = Me.repPreviewColor
+        '
         'rowGeometryFilter
         '
         Me.rowGeometryFilter.Name = "rowGeometryFilter"
@@ -158,12 +164,6 @@ Partial Class frmTrimExtend
         Me.row2ndSolution.Properties.Caption = "2nd Entity Solution"
         Me.row2ndSolution.Properties.RowEdit = Me.repTrimExtendSolution
         Me.row2ndSolution.Properties.Value = "0 of 0"
-        '
-        'rowPreviewColor
-        '
-        Me.rowPreviewColor.Name = "rowPreviewColor"
-        Me.rowPreviewColor.Properties.Caption = "Preview Color"
-        Me.rowPreviewColor.Properties.RowEdit = Me.repPreviewColor
         '
         'pcTrimExtend2
         '

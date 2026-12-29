@@ -34,6 +34,7 @@ Public Class frmMain
     Private _trimExtendForm As frmTrimExtend
 
     Private _splitForm As frmSplit
+    Private _filletForm As frmFillet
 
     Private ReadOnly _modelEditHistory As New UndoRedoHistory
     Private _refreshingModelEdit As Boolean = False
@@ -612,6 +613,11 @@ Public Class frmMain
         ' --------------------------
         DrawSplitPreview(g)
 
+        ' --------------------------
+        ' 7) Fillet preview
+        ' --------------------------
+        DrawFilletPreview(g)
+
     End Sub
     Private Sub DrawTrimExtendPreview(g As Graphics)
 
@@ -739,6 +745,157 @@ Public Class frmMain
         End Using
 
     End Sub
+
+    Private Sub DrawFilletSelectedPartGeometry(
+    g As Graphics,
+    entity As GeoEntity,
+    highlightPen As Pen)
+
+        If entity Is Nothing Then Return
+
+        If TypeOf entity Is GeoLine Then
+
+            Dim line As GeoLine = DirectCast(entity, GeoLine)
+
+            If line.StartPoint Is Nothing OrElse
+            line.EndPoint Is Nothing Then Return
+
+            DrawTrimExtendPreviewLine(
+            g,
+            line.StartPoint.X,
+            line.StartPoint.Y,
+            line.EndPoint.X,
+            line.EndPoint.Y,
+            highlightPen)
+
+        ElseIf TypeOf entity Is GeoArc Then
+
+            Dim arc As GeoArc = DirectCast(entity, GeoArc)
+
+            If arc.Center Is Nothing Then Return
+
+            Const radiansPerDegree As Double = Math.PI / 180.0R
+
+            DrawTrimExtendPreviewArc(
+            g,
+            arc.Center.X,
+            arc.Center.Y,
+            arc.Radius,
+            arc.StartAngle * radiansPerDegree,
+            arc.EndAngle * radiansPerDegree,
+            arc.IsClockwise,
+            highlightPen)
+
+        End If
+
+    End Sub
+
+    Private Sub DrawFilletSelectedManufacturingGeometry(
+    g As Graphics,
+    contour As ContourFeature,
+    segmentIndex As Integer,
+    highlightPen As Pen)
+
+        If contour Is Nothing OrElse
+        contour.Path Is Nothing Then Return
+
+        If segmentIndex < 0 OrElse
+        segmentIndex >= contour.Path.Segments.Count Then Return
+
+        Dim segment As IPathSegment =
+        contour.Path.Segments(segmentIndex)
+
+        If TypeOf segment Is LineSegment2D Then
+
+            Dim line As LineSegment2D =
+            DirectCast(segment, LineSegment2D)
+
+            DrawTrimExtendPreviewLine(
+            g,
+            line.StartPoint.X,
+            line.StartPoint.Y,
+            line.EndPoint.X,
+            line.EndPoint.Y,
+            highlightPen)
+
+        ElseIf TypeOf segment Is ArcSegment2D Then
+
+            Dim arc As ArcSegment2D =
+            DirectCast(segment, ArcSegment2D)
+
+            DrawTrimExtendPreviewArc(
+            g,
+            arc.CenterD.X,
+            arc.CenterD.Y,
+            arc.Radius,
+            arc.StartAngle,
+            arc.EndAngle,
+            arc.IsClockwise,
+            highlightPen)
+
+        End If
+
+    End Sub
+
+    Private Sub DrawFilletPreview(g As Graphics)
+
+        If Not IsFilletOperationActive() Then Return
+
+        Using firstPen As New Pen(Color.Cyan, 2.0F),
+          secondPen As New Pen(Color.Yellow, 2.0F)
+
+            '--------------------------------------------
+            ' First selected entity
+            '--------------------------------------------
+            If _filletForm.HasFirstEntity Then
+
+                If _filletForm.FirstPartEntity IsNot Nothing Then
+
+                    DrawFilletSelectedPartGeometry(
+                    g,
+                    _filletForm.FirstPartEntity,
+                    firstPen)
+
+                ElseIf _filletForm.FirstManufacturingContour IsNot Nothing Then
+
+                    DrawFilletSelectedManufacturingGeometry(
+                    g,
+                    _filletForm.FirstManufacturingContour,
+                    _filletForm.FirstSegmentIndex,
+                    firstPen)
+
+                End If
+
+            End If
+
+            '--------------------------------------------
+            ' Second selected entity
+            '--------------------------------------------
+            If _filletForm.HasSecondEntity Then
+
+                If _filletForm.SecondPartEntity IsNot Nothing Then
+
+                    DrawFilletSelectedPartGeometry(
+                    g,
+                    _filletForm.SecondPartEntity,
+                    secondPen)
+
+                ElseIf _filletForm.SecondManufacturingContour IsNot Nothing Then
+
+                    DrawFilletSelectedManufacturingGeometry(
+                    g,
+                    _filletForm.SecondManufacturingContour,
+                    _filletForm.SecondSegmentIndex,
+                    secondPen)
+
+                End If
+
+            End If
+
+        End Using
+
+    End Sub
+
 
     Private Sub DrawSplitLocationMarkers(g As Graphics)
 
@@ -3347,6 +3504,10 @@ Public Class frmMain
                 Return
             End If
 
+            If TryReturnGraphicEntityToFilletControl(e.Location) Then
+                Return
+            End If
+
             If TryReturnGraphicPointToScaleControl(e.Location) Then
                 Return
             End If
@@ -5071,7 +5232,29 @@ Public Class frmMain
 
     'End Function
 
-    Private Sub tbSelect_Enable_Click(sender As Object, e As EventArgs) Handles tbSelect_Enable.Click
+    Private Sub tbSelect_Enable_Click(
+    sender As Object,
+    e As EventArgs
+    ) Handles tbSelect_Enable.Click
+
+        ' Normal selection is not permitted during Fillet.
+        If _filletForm IsNot Nothing AndAlso
+        Not _filletForm.IsDisposed AndAlso
+        _filletForm.Visible AndAlso
+        dpModify.Visible AndAlso
+        dpModify.Text = "Fillet" Then
+
+            tbSelect_Enable.Checked = False
+            _selectionEnabled = False
+            _selectionMode = Nothing
+
+            UpdateSelectionIcons()
+            pnlPicmodeler.Invalidate()
+
+            Return
+
+        End If
+
         _selectionEnabled = tbSelect_Enable.Checked
 
         If Not _selectionEnabled Then
@@ -9405,24 +9588,36 @@ Public Class frmMain
 
     Private Sub ProfileBlend_ItemClick(sender As Object, e As ItemClickEventArgs) Handles ProfileBlend.ItemClick
 
-        PartGeometryBuilder.TestGeoCleanTolerance()
-        PartGeometryBuilder.TestGeoCleanTolerance02()
-        PartGeometryBuilder.TestGeoCleanTolerance03()
-        PartGeometryBuilder.TestGeoCleanTolerance04()
-        PartGeometryBuilder.TestGeoCleanTolerance05()
-        PartGeometryBuilder.TestGeoCleanTolerance06()
-        PartGeometryBuilder.TestGeoCleanTolerance07()
-        PartGeometryBuilder.TestGeoCleanTolerance08()
-        PartGeometryBuilder.TestGeoCleanTolerance09()
-        PartGeometryBuilder.TestGeoCleanTolerance10()
-        PartGeometryBuilder.TestGeoCleanTolerance11()
-        PartGeometryBuilder.TestGeoCleanTolerance12()
-        PartGeometryBuilder.TestGeoCleanTolerance13()
-        PartGeometryBuilder.TestGeoCleanTolerance14()
-        PartGeometryBuilder.TestGeoCleanTolerance15()
-        PartGeometryBuilder.TestGeoCleanTolerance16()
-        PartGeometryBuilder.TestGeoCleanTolerance17()
-        PartGeometryBuilder.TestGeoCleanTolerance18()
+        'PartGeometryBuilder.TestGeoCleanTolerance()
+        'PartGeometryBuilder.TestGeoCleanTolerance02()
+        'PartGeometryBuilder.TestGeoCleanTolerance03()
+        'PartGeometryBuilder.TestGeoCleanTolerance04()
+        'PartGeometryBuilder.TestGeoCleanTolerance05()
+        'PartGeometryBuilder.TestGeoCleanTolerance06()
+        'PartGeometryBuilder.TestGeoCleanTolerance07()
+        'PartGeometryBuilder.TestGeoCleanTolerance08()
+        'PartGeometryBuilder.TestGeoCleanTolerance09()
+        'PartGeometryBuilder.TestGeoCleanTolerance10()
+        'PartGeometryBuilder.TestGeoCleanTolerance11()
+        'PartGeometryBuilder.TestGeoCleanTolerance12()
+        'PartGeometryBuilder.TestGeoCleanTolerance13()
+        'PartGeometryBuilder.TestGeoCleanTolerance14()
+        'PartGeometryBuilder.TestGeoCleanTolerance15()
+        'PartGeometryBuilder.TestGeoCleanTolerance16()
+        'PartGeometryBuilder.TestGeoCleanTolerance17()
+        'PartGeometryBuilder.TestGeoCleanTolerance18()
+        ToolShapes.Geometry2D.TestFilletLineLineGroupA()
+        ToolShapes.Geometry2D.TestFilletLineLineGroupB()
+        ToolShapes.Geometry2D.TestFilletLineLineGroupC()
+        ToolShapes.Geometry2D.TestFilletLineLineGroupD()
+        ToolShapes.Geometry2D.TestFilletLineLineGroupE()
+        ToolShapes.Geometry2D.TestFilletLineLineGroupF()
+        ToolShapes.Geometry2D.TestFilletLineLineGroupG()
+        ToolShapes.Geometry2D.TestFilletLineLineGroupH()
+        ToolShapes.Geometry2D.TestFilletLineLineGroupI()
+        ToolShapes.Geometry2D.TestFilletLineLineGroupJ()
+        ToolShapes.Geometry2D.TestFilletLineLineGroupK()
+
 
 
     End Sub
@@ -9452,6 +9647,8 @@ Public Class frmMain
 
 
     Private Sub bbCreateHole_ItemClick(sender As Object, e As ItemClickEventArgs) Handles bbCreateHole.ItemClick
+
+        CloseFilletOperation()
 
         dockPanelCreateHole.Show()
 
@@ -11343,6 +11540,8 @@ Public Class frmMain
 
         _activeCreateOperation = "Line"
 
+        CloseFilletOperation()
+
         dockPanelCreateHole.Show()
 
         Dim filePath As String =
@@ -12756,6 +12955,8 @@ Public Class frmMain
 ) Handles bbCreateArc.ItemClick
 
         _activeCreateOperation = "Arc"
+
+        CloseFilletOperation()
 
         dockPanelCreateHole.Show()
 
@@ -15889,6 +16090,35 @@ Public Class frmMain
 
     End Sub
 
+
+    Public Sub InitializeFilletPanel()
+
+        If _filletForm IsNot Nothing AndAlso
+        Not _filletForm.IsDisposed Then Return
+
+        _filletForm = New frmFillet()
+
+        With _filletForm
+
+            .TopLevel = False
+            .FormBorderStyle = FormBorderStyle.None
+            .Dock = DockStyle.Fill
+            .Parent = ControlContainer3
+
+        End With
+
+        AddHandler _filletForm.PreviewChanged,
+        AddressOf HandleFilletPreviewChanged
+
+        AddHandler _filletForm.CancelRequested,
+        AddressOf HandleFilletCancelRequested
+
+        AddHandler _filletForm.AcceptRequested,
+        AddressOf HandleFilletAcceptRequested
+
+    End Sub
+
+
     Private Sub HideSplitPanel()
 
         If _splitForm Is Nothing OrElse
@@ -15901,6 +16131,68 @@ Public Class frmMain
         pnlPicmodeler.Invalidate()
 
     End Sub
+
+    Private Sub HideFilletPanel()
+
+        If _filletForm Is Nothing OrElse
+        _filletForm.IsDisposed Then Return
+
+        _filletForm.Hide()
+
+    End Sub
+
+    Private Sub CloseFilletOperation()
+
+        If _filletForm Is Nothing OrElse
+        _filletForm.IsDisposed Then Return
+
+        If dpModify.Text <> "Fillet" Then Return
+
+        HideFilletPanel()
+
+        _filletForm.ResetEntitySelection()
+
+        dpModify.Hide()
+
+        pnlPicmodeler.Invalidate()
+
+    End Sub
+
+
+    Private Sub HandleFilletPreviewChanged(
+    sender As Object,
+    e As EventArgs)
+
+        pnlPicmodeler.Invalidate()
+
+    End Sub
+
+    Private Sub HandleFilletCancelRequested(
+    sender As Object,
+    e As EventArgs)
+
+        If sender IsNot _filletForm Then Return
+
+        CloseFilletOperation()
+
+    End Sub
+
+
+    Private Sub HandleFilletAcceptRequested(
+    sender As Object,
+    e As EventArgs)
+
+        If _modelEditHistory.IsBusy Then Return
+
+        If _filletForm Is Nothing OrElse
+        _filletForm.IsDisposed Then Return
+
+        ' Fillet solution validation and geometry
+        ' modification will be implemented later.
+
+    End Sub
+
+
     Private Sub HandleTrimExtendPreviewChanged(
     sender As Object,
     e As EventArgs)
@@ -17346,6 +17638,106 @@ Public Class frmMain
 
     End Function
 
+    Private Function IsFilletOperationActive() As Boolean
+
+        If _filletForm Is Nothing OrElse
+        _filletForm.IsDisposed Then
+
+            Return False
+
+        End If
+
+        If Not _filletForm.Visible Then Return False
+
+        If Not dpModify.Visible Then Return False
+
+        If dpModify.Text <> "Fillet" Then Return False
+
+        If _selectionEnabled Then Return False
+
+        If _currentTool <> "None" Then Return False
+
+        If _activeCreateOperation <> "" Then Return False
+
+        Return True
+
+    End Function
+
+    Private Function TryReturnGraphicEntityToFilletControl(
+    mouseScreen As Point) As Boolean
+
+        If Not IsFilletOperationActive() Then Return False
+
+        ' Use the actual mouse location, not the snapped point.
+        Dim worldPoint As PointF =
+        ScreenToWorld(
+            mouseScreen,
+            myTransform,
+            pnlPicmodeler.ClientSize.Height)
+
+        Dim pickPoint As New PointD(
+        CDbl(worldPoint.X),
+        CDbl(worldPoint.Y))
+
+        Dim scale As Single =
+        Math.Max(CSng(myTransform.Scale), 0.0001F)
+
+        Dim tolWorld As Single =
+        Math.Max(HitTolerancePx / scale, 0.1F)
+
+        Dim partEntity As GeoEntity = Nothing
+        Dim manufacturingContour As ContourFeature = Nothing
+        Dim segmentIndex As Integer = -1
+        Dim isAmbiguous As Boolean = False
+
+        Dim hit As Boolean =
+        _selectionManager.HitTestTrimExtendGeometry(
+            worldPoint,
+            tolWorld,
+            _filletForm.GeometryFilter,
+            partEntity,
+            manufacturingContour,
+            segmentIndex,
+            isAmbiguous,
+            allowCircles:=False)
+
+        If isAmbiguous Then
+
+            MessageBox.Show(
+            Me,
+            "Both PartGeo and ManufacturingGeo were detected." &
+            vbCrLf &
+            "Change the Geometry Filter and select the entity again.",
+            "Fillet",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Information)
+
+            Return True
+
+        End If
+
+        If Not hit Then Return True
+
+        If partEntity IsNot Nothing Then
+
+            _filletForm.SetSelectedPartEntity(
+            partEntity,
+            pickPoint)
+
+        ElseIf manufacturingContour IsNot Nothing Then
+
+            _filletForm.SetSelectedManufacturingEntity(
+            manufacturingContour,
+            segmentIndex,
+            pickPoint)
+
+        End If
+
+        Return True
+
+    End Function
+
+
     Private Function TryReturnGraphicEntityToSplitControl(
     mouseScreen As Point) As Boolean
 
@@ -17432,11 +17824,65 @@ Public Class frmMain
 
     End Function
 
-    Private Sub BarShowWorkzones_CheckedChanged(sender As Object, e As ItemClickEventArgs) Handles BarShowWorkzones.CheckedChanged
+
+    Private Sub bbModFillet_ItemClick(
+    sender As Object,
+    e As ItemClickEventArgs
+    ) Handles bbModFillet.ItemClick
+
+        If _modelEditHistory.IsBusy Then Return
+
+        If _moveForm IsNot Nothing AndAlso
+        Not _moveForm.IsDisposed Then
+
+            _moveForm.Hide()
+
+        End If
+
+        If _copyForm IsNot Nothing AndAlso
+        Not _copyForm.IsDisposed Then
+
+            _copyForm.Hide()
+
+        End If
+
+        HideRotatePanel()
+        HideMirrorPanel()
+        HideScalePanel()
+        HideTrimExtendPanel()
+        HideSplitPanel()
+
+        dockPanelCreateHole.Hide()
+
+        InitializeFilletPanel()
+
+        ' Clear existing normal selection and hover.
+        ResetProductionSelection()
+
+        ' Disable normal selection.
+        tbSelect_Enable.Checked = False
+        _selectionEnabled = False
+        _selectionMode = Nothing
+
+        _currentTool = "None"
+        _windowSelecting = False
+        _selectWindowActive = False
+        _activeCreateOperation = ""
+
+        UpdateSelectionIcons()
+        _filletForm.ResetOperation()
+
+        dpModify.Text = "Fillet"
+        dpModify.Show()
+
+        _filletForm.Show()
+        _filletForm.BringToFront()
+
+        pnlPicmodeler.Invalidate()
 
     End Sub
 
-    Private Sub pnlPicmodeler_Enter(sender As Object, e As EventArgs) Handles pnlPicmodeler.Enter
+    Private Sub bbModIndvHIts_ItemClick(sender As Object, e As ItemClickEventArgs) Handles bbModIndvHIts.ItemClick
 
     End Sub
 End Class
