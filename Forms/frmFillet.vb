@@ -820,7 +820,6 @@ Public Class frmFillet
 
 
 
-
     Public ReadOnly Property FilletRadius As Double
 
         Get
@@ -837,7 +836,7 @@ Public Class frmFillet
 
             If Double.IsNaN(radius) OrElse
                 Double.IsInfinity(radius) OrElse
-                radius <= 0.0R Then
+                radius = 0.0R Then
 
                 Return 0.0R
 
@@ -872,11 +871,13 @@ Public Class frmFillet
 
         Get
 
-            Return FilletRadius > 0.0R
+            Return FilletRadius <> 0.0R
 
         End Get
 
     End Property
+
+
 
 
 End Class

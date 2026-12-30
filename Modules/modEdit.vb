@@ -11781,88 +11781,123 @@ Public Module modEdit
 
     End Function
 
-
     Public Function TryPreparePartFilletGeometry(
-    firstEntity As GeoEntity,
-    firstPick As PointD,
-    secondEntity As GeoEntity,
-    secondPick As PointD,
-    radius As Double,
-    ByRef firstReplacement As IPathSegment,
-    ByRef secondReplacement As IPathSegment,
-    ByRef filletSegment As ArcSegment2D
-) As Boolean
-
-        Const continuityTolerance As Double =
-        0.000000001R
-
-        '==================================================
-        ' Initialize outputs.
-        '==================================================
+        firstEntity As GeoEntity,
+        firstPick As PointD,
+        secondEntity As GeoEntity,
+        secondPick As PointD,
+        radius As Double,
+        ByRef firstReplacement As IPathSegment,
+        ByRef secondReplacement As IPathSegment,
+        ByRef filletSegment As ArcSegment2D
+    ) As Boolean
 
         firstReplacement = Nothing
         secondReplacement = Nothing
         filletSegment = Nothing
 
-        '==================================================
-        ' Validate original selections.
-        '==================================================
-
         If firstEntity Is Nothing OrElse
-       secondEntity Is Nothing Then Return False
+            secondEntity Is Nothing Then Return False
 
         If Object.ReferenceEquals(
-        firstEntity,
-        secondEntity) Then Return False
+            firstEntity,
+            secondEntity) Then Return False
 
-        If Not IsValidMovePoint(firstPick) OrElse
-       Not IsValidMovePoint(secondPick) Then Return False
-
-        If Not IsFinite(radius) OrElse
-       radius <= 0.0R Then Return False
-
-        '==================================================
-        ' Do not make an implicit association decision.
-        '==================================================
+        ' Preserve the existing association requirements.
 
         If Not Object.Equals(
-        firstEntity.Association,
-        secondEntity.Association) Then Return False
-
-        '==================================================
-        ' Convert original PartGeo entities to temporary
-        ' calculation segments.
-        '
-        ' No GeoEntity objects are created or modified.
-        '==================================================
+            firstEntity.Association,
+            secondEntity.Association) Then Return False
 
         Dim firstOriginal As IPathSegment =
-        CreatePartFilletSourceSegment(firstEntity)
+            CreatePartFilletSourceSegment(firstEntity)
 
         Dim secondOriginal As IPathSegment =
-        CreatePartFilletSourceSegment(secondEntity)
+            CreatePartFilletSourceSegment(secondEntity)
+
+        Return TryPrepareFilletPathGeometry(
+            firstOriginal,
+            firstPick,
+            secondOriginal,
+            secondPick,
+            radius,
+            firstReplacement,
+            secondReplacement,
+            filletSegment)
+
+    End Function
+
+
+    '========================================================
+    ' SHARED FILLET GEOMETRY PREPARATION
+    '
+    ' Positive radius = conventional tangent Fillet.
+    ' Negative radius = reflected corner relief.
+    '
+    ' Used by both PartGeo and ManufacturingGeo.
+    '========================================================
+
+    Private Function TryPrepareFilletPathGeometry(
+        firstOriginal As IPathSegment,
+        firstPick As PointD,
+        secondOriginal As IPathSegment,
+        secondPick As PointD,
+        radius As Double,
+        ByRef firstReplacement As IPathSegment,
+        ByRef secondReplacement As IPathSegment,
+        ByRef filletSegment As ArcSegment2D
+    ) As Boolean
+
+        Const continuityTolerance As Double = 0.000000001R
+
+        firstReplacement = Nothing
+        secondReplacement = Nothing
+        filletSegment = Nothing
 
         If firstOriginal Is Nothing OrElse
-       secondOriginal Is Nothing Then Return False
+            secondOriginal Is Nothing Then Return False
+
+        If Object.ReferenceEquals(
+            firstOriginal,
+            secondOriginal) Then Return False
+
+        If Not IsValidPartFilletSegment(firstOriginal) OrElse
+            Not IsValidPartFilletSegment(secondOriginal) Then Return False
+
+        If Not IsValidMovePoint(firstPick) OrElse
+            Not IsValidMovePoint(secondPick) Then Return False
+
+        If Not IsFinite(radius) OrElse
+            radius = 0.0R Then Return False
+
+        '====================================================
+        ' Preserve the requested Fillet mode.
+        '
+        ' All verified Geometry2D solvers receive a
+        ' strictly positive geometric radius.
+        '====================================================
+
+        Dim reflectFillet As Boolean =
+            radius < 0.0R
+
+        Dim geometricRadius As Double =
+            Math.Abs(radius)
 
         Dim firstLine As LineSegment2D =
-        TryCast(firstOriginal, LineSegment2D)
+            TryCast(firstOriginal, LineSegment2D)
 
         Dim secondLine As LineSegment2D =
-        TryCast(secondOriginal, LineSegment2D)
+            TryCast(secondOriginal, LineSegment2D)
 
         Dim firstArc As ArcSegment2D =
-        TryCast(firstOriginal, ArcSegment2D)
+            TryCast(firstOriginal, ArcSegment2D)
 
         Dim secondArc As ArcSegment2D =
-        TryCast(secondOriginal, ArcSegment2D)
+            TryCast(secondOriginal, ArcSegment2D)
 
-        '==================================================
-        ' Local replacement geometry.
-        '
-        ' Returned only after the entire construction
-        ' has been successfully validated.
-        '==================================================
+        '====================================================
+        ' Local calculation outputs.
+        '====================================================
 
         Dim proposedFirst As IPathSegment = Nothing
         Dim proposedSecond As IPathSegment = Nothing
@@ -11873,12 +11908,12 @@ Public Module modEdit
         Dim filletEndAngle As Double
         Dim filletClockwise As Boolean
 
-        '==================================================
+        '====================================================
         ' LINE / LINE
-        '==================================================
+        '====================================================
 
         If firstLine IsNot Nothing AndAlso
-       secondLine IsNot Nothing Then
+            secondLine IsNot Nothing Then
 
             Dim firstStart As PointD
             Dim firstEnd As PointD
@@ -11887,38 +11922,38 @@ Public Module modEdit
             Dim secondEnd As PointD
 
             If Not Geometry2D.TryCalculateLineLineFillet(
-            firstLine.StartPointD,
-            firstLine.EndPointD,
-            firstPick,
-            secondLine.StartPointD,
-            secondLine.EndPointD,
-            secondPick,
-            radius,
-            firstStart,
-            firstEnd,
-            secondStart,
-            secondEnd,
-            center,
-            filletStartAngle,
-            filletEndAngle,
-            filletClockwise) Then Return False
+                firstLine.StartPointD,
+                firstLine.EndPointD,
+                firstPick,
+                secondLine.StartPointD,
+                secondLine.EndPointD,
+                secondPick,
+                geometricRadius,
+                firstStart,
+                firstEnd,
+                secondStart,
+                secondEnd,
+                center,
+                filletStartAngle,
+                filletEndAngle,
+                filletClockwise) Then Return False
 
             proposedFirst =
-            New LineSegment2D(
-                firstStart,
-                firstEnd)
+                New LineSegment2D(
+                    firstStart,
+                    firstEnd)
 
             proposedSecond =
-            New LineSegment2D(
-                secondStart,
-                secondEnd)
+                New LineSegment2D(
+                    secondStart,
+                    secondEnd)
 
-            '==================================================
+            '====================================================
             ' LINE / ARC
-            '==================================================
+            '====================================================
 
         ElseIf firstLine IsNot Nothing AndAlso
-           secondArc IsNot Nothing Then
+            secondArc IsNot Nothing Then
 
             Dim lineStart As PointD
             Dim lineEnd As PointD
@@ -11927,44 +11962,44 @@ Public Module modEdit
             Dim arcEndAngle As Double
 
             If Not Geometry2D.TryCalculateLineArcFillet(
-            firstLine.StartPointD,
-            firstLine.EndPointD,
-            firstPick,
-            secondArc.CenterD,
-            secondArc.Radius,
-            secondArc.StartAngle,
-            secondArc.EndAngle,
-            secondArc.IsClockwise,
-            secondPick,
-            radius,
-            lineStart,
-            lineEnd,
-            arcStartAngle,
-            arcEndAngle,
-            center,
-            filletStartAngle,
-            filletEndAngle,
-            filletClockwise) Then Return False
-
-            proposedFirst =
-            New LineSegment2D(
-                lineStart,
-                lineEnd)
-
-            proposedSecond =
-            New ArcSegment2D(
+                firstLine.StartPointD,
+                firstLine.EndPointD,
+                firstPick,
                 secondArc.CenterD,
                 secondArc.Radius,
+                secondArc.StartAngle,
+                secondArc.EndAngle,
+                secondArc.IsClockwise,
+                secondPick,
+                geometricRadius,
+                lineStart,
+                lineEnd,
                 arcStartAngle,
                 arcEndAngle,
-                secondArc.IsClockwise)
+                center,
+                filletStartAngle,
+                filletEndAngle,
+                filletClockwise) Then Return False
 
-            '==================================================
+            proposedFirst =
+                New LineSegment2D(
+                    lineStart,
+                    lineEnd)
+
+            proposedSecond =
+                New ArcSegment2D(
+                    secondArc.CenterD,
+                    secondArc.Radius,
+                    arcStartAngle,
+                    arcEndAngle,
+                    secondArc.IsClockwise)
+
+            '====================================================
             ' ARC / LINE
-            '==================================================
+            '====================================================
 
         ElseIf firstArc IsNot Nothing AndAlso
-           secondLine IsNot Nothing Then
+            secondLine IsNot Nothing Then
 
             Dim arcStartAngle As Double
             Dim arcEndAngle As Double
@@ -11973,44 +12008,44 @@ Public Module modEdit
             Dim lineEnd As PointD
 
             If Not Geometry2D.TryCalculateArcLineFillet(
-            firstArc.CenterD,
-            firstArc.Radius,
-            firstArc.StartAngle,
-            firstArc.EndAngle,
-            firstArc.IsClockwise,
-            firstPick,
-            secondLine.StartPointD,
-            secondLine.EndPointD,
-            secondPick,
-            radius,
-            arcStartAngle,
-            arcEndAngle,
-            lineStart,
-            lineEnd,
-            center,
-            filletStartAngle,
-            filletEndAngle,
-            filletClockwise) Then Return False
-
-            proposedFirst =
-            New ArcSegment2D(
                 firstArc.CenterD,
                 firstArc.Radius,
+                firstArc.StartAngle,
+                firstArc.EndAngle,
+                firstArc.IsClockwise,
+                firstPick,
+                secondLine.StartPointD,
+                secondLine.EndPointD,
+                secondPick,
+                geometricRadius,
                 arcStartAngle,
                 arcEndAngle,
-                firstArc.IsClockwise)
+                lineStart,
+                lineEnd,
+                center,
+                filletStartAngle,
+                filletEndAngle,
+                filletClockwise) Then Return False
+
+            proposedFirst =
+                New ArcSegment2D(
+                    firstArc.CenterD,
+                    firstArc.Radius,
+                    arcStartAngle,
+                    arcEndAngle,
+                    firstArc.IsClockwise)
 
             proposedSecond =
-            New LineSegment2D(
-                lineStart,
-                lineEnd)
+                New LineSegment2D(
+                    lineStart,
+                    lineEnd)
 
-            '==================================================
+            '====================================================
             ' ARC / ARC
-            '==================================================
+            '====================================================
 
         ElseIf firstArc IsNot Nothing AndAlso
-           secondArc IsNot Nothing Then
+            secondArc IsNot Nothing Then
 
             Dim firstStartAngle As Double
             Dim firstEndAngle As Double
@@ -12019,43 +12054,43 @@ Public Module modEdit
             Dim secondEndAngle As Double
 
             If Not Geometry2D.TryCalculateArcArcFillet(
-            firstArc.CenterD,
-            firstArc.Radius,
-            firstArc.StartAngle,
-            firstArc.EndAngle,
-            firstArc.IsClockwise,
-            firstPick,
-            secondArc.CenterD,
-            secondArc.Radius,
-            secondArc.StartAngle,
-            secondArc.EndAngle,
-            secondArc.IsClockwise,
-            secondPick,
-            radius,
-            firstStartAngle,
-            firstEndAngle,
-            secondStartAngle,
-            secondEndAngle,
-            center,
-            filletStartAngle,
-            filletEndAngle,
-            filletClockwise) Then Return False
-
-            proposedFirst =
-            New ArcSegment2D(
                 firstArc.CenterD,
                 firstArc.Radius,
-                firstStartAngle,
-                firstEndAngle,
-                firstArc.IsClockwise)
-
-            proposedSecond =
-            New ArcSegment2D(
+                firstArc.StartAngle,
+                firstArc.EndAngle,
+                firstArc.IsClockwise,
+                firstPick,
                 secondArc.CenterD,
                 secondArc.Radius,
+                secondArc.StartAngle,
+                secondArc.EndAngle,
+                secondArc.IsClockwise,
+                secondPick,
+                geometricRadius,
+                firstStartAngle,
+                firstEndAngle,
                 secondStartAngle,
                 secondEndAngle,
-                secondArc.IsClockwise)
+                center,
+                filletStartAngle,
+                filletEndAngle,
+                filletClockwise) Then Return False
+
+            proposedFirst =
+                New ArcSegment2D(
+                    firstArc.CenterD,
+                    firstArc.Radius,
+                    firstStartAngle,
+                    firstEndAngle,
+                    firstArc.IsClockwise)
+
+            proposedSecond =
+                New ArcSegment2D(
+                    secondArc.CenterD,
+                    secondArc.Radius,
+                    secondStartAngle,
+                    secondEndAngle,
+                    secondArc.IsClockwise)
 
         Else
 
@@ -12063,77 +12098,235 @@ Public Module modEdit
 
         End If
 
-        '==================================================
-        ' Construct temporary Fillet arc.
-        '==================================================
+        '====================================================
+        ' Construct the verified conventional Fillet.
+        '====================================================
 
         Dim proposedFillet As New ArcSegment2D(
-        center,
-        radius,
-        filletStartAngle,
-        filletEndAngle,
-        filletClockwise)
+            center,
+            geometricRadius,
+            filletStartAngle,
+            filletEndAngle,
+            filletClockwise)
 
-        '==================================================
-        ' Validate all three prepared segments.
-        '==================================================
+        If Not IsValidPartFilletSegment(proposedFirst) OrElse
+            Not IsValidPartFilletSegment(proposedSecond) OrElse
+            Not IsValidPartFilletSegment(proposedFillet) Then Return False
 
-        If Not IsValidPartFilletSegment(
-        proposedFirst) OrElse
-       Not IsValidPartFilletSegment(
-        proposedSecond) OrElse
-       Not IsValidPartFilletSegment(
-        proposedFillet) Then Return False
+        '====================================================
+        ' Apply negative-radius corner relief if requested.
+        '
+        ' Neither replacement segment is modified.
+        '====================================================
 
-        '==================================================
-        ' Verify the first replacement has exactly one
-        ' endpoint connected to the Fillet start.
-        '==================================================
+        If reflectFillet Then
+
+            Dim reflectedFillet As ArcSegment2D = Nothing
+
+            If Not TryReflectFilletArc(
+                proposedFillet,
+                reflectedFillet) Then Return False
+
+            proposedFillet = reflectedFillet
+
+        End If
+
+        '====================================================
+        ' Validate continuity with the first replacement.
+        '====================================================
 
         Dim firstMatchesStart As Boolean =
-        ArePartFilletPointsCoincident(
-            proposedFirst.StartPointD,
-            proposedFillet.StartPointD,
-            continuityTolerance)
+            ArePartFilletPointsCoincident(
+                proposedFirst.StartPointD,
+                proposedFillet.StartPointD,
+                continuityTolerance)
 
         Dim firstMatchesEnd As Boolean =
-        ArePartFilletPointsCoincident(
-            proposedFirst.EndPointD,
-            proposedFillet.StartPointD,
-            continuityTolerance)
+            ArePartFilletPointsCoincident(
+                proposedFirst.EndPointD,
+                proposedFillet.StartPointD,
+                continuityTolerance)
 
         If Not (firstMatchesStart Xor firstMatchesEnd) Then
             Return False
         End If
 
-        '==================================================
-        ' Verify the second replacement has exactly one
-        ' endpoint connected to the Fillet end.
-        '==================================================
+        '====================================================
+        ' Validate continuity with the second replacement.
+        '====================================================
 
         Dim secondMatchesStart As Boolean =
-        ArePartFilletPointsCoincident(
-            proposedSecond.StartPointD,
-            proposedFillet.EndPointD,
-            continuityTolerance)
+            ArePartFilletPointsCoincident(
+                proposedSecond.StartPointD,
+                proposedFillet.EndPointD,
+                continuityTolerance)
 
         Dim secondMatchesEnd As Boolean =
-        ArePartFilletPointsCoincident(
-            proposedSecond.EndPointD,
-            proposedFillet.EndPointD,
-            continuityTolerance)
+            ArePartFilletPointsCoincident(
+                proposedSecond.EndPointD,
+                proposedFillet.EndPointD,
+                continuityTolerance)
 
         If Not (secondMatchesStart Xor secondMatchesEnd) Then
             Return False
         End If
 
-        '==================================================
-        ' Complete construction accepted.
-        '==================================================
+        '====================================================
+        ' Publish only fully validated geometry.
+        '====================================================
 
         firstReplacement = proposedFirst
         secondReplacement = proposedSecond
         filletSegment = proposedFillet
+
+        Return True
+
+    End Function
+
+
+    '========================================================
+    ' NEGATIVE-RADIUS FILLET REFLECTION
+    '
+    ' Reflect the conventional Fillet across its chord.
+    '
+    ' Preserve:
+    '   Start point
+    '   End point
+    '   Radius magnitude
+    '   Sweep magnitude
+    '
+    ' Reverse:
+    '   Arc curvature
+    '   CW / CCW direction
+    '========================================================
+
+    Private Function TryReflectFilletArc(
+        originalArc As ArcSegment2D,
+        ByRef reflectedArc As ArcSegment2D
+    ) As Boolean
+
+        Const tolerance As Double = 0.000000001R
+        Const twoPi As Double = 2.0R * Math.PI
+
+        reflectedArc = Nothing
+
+        If originalArc Is Nothing Then Return False
+
+        If Not IsValidPartFilletSegment(
+            originalArc) Then Return False
+
+        Dim originalStart As PointD =
+            originalArc.StartPointD
+
+        Dim originalEnd As PointD =
+            originalArc.EndPointD
+
+        Dim originalCenter As PointD =
+            originalArc.CenterD
+
+        Dim originalSweep As Double =
+            Geometry2D.GetDirectedArcSweep(
+                originalArc.StartAngle,
+                originalArc.EndAngle,
+                originalArc.IsClockwise)
+
+        '====================================================
+        ' Reflect the center across the chord.
+        '
+        ' C' = P1 + P2 - C
+        '
+        ' Evaluate the relative displacement first to avoid
+        ' unnecessarily summing large world coordinates.
+        '====================================================
+
+        Dim reflectedCenter As New PointD(
+            originalStart.X +
+                (originalEnd.X - originalCenter.X),
+            originalStart.Y +
+                (originalEnd.Y - originalCenter.Y))
+
+        If Not IsValidMovePoint(
+            reflectedCenter) Then Return False
+
+        '====================================================
+        ' Recalculate angular parameters about the new center.
+        '====================================================
+
+        Dim reflectedStartAngle As Double =
+            Math.Atan2(
+                originalStart.Y - reflectedCenter.Y,
+                originalStart.X - reflectedCenter.X)
+
+        Dim reflectedEndAngle As Double =
+            Math.Atan2(
+                originalEnd.Y - reflectedCenter.Y,
+                originalEnd.X - reflectedCenter.X)
+
+        If reflectedStartAngle < 0.0R Then
+            reflectedStartAngle += twoPi
+        End If
+
+        If reflectedEndAngle < 0.0R Then
+            reflectedEndAngle += twoPi
+        End If
+
+        If reflectedStartAngle >= twoPi Then
+            reflectedStartAngle -= twoPi
+        End If
+
+        If reflectedEndAngle >= twoPi Then
+            reflectedEndAngle -= twoPi
+        End If
+
+        '====================================================
+        ' Construct the reflected Fillet.
+        '
+        ' The stored radius remains strictly positive.
+        '====================================================
+
+        Dim candidate As New ArcSegment2D(
+            reflectedCenter,
+            originalArc.Radius,
+            reflectedStartAngle,
+            reflectedEndAngle,
+            Not originalArc.IsClockwise)
+
+        If Not IsValidPartFilletSegment(
+            candidate) Then Return False
+
+        '====================================================
+        ' Verify preservation of both endpoints.
+        '====================================================
+
+        If Not ArePartFilletPointsCoincident(
+            candidate.StartPointD,
+            originalStart,
+            tolerance) Then Return False
+
+        If Not ArePartFilletPointsCoincident(
+            candidate.EndPointD,
+            originalEnd,
+            tolerance) Then Return False
+
+        '====================================================
+        ' Verify preservation of the sweep magnitude.
+        '====================================================
+
+        Dim reflectedSweep As Double =
+            Geometry2D.GetDirectedArcSweep(
+                candidate.StartAngle,
+                candidate.EndAngle,
+                candidate.IsClockwise)
+
+        If Math.Abs(
+            reflectedSweep - originalSweep) >
+            tolerance Then Return False
+
+        ' Negative-radius Fillets are intentionally
+        ' non-tangent. No tangency validation is performed
+        ' against the reflected construction.
+
+        reflectedArc = candidate
 
         Return True
 
@@ -13061,6 +13254,903 @@ Public Module modEdit
 
     End Function
 
+    '========================================================
+    ' MANUFACTURING GEOMETRY FILLET
+    '========================================================
+
+    Private Function AreManufacturingFilletPropertiesEqual(
+        first As ContourFeature,
+        second As ContourFeature
+    ) As Boolean
+
+        If first Is Nothing OrElse
+            second Is Nothing Then Return False
+
+        Return first.FeatureType = second.FeatureType AndAlso
+            first.ToolSetupMemberID = second.ToolSetupMemberID AndAlso
+            Object.Equals(
+                first.ToolIndexAngle,
+                second.ToolIndexAngle) AndAlso
+            first.OverLap = second.OverLap AndAlso
+            first.DOff = second.DOff
+
+    End Function
+
+
+    Private Function ReverseManufacturingFilletArc(
+        arc As ArcSegment2D
+    ) As ArcSegment2D
+
+        Return New ArcSegment2D(
+            arc.CenterD,
+            arc.Radius,
+            arc.EndAngle,
+            arc.StartAngle,
+            Not arc.IsClockwise)
+
+    End Function
+
+
+    '========================================================
+    ' Locate and validate an existing WorkZone assignment.
+    '========================================================
+
+    Private Function TryGetManufacturingFilletWorkZone(
+        sheet As JobSheet,
+        contour As ContourFeature,
+        ByRef zoneIndex As Integer?
+    ) As Boolean
+
+        zoneIndex = Nothing
+
+        Dim found As Boolean = False
+
+        For Each assignment As MM3WorkZoneAssignment In
+            sheet.ManufacturingModel.WorkZoneAssignments
+
+            If assignment Is Nothing OrElse
+                assignment.Entity Is Nothing Then Return False
+
+            If Not Object.ReferenceEquals(
+                assignment.Entity,
+                contour) Then Continue For
+
+            If found Then Return False
+
+            found = True
+            zoneIndex = assignment.WorkZoneIndex
+
+        Next
+
+        If zoneIndex.HasValue Then
+
+            If sheet.WorkZones Is Nothing Then Return False
+
+            Dim requiredZoneIndex As Integer =
+        zoneIndex.Value
+
+            If Not sheet.WorkZones.Any(
+        Function(zone) zone IsNot Nothing AndAlso
+            zone.Index = requiredZoneIndex) Then Return False
+
+        End If
+
+        Return True
+
+    End Function
+
+
+    '========================================================
+    ' Protect connections at an endpoint that will be moved.
+    '
+    ' Only the two explicitly selected moving endpoints
+    ' may lose their existing connection.
+    '========================================================
+
+    Private Function HasProtectedManufacturingFilletConnection(
+        geometry As IEnumerable(Of MachiningFeature),
+        originalPoint As PointD,
+        targetPoint As PointD,
+        ownContour As ContourFeature,
+        ownIndex As Integer,
+        otherContour As ContourFeature,
+        otherIndex As Integer,
+        otherMovesStart As Boolean,
+        connectionTolerance As Double
+    ) As Boolean
+
+        Const movementTolerance As Double = 0.000000001R
+
+        If ArePartFilletPointsCoincident(
+            originalPoint,
+            targetPoint,
+            movementTolerance) Then Return False
+
+        For Each feature As MachiningFeature In geometry
+
+            Dim contour As ContourFeature =
+                TryCast(feature, ContourFeature)
+
+            If contour Is Nothing OrElse
+                contour.Path Is Nothing OrElse
+                contour.Path.Segments Is Nothing Then Continue For
+
+            Dim segments As List(Of IPathSegment) =
+                contour.Path.Segments.ToList()
+
+            For index As Integer = 0 To segments.Count - 1
+
+                Dim segment As IPathSegment =
+                    segments(index)
+
+                If segment Is Nothing Then Continue For
+
+                ' Ignore the segment being modified.
+
+                If Object.ReferenceEquals(
+                    contour, ownContour) AndAlso
+                    index = ownIndex Then Continue For
+
+                Dim isOtherSelectedSegment As Boolean =
+                    Object.ReferenceEquals(
+                        contour, otherContour) AndAlso
+                    index = otherIndex
+
+                ' The other explicitly selected moving
+                ' endpoint may participate in the Fillet.
+                ' Its retained endpoint remains protected.
+
+                If Not isOtherSelectedSegment OrElse
+                    Not otherMovesStart Then
+
+                    If ArePartFilletPointsCoincident(
+                        originalPoint,
+                        segment.StartPointD,
+                        connectionTolerance) Then Return True
+
+                End If
+
+                If Not isOtherSelectedSegment OrElse
+                    otherMovesStart Then
+
+                    If ArePartFilletPointsCoincident(
+                        originalPoint,
+                        segment.EndPointD,
+                        connectionTolerance) Then Return True
+
+                End If
+
+            Next
+
+        Next
+
+        Return False
+
+    End Function
+
+
+    '========================================================
+    ' Validate traversal adjacency.
+    '
+    ' Supports ordinary adjacent path segments and the
+    ' closing junction of an existing continuous chain.
+    '========================================================
+
+    Private Function IsManufacturingFilletTraversalNeighbor(
+        segments As List(Of IPathSegment),
+        incomingIndex As Integer,
+        outgoingIndex As Integer,
+        connectionTolerance As Double
+    ) As Boolean
+
+        If incomingIndex + 1 = outgoingIndex Then
+            Return True
+        End If
+
+        ' A closing junction must return to an earlier
+        ' segment in the same continuous chain.
+
+        If outgoingIndex >= incomingIndex Then Return False
+
+        If Not ArePartFilletPointsCoincident(
+            segments(incomingIndex).EndPointD,
+            segments(outgoingIndex).StartPointD,
+            connectionTolerance) Then Return False
+
+        For index As Integer =
+            outgoingIndex To incomingIndex - 1
+
+            If Not ArePartFilletPointsCoincident(
+                segments(index).EndPointD,
+                segments(index + 1).StartPointD,
+                connectionTolerance) Then Return False
+
+        Next
+
+        ' Do not treat an internal portion of a longer
+        ' connected chain as an independent closing chain.
+
+        If outgoingIndex > 0 Then
+
+            If ArePartFilletPointsCoincident(
+                segments(outgoingIndex - 1).EndPointD,
+                segments(outgoingIndex).StartPointD,
+                connectionTolerance) Then Return False
+
+        End If
+
+        If incomingIndex < segments.Count - 1 Then
+
+            If ArePartFilletPointsCoincident(
+                segments(incomingIndex).EndPointD,
+                segments(incomingIndex + 1).StartPointD,
+                connectionTolerance) Then Return False
+
+        End If
+
+        Return True
+
+    End Function
+
+
+    '========================================================
+    ' Reconstruct a contour without modifying its existing
+    ' path or any unaffected segment objects.
+    '========================================================
+
+    Private Function BuildManufacturingFilletPath(
+        segments As List(Of IPathSegment),
+        firstIndex As Integer,
+        firstReplacement As IPathSegment,
+        secondIndex As Integer,
+        secondReplacement As IPathSegment,
+        insertAfterIndex As Integer,
+        insertedFillet As ArcSegment2D
+    ) As Path2D
+
+        Dim result As New Path2D()
+
+        For index As Integer = 0 To segments.Count - 1
+
+            Dim segment As IPathSegment =
+                segments(index)
+
+            If index = firstIndex Then
+
+                segment = firstReplacement
+
+            ElseIf index = secondIndex Then
+
+                segment = secondReplacement
+
+            End If
+
+            If segment Is Nothing Then Return Nothing
+
+            result.Add(segment)
+
+            If index = insertAfterIndex Then
+
+                If insertedFillet Is Nothing Then Return Nothing
+
+                result.Add(insertedFillet)
+
+            End If
+
+        Next
+
+        Return result
+
+    End Function
+
+
+    '========================================================
+    ' Prepare ManufacturingGeo Fillet.
+    '
+    ' No model changes or feature ID allocations during
+    ' preparation or preview.
+    '========================================================
+
+    Private Function TryPrepareManufacturingFilletModel(
+        sheet As JobSheet,
+        firstContour As ContourFeature,
+        firstSegmentIndex As Integer,
+        firstPick As PointD,
+        secondContour As ContourFeature,
+        secondSegmentIndex As Integer,
+        secondPick As PointD,
+        radius As Double,
+        connectionTolerance As Double,
+        ByRef firstReplacement As IPathSegment,
+        ByRef secondReplacement As IPathSegment,
+        ByRef filletSegment As ArcSegment2D,
+        ByRef applyPreparedEdit As Func(Of Boolean)
+    ) As Boolean
+
+        Const tolerance As Double = 0.000000001R
+
+        firstReplacement = Nothing
+        secondReplacement = Nothing
+        filletSegment = Nothing
+        applyPreparedEdit = Nothing
+
+        '====================================================
+        ' Validate authoritative model ownership.
+        '====================================================
+
+        If sheet Is Nothing OrElse
+            sheet.Parts Is Nothing OrElse
+            sheet.Parts.Count <> 1 OrElse
+            sheet.Parts(0) Is Nothing OrElse
+            sheet.ManufacturingModel Is Nothing Then Return False
+
+        If firstContour Is Nothing OrElse
+            secondContour Is Nothing Then Return False
+
+        If Not IsFinite(connectionTolerance) OrElse
+            connectionTolerance < 0.0R Then Return False
+
+        Dim part As Part = sheet.Parts(0)
+
+        Dim mm As MM3 =
+            sheet.ManufacturingModel
+
+        If part.Geometry Is Nothing OrElse
+            part.GeoProfiles Is Nothing OrElse
+            mm.ManufacturingGeometry Is Nothing OrElse
+            mm.WorkZoneAssignments Is Nothing Then Return False
+
+        If mm.ManufacturingGeometry.Any(
+            Function(feature) feature Is Nothing) Then Return False
+
+        If mm.ManufacturingGeometry.Where(
+            Function(feature) Object.ReferenceEquals(
+                feature, firstContour)).Count() <> 1 Then Return False
+
+        If mm.ManufacturingGeometry.Where(
+            Function(feature) Object.ReferenceEquals(
+                feature, secondContour)).Count() <> 1 Then Return False
+
+        If firstContour.ID <= 0 OrElse
+            secondContour.ID <= 0 Then Return False
+
+        Dim sameContour As Boolean =
+            Object.ReferenceEquals(
+                firstContour,
+                secondContour)
+
+        If sameContour AndAlso
+            firstSegmentIndex = secondSegmentIndex Then Return False
+
+        If Not sameContour AndAlso
+            firstContour.ID = secondContour.ID Then Return False
+
+        '====================================================
+        ' Manufacturing properties must match.
+        '====================================================
+
+        If Not AreManufacturingFilletPropertiesEqual(
+            firstContour,
+            secondContour) Then Return False
+
+        If firstContour.Path Is Nothing OrElse
+            secondContour.Path Is Nothing OrElse
+            firstContour.Path.Segments Is Nothing OrElse
+            secondContour.Path.Segments Is Nothing Then Return False
+
+        Dim firstSegments As List(Of IPathSegment) =
+            firstContour.Path.Segments.ToList()
+
+        Dim secondSegments As List(Of IPathSegment) =
+            secondContour.Path.Segments.ToList()
+
+        If firstSegmentIndex < 0 OrElse
+            firstSegmentIndex >= firstSegments.Count Then Return False
+
+        If secondSegmentIndex < 0 OrElse
+            secondSegmentIndex >= secondSegments.Count Then Return False
+
+        For Each segment As IPathSegment In
+            firstSegments.Concat(secondSegments)
+
+            If segment Is Nothing OrElse
+                Not IsValidMovePoint(segment.StartPointD) OrElse
+                Not IsValidMovePoint(segment.EndPointD) OrElse
+                Not IsFinite(segment.Length) OrElse
+                segment.Length <= 0.0R Then Return False
+
+            If Not TypeOf segment Is LineSegment2D AndAlso
+                Not TypeOf segment Is ArcSegment2D Then Return False
+
+        Next
+
+        '====================================================
+        ' Validate existing WorkZone assignments.
+        '====================================================
+
+        Dim firstZone As Integer? = Nothing
+        Dim secondZone As Integer? = Nothing
+
+        If Not TryGetManufacturingFilletWorkZone(
+            sheet,
+            firstContour,
+            firstZone) Then Return False
+
+        If Not TryGetManufacturingFilletWorkZone(
+            sheet,
+            secondContour,
+            secondZone) Then Return False
+
+        If Not Object.Equals(
+            firstZone,
+            secondZone) Then Return False
+
+        '====================================================
+        ' Execute the shared verified Fillet calculation.
+        '
+        ' Both positive and negative radii are supported.
+        '====================================================
+
+        Dim firstOriginal As IPathSegment =
+            firstSegments(firstSegmentIndex)
+
+        Dim secondOriginal As IPathSegment =
+            secondSegments(secondSegmentIndex)
+
+        Dim proposedFirst As IPathSegment = Nothing
+        Dim proposedSecond As IPathSegment = Nothing
+        Dim proposedFillet As ArcSegment2D = Nothing
+
+        If Not TryPrepareFilletPathGeometry(
+            firstOriginal,
+            firstPick,
+            secondOriginal,
+            secondPick,
+            radius,
+            proposedFirst,
+            proposedSecond,
+            proposedFillet) Then Return False
+
+        '====================================================
+        ' Identify the original endpoints being modified.
+        '====================================================
+
+        Dim firstMovesStart As Boolean =
+            ArePartFilletPointsCoincident(
+                proposedFirst.StartPointD,
+                proposedFillet.StartPointD,
+                tolerance)
+
+        Dim secondMovesStart As Boolean =
+            ArePartFilletPointsCoincident(
+                proposedSecond.StartPointD,
+                proposedFillet.EndPointD,
+                tolerance)
+
+        Dim firstOriginalPoint As PointD =
+            If(firstMovesStart,
+               firstOriginal.StartPointD,
+               firstOriginal.EndPointD)
+
+        Dim secondOriginalPoint As PointD =
+            If(secondMovesStart,
+               secondOriginal.StartPointD,
+               secondOriginal.EndPointD)
+
+        '====================================================
+        ' Protect unrelated ManufacturingGeo connections.
+        '====================================================
+
+        If HasProtectedManufacturingFilletConnection(
+            mm.ManufacturingGeometry,
+            firstOriginalPoint,
+            proposedFillet.StartPointD,
+            firstContour,
+            firstSegmentIndex,
+            secondContour,
+            secondSegmentIndex,
+            secondMovesStart,
+            connectionTolerance) Then Return False
+
+        If HasProtectedManufacturingFilletConnection(
+            mm.ManufacturingGeometry,
+            secondOriginalPoint,
+            proposedFillet.EndPointD,
+            secondContour,
+            secondSegmentIndex,
+            firstContour,
+            firstSegmentIndex,
+            firstMovesStart,
+            connectionTolerance) Then Return False
+
+        Dim orientedFillet As ArcSegment2D =
+            proposedFillet
+
+        Dim firstPreparedPath As Path2D = Nothing
+        Dim secondPreparedPath As Path2D = Nothing
+
+        Dim addToPartFeatures As Boolean = False
+
+        '====================================================
+        ' CASE A - TWO SEGMENTS IN ONE EXISTING CONTOUR
+        '====================================================
+
+        If sameContour Then
+
+            ' Traversal must enter the Fillet from an end
+            ' point and leave it through a start point.
+
+            If firstMovesStart = secondMovesStart Then
+                Return False
+            End If
+
+            Dim incomingIndex As Integer =
+                If(firstMovesStart,
+                   secondSegmentIndex,
+                   firstSegmentIndex)
+
+            Dim outgoingIndex As Integer =
+                If(firstMovesStart,
+                   firstSegmentIndex,
+                   secondSegmentIndex)
+
+            If Not IsManufacturingFilletTraversalNeighbor(
+                firstSegments,
+                incomingIndex,
+                outgoingIndex,
+                connectionTolerance) Then Return False
+
+            ' Selection order must not alter contour direction.
+
+            If firstMovesStart Then
+
+                orientedFillet =
+                    ReverseManufacturingFilletArc(
+                        proposedFillet)
+
+            End If
+
+            firstPreparedPath =
+                BuildManufacturingFilletPath(
+                    firstSegments,
+                    firstSegmentIndex,
+                    proposedFirst,
+                    secondSegmentIndex,
+                    proposedSecond,
+                    incomingIndex,
+                    orientedFillet)
+
+            If firstPreparedPath Is Nothing Then Return False
+
+            ' Preserve the original geometric closure state.
+
+            If IsManufacturingPathLogicallyClosed(
+                firstPreparedPath,
+                connectionTolerance) <>
+                IsManufacturingPathLogicallyClosed(
+                    firstContour.Path,
+                    connectionTolerance) Then Return False
+
+            '====================================================
+            ' CASE B - TWO INDEPENDENT CONTOURS
+            '====================================================
+
+        Else
+
+            ' A compensated contour requires a compatible
+            ' incoming and outgoing manufacturing direction.
+            '
+            ' Never change the DOff property to compensate
+            ' for incompatible traversal.
+
+            If firstContour.DOff <> 0 AndAlso
+                firstMovesStart = secondMovesStart Then Return False
+
+            ' Orient the new Fillet to the manufacturing
+            ' traversal when a consistent traversal exists.
+
+            If firstMovesStart AndAlso
+                Not secondMovesStart Then
+
+                orientedFillet =
+                    ReverseManufacturingFilletArc(
+                        proposedFillet)
+
+            End If
+
+            ' Reconstruct both original contour paths.
+            ' Neither contour is removed or merged.
+
+            firstPreparedPath =
+                BuildManufacturingFilletPath(
+                    firstSegments,
+                    firstSegmentIndex,
+                    proposedFirst,
+                    -1,
+                    Nothing,
+                    -1,
+                    Nothing)
+
+            secondPreparedPath =
+                BuildManufacturingFilletPath(
+                    secondSegments,
+                    secondSegmentIndex,
+                    proposedSecond,
+                    -1,
+                    Nothing,
+                    -1,
+                    Nothing)
+
+            If firstPreparedPath Is Nothing OrElse
+                secondPreparedPath Is Nothing Then Return False
+
+            If IsManufacturingPathLogicallyClosed(
+                firstPreparedPath,
+                connectionTolerance) <>
+                IsManufacturingPathLogicallyClosed(
+                    firstContour.Path,
+                    connectionTolerance) Then Return False
+
+            If IsManufacturingPathLogicallyClosed(
+                secondPreparedPath,
+                connectionTolerance) <>
+                IsManufacturingPathLogicallyClosed(
+                    secondContour.Path,
+                    connectionTolerance) Then Return False
+
+            ' Preserve independent Part.Features membership
+            ' where that collection is used separately.
+
+            If part.Features IsNot Nothing AndAlso
+                Not Object.ReferenceEquals(
+                    part.Features,
+                    mm.ManufacturingGeometry) Then
+
+                Dim firstMembership As Integer =
+                    part.Features.Where(
+                        Function(feature)
+                            Return Object.ReferenceEquals(
+                                feature, firstContour)
+                        End Function).Count()
+
+                Dim secondMembership As Integer =
+                    part.Features.Where(
+                        Function(feature)
+                            Return Object.ReferenceEquals(
+                                feature, secondContour)
+                        End Function).Count()
+
+                If firstMembership > 1 OrElse
+                    secondMembership > 1 Then Return False
+
+                If firstMembership <> secondMembership Then
+                    Return False
+                End If
+
+                addToPartFeatures =
+                    firstMembership = 1
+
+            End If
+
+            ' Verify feature ID capacity without allocating
+            ' an ID during preparation.
+
+            If mm.ManufacturingGeometry.Max(
+                Function(feature) feature.ID) =
+                Integer.MaxValue Then Return False
+
+        End If
+
+        '====================================================
+        ' Prepare deferred model modification.
+        '====================================================
+
+        applyPreparedEdit =
+            Function() As Boolean
+
+                If sameContour Then
+
+                    ' Preserve original contour identity,
+                    ' manufacturing properties and assignments.
+
+                    firstContour.Path =
+                        firstPreparedPath
+
+                Else
+
+                    ' Allocate the new feature ID only when
+                    ' explicitly accepted by the operator.
+
+                    Dim featureID As Integer =
+                        mm.GetNextFeatureID()
+
+                    If featureID <= 0 Then Return False
+
+                    If mm.ManufacturingGeometry.Any(
+                        Function(feature)
+                            Return feature.ID = featureID
+                        End Function) Then Return False
+
+                    If part.Features IsNot Nothing AndAlso
+                        part.Features.Any(
+                            Function(feature)
+                                Return feature IsNot Nothing AndAlso
+                                    feature.ID = featureID
+                            End Function) Then Return False
+
+                    Dim newContour As ContourFeature =
+                        CreateSplitManufacturingContour(
+                            firstContour,
+                            orientedFillet,
+                            featureID)
+
+                    If newContour Is Nothing Then Return False
+
+                    firstContour.Path =
+                        firstPreparedPath
+
+                    secondContour.Path =
+                        secondPreparedPath
+
+                    mm.ManufacturingGeometry.Add(
+                        newContour)
+
+                    If addToPartFeatures Then
+
+                        part.Features.Add(newContour)
+
+                    End If
+
+                    ' Inherit the matching WorkZone.
+
+                    If firstZone.HasValue Then
+
+                        mm.WorkZoneAssignments.Add(
+                            New MM3WorkZoneAssignment With {
+                                .Entity = newContour,
+                                .WorkZoneIndex = firstZone
+                            })
+
+                    End If
+
+                End If
+
+                Return True
+
+            End Function
+
+        '====================================================
+        ' Publish fully validated preview geometry.
+        '====================================================
+
+        firstReplacement = proposedFirst
+        secondReplacement = proposedSecond
+        filletSegment = orientedFillet
+
+        Return True
+
+    End Function
+
+
+    '========================================================
+    ' PUBLIC MANUFACTURING FILLET PREPARATION
+    '========================================================
+
+    Public Function TryPrepareManufacturingFilletForModel(
+        sheet As JobSheet,
+        firstContour As ContourFeature,
+        firstSegmentIndex As Integer,
+        firstPick As PointD,
+        secondContour As ContourFeature,
+        secondSegmentIndex As Integer,
+        secondPick As PointD,
+        radius As Double,
+        connectionTolerance As Double,
+        ByRef firstReplacement As IPathSegment,
+        ByRef secondReplacement As IPathSegment,
+        ByRef filletSegment As ArcSegment2D
+    ) As Boolean
+
+        Dim unusedEdit As Func(Of Boolean) = Nothing
+
+        Return TryPrepareManufacturingFilletModel(
+            sheet,
+            firstContour,
+            firstSegmentIndex,
+            firstPick,
+            secondContour,
+            secondSegmentIndex,
+            secondPick,
+            radius,
+            connectionTolerance,
+            firstReplacement,
+            secondReplacement,
+            filletSegment,
+            unusedEdit)
+
+    End Function
+
+
+    '========================================================
+    ' MANUFACTURING FILLET WITH UNDO / REDO
+    '========================================================
+
+    Public Function FilletManufacturingGeometryWithUndo(
+        history As UndoRedoHistory,
+        sheet As JobSheet,
+        firstContour As ContourFeature,
+        firstSegmentIndex As Integer,
+        firstPick As PointD,
+        secondContour As ContourFeature,
+        secondSegmentIndex As Integer,
+        secondPick As PointD,
+        radius As Double,
+        connectionTolerance As Double
+    ) As Boolean
+
+        If history Is Nothing OrElse
+            history.IsBusy Then Return False
+
+        Dim firstReplacement As IPathSegment = Nothing
+        Dim secondReplacement As IPathSegment = Nothing
+        Dim filletSegment As ArcSegment2D = Nothing
+
+        Dim applyPreparedEdit As Func(Of Boolean) = Nothing
+
+        ' Recalculate and validate at Accept time.
+
+        If Not TryPrepareManufacturingFilletModel(
+            sheet,
+            firstContour,
+            firstSegmentIndex,
+            firstPick,
+            secondContour,
+            secondSegmentIndex,
+            secondPick,
+            radius,
+            connectionTolerance,
+            firstReplacement,
+            secondReplacement,
+            filletSegment,
+            applyPreparedEdit) Then Return False
+
+        '====================================================
+        ' Capture existing contour path references,
+        ' collection membership and WorkZone assignments.
+        '====================================================
+
+        Dim restoreBefore As Func(Of Boolean) =
+            CaptureSplitState(sheet)
+
+        Dim committed As Boolean = False
+
+        Try
+
+            If Not applyPreparedEdit.Invoke() Then Return False
+
+            Dim restoreAfter As Func(Of Boolean) =
+                CaptureSplitState(sheet)
+
+            committed =
+                history.RecordAppliedEdit(
+                    "Fillet Manufacturing Geometry",
+                    restoreBefore,
+                    restoreAfter)
+
+            Return committed
+
+        Finally
+
+            If Not committed Then
+
+                restoreBefore.Invoke()
+
+            End If
+
+        End Try
+
+    End Function
+
     Public Sub TestFilletPartProfileTransactions()
 
         Const radius As Double = 2.0R
@@ -13746,7 +14836,2114 @@ Public Module modEdit
 
     End Sub
 
+    Public Sub TestFilletManufacturingTransactions()
 
+        Const tolerance As Double = 0.000000001R
+        Const radius As Double = 2.0R
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+        Dim configurations As Integer = 0
+
+        Dim check As Action(Of Boolean, String) =
+        Sub(condition As Boolean, description As String)
+
+            If condition Then
+                passed += 1
+            Else
+                failed += 1
+
+                Debug.WriteLine(
+                    "MFG FILLET FAILED: " & description)
+            End If
+
+        End Sub
+
+        Debug.WriteLine(
+        "============================================")
+
+        Debug.WriteLine(
+        "FILLET MANUFACTURING - SUCCESSFUL TRANSACTIONS")
+
+        Debug.WriteLine(
+        "============================================")
+
+        For configuration As Integer = 1 To 4
+
+            For Each negativeRadius As Boolean In
+            New Boolean() {False, True}
+
+                For Each reverseSelection As Boolean In
+                New Boolean() {False, True}
+
+                    For Each assigned As Boolean In
+                    New Boolean() {False, True}
+
+                        configurations += 1
+
+                        Dim independent As Boolean =
+                        configuration = 1
+
+                        Dim originallyClosed As Boolean =
+                        configuration >= 3
+
+                        Dim closingJunction As Boolean =
+                        configuration = 4
+
+                        Dim signedRadius As Double =
+                        If(negativeRadius, -radius, radius)
+
+                        Dim testName As String =
+                        Choose(
+                            configuration,
+                            "Independent",
+                            "Open Profile",
+                            "Closed Profile",
+                            "Closing Junction").ToString() &
+                        $" | Radius={signedRadius}" &
+                        $" | Reverse={reverseSelection}" &
+                        $" | Assigned={assigned}"
+
+                        '========================================
+                        ' Establish independent production model.
+                        '========================================
+
+                        Dim sheet As New JobSheet()
+                        Dim part As New Part()
+                        Dim mm As MM3 =
+                        sheet.ManufacturingModel
+
+                        Dim history As New UndoRedoHistory()
+
+                        sheet.Parts.Add(part)
+
+                        sheet.WorkZones.Add(
+                        New WorkZone With {
+                            .Index = 0
+                        })
+
+                        mm.WorkZones = sheet.WorkZones
+
+                        '========================================
+                        ' Construct original geometry.
+                        '========================================
+
+                        Dim p1 As New PointD(0.0R, 0.0R)
+                        Dim p2 As New PointD(10.0R, 0.0R)
+                        Dim p3 As New PointD(10.0R, 10.0R)
+                        Dim p4 As New PointD(0.0R, 10.0R)
+
+                        Dim bottom As New LineSegment2D(p1, p2)
+                        Dim right As New LineSegment2D(p2, p3)
+                        Dim top As New LineSegment2D(p3, p4)
+                        Dim left As New LineSegment2D(p4, p1)
+
+                        Dim firstPath As New Path2D()
+
+                        firstPath.Add(bottom)
+
+                        If Not independent Then
+
+                            firstPath.Add(right)
+
+                            If originallyClosed Then
+
+                                firstPath.Add(top)
+                                firstPath.Add(left)
+
+                            End If
+
+                        End If
+
+                        Dim firstContour As New ContourFeature With {
+                        .ID = 10,
+                        .Description = "Fillet Transaction Test",
+                        .FeatureType = MachiningFeatureType.Profile,
+                        .ToolSetupMemberID = 37,
+                        .OverLap = 0.125R,
+                        .DOff = 0,
+                        .ToolIndexAngle = 45.0R,
+                        .Path = firstPath,
+                        .IsLogicallyClosed = originallyClosed
+                    }
+
+                        Dim secondContour As ContourFeature =
+                        firstContour
+
+                        mm.ManufacturingGeometry.Add(firstContour)
+
+                        If independent Then
+
+                            Dim secondPath As New Path2D()
+
+                            secondPath.Add(right)
+
+                            secondContour =
+                            New ContourFeature With {
+                                .ID = 20,
+                                .Description = firstContour.Description,
+                                .FeatureType = firstContour.FeatureType,
+                                .ToolSetupMemberID = firstContour.ToolSetupMemberID,
+                                .OverLap = firstContour.OverLap,
+                                .DOff = firstContour.DOff,
+                                .ToolIndexAngle = firstContour.ToolIndexAngle,
+                                .Path = secondPath,
+                                .IsLogicallyClosed = False
+                            }
+
+                            mm.ManufacturingGeometry.Add(
+                            secondContour)
+
+                        End If
+
+                        '========================================
+                        ' Include an unaffected contour.
+                        '========================================
+
+                        Dim unaffectedPath As New Path2D()
+
+                        unaffectedPath.Add(
+                        New LineSegment2D(
+                            New PointD(20.0R, 20.0R),
+                            New PointD(30.0R, 20.0R)))
+
+                        Dim unaffected As New ContourFeature With {
+                        .ID = 50,
+                        .Path = unaffectedPath
+                    }
+
+                        mm.ManufacturingGeometry.Add(unaffected)
+
+                        '========================================
+                        ' Establish optional Part.Features
+                        ' membership.
+                        '========================================
+
+                        If part.Features IsNot Nothing AndAlso
+                        Not Object.ReferenceEquals(
+                            part.Features,
+                            mm.ManufacturingGeometry) Then
+
+                            part.Features.AddRange(
+                            mm.ManufacturingGeometry)
+
+                        End If
+
+                        '========================================
+                        ' Establish WorkZone assignments.
+                        '========================================
+
+                        If assigned Then
+
+                            mm.WorkZoneAssignments.Add(
+                            New MM3WorkZoneAssignment With {
+                                .Entity = firstContour,
+                                .WorkZoneIndex = 0
+                            })
+
+                            If independent Then
+
+                                mm.WorkZoneAssignments.Add(
+                                New MM3WorkZoneAssignment With {
+                                    .Entity = secondContour,
+                                    .WorkZoneIndex = 0
+                                })
+
+                            End If
+
+                        End If
+
+                        '========================================
+                        ' Capture original model state.
+                        '========================================
+
+                        Dim manufacturingCollection =
+                        mm.ManufacturingGeometry
+
+                        Dim assignmentCollection =
+                        mm.WorkZoneAssignments
+
+                        Dim originalFeatures =
+                        mm.ManufacturingGeometry.ToList()
+
+                        Dim originalAssignments =
+                        mm.WorkZoneAssignments.ToList()
+
+                        Dim originalFirstPath =
+                        firstContour.Path
+
+                        Dim originalSecondPath =
+                        secondContour.Path
+
+                        Dim originalFirstSegments =
+                        originalFirstPath.Segments.ToList()
+
+                        Dim originalSecondSegments =
+                        originalSecondPath.Segments.ToList()
+
+                        Dim originalIDs =
+                        originalFeatures.Select(
+                            Function(feature) feature.ID).ToArray()
+
+                        Dim originalPartFeatures =
+                        If(part.Features Is Nothing,
+                           Nothing,
+                           part.Features.ToList())
+
+                        Dim originalStateIntact As Func(Of Boolean) =
+                        Function() As Boolean
+
+                            Return Object.ReferenceEquals(
+                                mm.ManufacturingGeometry,
+                                manufacturingCollection) AndAlso
+                                Object.ReferenceEquals(
+                                    mm.WorkZoneAssignments,
+                                    assignmentCollection) AndAlso
+                                mm.ManufacturingGeometry.SequenceEqual(
+                                    originalFeatures) AndAlso
+                                mm.WorkZoneAssignments.SequenceEqual(
+                                    originalAssignments) AndAlso
+                                Object.ReferenceEquals(
+                                    firstContour.Path,
+                                    originalFirstPath) AndAlso
+                                Object.ReferenceEquals(
+                                    secondContour.Path,
+                                    originalSecondPath) AndAlso
+                                firstContour.Path.Segments.SequenceEqual(
+                                    originalFirstSegments) AndAlso
+                                secondContour.Path.Segments.SequenceEqual(
+                                    originalSecondSegments) AndAlso
+                                Object.ReferenceEquals(
+                                    unaffected.Path,
+                                    unaffectedPath) AndAlso
+                                mm.ManufacturingGeometry.Select(
+                                    Function(feature) feature.ID).
+                                    SequenceEqual(originalIDs) AndAlso
+                                (part.Features Is Nothing OrElse
+                                 part.Features.SequenceEqual(
+                                     originalPartFeatures))
+
+                        End Function
+
+                        '========================================
+                        ' Establish selection and expected
+                        ' traversal geometry.
+                        '========================================
+
+                        Dim incomingContour As ContourFeature =
+                        firstContour
+
+                        Dim outgoingContour As ContourFeature =
+                        secondContour
+
+                        Dim incomingIndex As Integer = 0
+
+                        Dim outgoingIndex As Integer =
+                        If(independent, 0, 1)
+
+                        Dim incomingPick As New PointD(5.0R, 0.0R)
+                        Dim outgoingPick As New PointD(10.0R, 5.0R)
+
+                        Dim expectedStart As New PointD(8.0R, 0.0R)
+                        Dim expectedEnd As New PointD(10.0R, 2.0R)
+
+                        Dim expectedCenter As PointD =
+                        If(negativeRadius,
+                           New PointD(10.0R, 0.0R),
+                           New PointD(8.0R, 2.0R))
+
+                        If closingJunction Then
+
+                            incomingIndex = 3
+                            outgoingIndex = 0
+
+                            incomingPick = New PointD(0.0R, 5.0R)
+                            outgoingPick = New PointD(5.0R, 0.0R)
+
+                            expectedStart = New PointD(0.0R, 2.0R)
+                            expectedEnd = New PointD(2.0R, 0.0R)
+
+                            expectedCenter =
+                            If(negativeRadius,
+                               New PointD(0.0R, 0.0R),
+                               New PointD(2.0R, 2.0R))
+
+                        End If
+
+                        Dim selectedFirst As ContourFeature =
+                        If(reverseSelection,
+                           outgoingContour,
+                           incomingContour)
+
+                        Dim selectedSecond As ContourFeature =
+                        If(reverseSelection,
+                           incomingContour,
+                           outgoingContour)
+
+                        Dim selectedFirstIndex As Integer =
+                        If(reverseSelection,
+                           outgoingIndex,
+                           incomingIndex)
+
+                        Dim selectedSecondIndex As Integer =
+                        If(reverseSelection,
+                           incomingIndex,
+                           outgoingIndex)
+
+                        Dim selectedFirstPick As PointD =
+                        If(reverseSelection,
+                           outgoingPick,
+                           incomingPick)
+
+                        Dim selectedSecondPick As PointD =
+                        If(reverseSelection,
+                           incomingPick,
+                           outgoingPick)
+
+                        '========================================
+                        ' TEST 1 - Preview preparation.
+                        '========================================
+
+                        Dim firstReplacement As IPathSegment = Nothing
+                        Dim secondReplacement As IPathSegment = Nothing
+                        Dim proposedFillet As ArcSegment2D = Nothing
+
+                        Dim prepared As Boolean =
+                        TryPrepareManufacturingFilletForModel(
+                            sheet,
+                            selectedFirst,
+                            selectedFirstIndex,
+                            selectedFirstPick,
+                            selectedSecond,
+                            selectedSecondIndex,
+                            selectedSecondPick,
+                            signedRadius,
+                            tolerance,
+                            firstReplacement,
+                            secondReplacement,
+                            proposedFillet)
+
+                        check(
+                        prepared AndAlso
+                        proposedFillet IsNot Nothing,
+                        testName & " | Preview accepted")
+
+                        '========================================
+                        ' TEST 2 - Preview has no side effects.
+                        '========================================
+
+                        check(
+                        originalStateIntact() AndAlso
+                        history.UndoCount = 0 AndAlso
+                        history.RedoCount = 0,
+                        testName & " | Preview read-only")
+
+                        '========================================
+                        ' TEST 3 - Actual model transaction.
+                        '========================================
+
+                        Dim succeeded As Boolean =
+                        FilletManufacturingGeometryWithUndo(
+                            history,
+                            sheet,
+                            selectedFirst,
+                            selectedFirstIndex,
+                            selectedFirstPick,
+                            selectedSecond,
+                            selectedSecondIndex,
+                            selectedSecondPick,
+                            signedRadius,
+                            tolerance)
+
+                        check(
+                        succeeded,
+                        testName & " | Accept succeeds")
+
+                        If Not succeeded Then Continue For
+
+                        '========================================
+                        ' TEST 4 - Feature ownership.
+                        '========================================
+
+                        Dim expectedFeatureCount As Integer =
+                        originalFeatures.Count +
+                        If(independent, 1, 0)
+
+                        check(
+                        mm.ManufacturingGeometry.Count =
+                            expectedFeatureCount AndAlso
+                        mm.ManufacturingGeometry.
+                            Take(originalFeatures.Count).
+                            SequenceEqual(originalFeatures),
+                        testName & " | Feature ownership")
+
+                        Dim filletContour As ContourFeature =
+                        firstContour
+
+                        Dim filletIndex As Integer =
+                        If(closingJunction, 4, 1)
+
+                        If independent Then
+
+                            filletContour =
+                            TryCast(
+                                mm.ManufacturingGeometry.
+                                    LastOrDefault(),
+                                ContourFeature)
+
+                            filletIndex = 0
+
+                        End If
+
+                        If filletContour Is Nothing OrElse
+                        filletContour.Path Is Nothing Then
+
+                            check(False,
+                            testName & " | Missing Fillet contour")
+
+                            Continue For
+
+                        End If
+
+                        Dim resultSegments =
+                        filletContour.Path.Segments.ToList()
+
+                        '========================================
+                        ' TEST 5 - Segment count.
+                        '========================================
+
+                        Dim expectedSegmentCount As Integer =
+                        If(independent,
+                           1,
+                           originalFirstSegments.Count + 1)
+
+                        check(
+                        resultSegments.Count =
+                            expectedSegmentCount,
+                        testName & " | Segment count")
+
+                        If filletIndex >= resultSegments.Count Then
+
+                            check(False,
+                            testName & " | Missing Fillet segment")
+
+                            Continue For
+
+                        End If
+
+                        Dim actualFillet As ArcSegment2D =
+                        TryCast(
+                            resultSegments(filletIndex),
+                            ArcSegment2D)
+
+                        '========================================
+                        ' TEST 6 - Expected Fillet geometry.
+                        '========================================
+
+                        check(
+                        actualFillet IsNot Nothing AndAlso
+                        Math.Abs(actualFillet.Radius -
+                                 radius) <= tolerance AndAlso
+                        ArePartFilletPointsCoincident(
+                            actualFillet.CenterD,
+                            expectedCenter,
+                            tolerance) AndAlso
+                        ArePartFilletPointsCoincident(
+                            actualFillet.StartPointD,
+                            expectedStart,
+                            tolerance) AndAlso
+                        ArePartFilletPointsCoincident(
+                            actualFillet.EndPointD,
+                            expectedEnd,
+                            tolerance) AndAlso
+                        actualFillet.IsClockwise = negativeRadius,
+                        testName & " | Fillet geometry")
+
+                        '========================================
+                        ' TEST 7 - Preview matches accepted arc.
+                        '========================================
+
+                        check(
+                        proposedFillet IsNot Nothing AndAlso
+                        actualFillet IsNot Nothing AndAlso
+                        ArePartFilletPointsCoincident(
+                            proposedFillet.CenterD,
+                            actualFillet.CenterD,
+                            tolerance) AndAlso
+                        ArePartFilletPointsCoincident(
+                            proposedFillet.StartPointD,
+                            actualFillet.StartPointD,
+                            tolerance) AndAlso
+                        ArePartFilletPointsCoincident(
+                            proposedFillet.EndPointD,
+                            actualFillet.EndPointD,
+                            tolerance) AndAlso
+                        Math.Abs(
+                            proposedFillet.Radius -
+                            actualFillet.Radius) <= tolerance AndAlso
+                        proposedFillet.IsClockwise =
+                            actualFillet.IsClockwise,
+                        testName & " | Preview matches Accept")
+
+                        '========================================
+                        ' TEST 8 - Manufacturing properties.
+                        '========================================
+
+                        check(
+                        filletContour.FeatureType =
+                            MachiningFeatureType.Profile AndAlso
+                        filletContour.ToolSetupMemberID = 37 AndAlso
+                        filletContour.OverLap = 0.125R AndAlso
+                        filletContour.DOff = 0 AndAlso
+                        Object.Equals(
+                            filletContour.ToolIndexAngle,
+                            45.0R) AndAlso
+                        filletContour.Description =
+                            "Fillet Transaction Test",
+                        testName & " | Manufacturing properties")
+
+                        '========================================
+                        ' TEST 9 - Closure preservation.
+                        '========================================
+
+                        check(
+                        filletContour.IsLogicallyClosed =
+                            originallyClosed AndAlso
+                        IsManufacturingPathLogicallyClosed(
+                            filletContour.Path,
+                            tolerance) = originallyClosed,
+                        testName & " | Closure preserved")
+
+                        '========================================
+                        ' TEST 10 - Entity identity.
+                        '========================================
+
+                        check(
+                        originalFeatures.Select(
+                            Function(feature) feature.ID).
+                            SequenceEqual(originalIDs) AndAlso
+                        If(independent,
+                           Not originalIDs.Contains(
+                               filletContour.ID) AndAlso
+                           filletContour.ID > 0,
+                           Object.ReferenceEquals(
+                               firstContour,
+                               filletContour)),
+                        testName & " | Feature identities")
+
+                        '========================================
+                        ' TEST 11 - WorkZone assignment.
+                        '========================================
+
+                        Dim actualZone As Integer? = Nothing
+
+                        Dim expectedAssignmentCount As Integer =
+                        originalAssignments.Count +
+                        If(assigned AndAlso independent, 1, 0)
+
+                        check(
+                        TryGetManufacturingFilletWorkZone(
+                            sheet,
+                            filletContour,
+                            actualZone) AndAlso
+                        actualZone.HasValue = assigned AndAlso
+                        (Not assigned OrElse
+                         actualZone.GetValueOrDefault() = 0) AndAlso
+                        mm.WorkZoneAssignments.Count =
+                            expectedAssignmentCount AndAlso
+                        mm.WorkZoneAssignments.
+                            Take(originalAssignments.Count).
+                            SequenceEqual(originalAssignments),
+                        testName & " | WorkZone preservation")
+
+                        '========================================
+                        ' TEST 12 - Unaffected geometry.
+                        '========================================
+
+                        Dim unaffectedGeometryIntact As Boolean =
+                        Object.ReferenceEquals(
+                            unaffected.Path,
+                            unaffectedPath)
+
+                        If originallyClosed AndAlso
+                        resultSegments.Count = 5 Then
+
+                            If closingJunction Then
+
+                                unaffectedGeometryIntact =
+                                unaffectedGeometryIntact AndAlso
+                                Object.ReferenceEquals(
+                                    resultSegments(1),
+                                    right) AndAlso
+                                Object.ReferenceEquals(
+                                    resultSegments(2),
+                                    top)
+
+                            Else
+
+                                unaffectedGeometryIntact =
+                                unaffectedGeometryIntact AndAlso
+                                Object.ReferenceEquals(
+                                    resultSegments(3),
+                                    top) AndAlso
+                                Object.ReferenceEquals(
+                                    resultSegments(4),
+                                    left)
+
+                            End If
+
+                        End If
+
+                        check(
+                        unaffectedGeometryIntact AndAlso
+                        part.Geometry.Count = 0 AndAlso
+                        part.GeoProfiles.Count = 0 AndAlso
+                        (part.Features Is Nothing OrElse
+                         part.Features.SequenceEqual(
+                             mm.ManufacturingGeometry)),
+                        testName & " | Unaffected geometry")
+
+                        '========================================
+                        ' Capture accepted model state.
+                        '========================================
+
+                        Dim acceptedFirstPath =
+                        firstContour.Path
+
+                        Dim acceptedSecondPath =
+                        secondContour.Path
+
+                        Dim acceptedFilletPath =
+                        filletContour.Path
+
+                        Dim acceptedFeatures =
+                        mm.ManufacturingGeometry.ToList()
+
+                        Dim acceptedAssignments =
+                        mm.WorkZoneAssignments.ToList()
+
+                        '========================================
+                        ' TEST 13 - History transaction.
+                        '========================================
+
+                        check(
+                        history.UndoCount = 1 AndAlso
+                        history.RedoCount = 0,
+                        testName & " | One history entry")
+
+                        '========================================
+                        ' TEST 14 - Undo.
+                        '========================================
+
+                        check(
+                        history.Undo() AndAlso
+                        originalStateIntact() AndAlso
+                        history.UndoCount = 0 AndAlso
+                        history.RedoCount = 1,
+                        testName & " | Undo restores original model")
+
+                        '========================================
+                        ' TEST 15 - Redo.
+                        '========================================
+
+                        check(
+                        history.Redo() AndAlso
+                        mm.ManufacturingGeometry.SequenceEqual(
+                            acceptedFeatures) AndAlso
+                        mm.WorkZoneAssignments.SequenceEqual(
+                            acceptedAssignments) AndAlso
+                        Object.ReferenceEquals(
+                            firstContour.Path,
+                            acceptedFirstPath) AndAlso
+                        Object.ReferenceEquals(
+                            secondContour.Path,
+                            acceptedSecondPath) AndAlso
+                        Object.ReferenceEquals(
+                            filletContour.Path,
+                            acceptedFilletPath) AndAlso
+                        history.UndoCount = 1 AndAlso
+                        history.RedoCount = 0 AndAlso
+                        (part.Features Is Nothing OrElse
+                         part.Features.SequenceEqual(
+                             mm.ManufacturingGeometry)),
+                        testName & " | Redo restores accepted model")
+
+                    Next
+
+                Next
+
+            Next
+
+        Next
+
+        Debug.WriteLine(
+        "--------------------------------------------")
+
+        Debug.WriteLine(
+        $"MFG FILLET CONFIGURATIONS: {configurations}")
+
+        Debug.WriteLine(
+        $"MFG FILLET PASSED: {passed}")
+
+        Debug.WriteLine(
+        $"MFG FILLET FAILED: {failed}")
+
+        Debug.WriteLine(
+        $"MFG FILLET TOTAL:  {passed + failed}")
+
+        Debug.WriteLine(
+        "============================================")
+
+    End Sub
+
+    Public Sub TestFilletManufacturingRejectionIntegrity()
+
+        Const tolerance As Double = 0.000000001R
+        Const radius As Double = 2.0R
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+        Dim configurations As Integer = 0
+
+        Dim check As Action(Of Boolean, String) =
+        Sub(condition As Boolean, description As String)
+
+            If condition Then
+                passed += 1
+            Else
+                failed += 1
+
+                Debug.WriteLine(
+                    "MFG FILLET REJECTION FAILED: " &
+                    description)
+            End If
+
+        End Sub
+
+        Debug.WriteLine(
+        "============================================")
+
+        Debug.WriteLine(
+        "FILLET MANUFACTURING - REJECTION AND RECOVERY")
+
+        Debug.WriteLine(
+        "============================================")
+
+        For configuration As Integer = 1 To 11
+
+            For Each negativeRadius As Boolean In
+            New Boolean() {False, True}
+
+                For Each reverseSelection As Boolean In
+                New Boolean() {False, True}
+
+                    configurations += 1
+
+                    Dim signedRadius As Double =
+                    If(negativeRadius, -radius, radius)
+
+                    Dim testName As String =
+                    Choose(
+                        configuration,
+                        "MR1 - Tool mismatch",
+                        "MR2 - OverLap mismatch",
+                        "MR3 - ToolIndexAngle mismatch",
+                        "MR4 - Different WorkZones",
+                        "MR5 - Assigned/Unassigned",
+                        "MR6 - Protected connection",
+                        "MR7 - Zero radius",
+                        "MR8 - Invalid numeric radius",
+                        "MR9 - Invalid segment index",
+                        "MR10 - Duplicate selection",
+                        "MR11 - Foreign contour").ToString() &
+                    $" | Radius={signedRadius}" &
+                    $" | Reverse={reverseSelection}"
+
+                    '============================================
+                    ' Establish independent production model.
+                    '============================================
+
+                    Dim sheet As New JobSheet()
+                    Dim part As New Part()
+                    Dim mm As MM3 =
+                    sheet.ManufacturingModel
+
+                    Dim history As New UndoRedoHistory()
+
+                    sheet.Parts.Add(part)
+
+                    sheet.WorkZones.Add(
+                    New WorkZone With {.Index = 0})
+
+                    sheet.WorkZones.Add(
+                    New WorkZone With {.Index = 1})
+
+                    mm.WorkZones = sheet.WorkZones
+
+                    '============================================
+                    ' Establish valid source geometry.
+                    '============================================
+
+                    Dim p1 As New PointD(0.0R, 0.0R)
+                    Dim p2 As New PointD(10.0R, 0.0R)
+                    Dim p3 As New PointD(10.0R, 10.0R)
+
+                    Dim firstPath As New Path2D()
+                    Dim secondPath As New Path2D()
+
+                    Dim firstLine As New LineSegment2D(p1, p2)
+                    Dim secondLine As New LineSegment2D(p2, p3)
+
+                    firstPath.Add(firstLine)
+                    secondPath.Add(secondLine)
+
+                    Dim firstContour As New ContourFeature With {
+                    .ID = 10,
+                    .Description = "Rejection Integrity Test",
+                    .FeatureType = MachiningFeatureType.Profile,
+                    .ToolSetupMemberID = 37,
+                    .OverLap = 0.125R,
+                    .DOff = 0,
+                    .ToolIndexAngle = 45.0R,
+                    .Path = firstPath,
+                    .IsLogicallyClosed = False
+                }
+
+                    Dim secondContour As New ContourFeature With {
+                    .ID = 20,
+                    .Description = firstContour.Description,
+                    .FeatureType = firstContour.FeatureType,
+                    .ToolSetupMemberID = firstContour.ToolSetupMemberID,
+                    .OverLap = firstContour.OverLap,
+                    .DOff = firstContour.DOff,
+                    .ToolIndexAngle = firstContour.ToolIndexAngle,
+                    .Path = secondPath,
+                    .IsLogicallyClosed = False
+                }
+
+                    mm.ManufacturingGeometry.Add(firstContour)
+                    mm.ManufacturingGeometry.Add(secondContour)
+
+                    Dim independentPartFeatures As Boolean =
+                    part.Features IsNot Nothing AndAlso
+                    Not Object.ReferenceEquals(
+                        part.Features,
+                        mm.ManufacturingGeometry)
+
+                    If independentPartFeatures Then
+
+                        part.Features.Add(firstContour)
+                        part.Features.Add(secondContour)
+
+                    End If
+
+                    Dim firstAssignment As New MM3WorkZoneAssignment With {
+                    .Entity = firstContour,
+                    .WorkZoneIndex = 0
+                }
+
+                    Dim secondAssignment As New MM3WorkZoneAssignment With {
+                    .Entity = secondContour,
+                    .WorkZoneIndex = 0
+                }
+
+                    mm.WorkZoneAssignments.Add(firstAssignment)
+                    mm.WorkZoneAssignments.Add(secondAssignment)
+
+                    Dim firstPick As New PointD(5.0R, 0.0R)
+                    Dim secondPick As New PointD(10.0R, 5.0R)
+
+                    Dim selectedFirst As ContourFeature =
+                    If(reverseSelection,
+                       secondContour,
+                       firstContour)
+
+                    Dim selectedSecond As ContourFeature =
+                    If(reverseSelection,
+                       firstContour,
+                       secondContour)
+
+                    Dim selectedFirstPick As PointD =
+                    If(reverseSelection,
+                       secondPick,
+                       firstPick)
+
+                    Dim selectedSecondPick As PointD =
+                    If(reverseSelection,
+                       firstPick,
+                       secondPick)
+
+                    '============================================
+                    ' TEST 1 - Establish valid history.
+                    '============================================
+
+                    Dim succeeded As Boolean =
+                    FilletManufacturingGeometryWithUndo(
+                        history,
+                        sheet,
+                        selectedFirst,
+                        0,
+                        selectedFirstPick,
+                        selectedSecond,
+                        0,
+                        selectedSecondPick,
+                        signedRadius,
+                        tolerance)
+
+                    check(
+                    succeeded AndAlso
+                    mm.ManufacturingGeometry.Count = 3 AndAlso
+                    history.UndoCount = 1 AndAlso
+                    history.RedoCount = 0,
+                    testName & " | Establish valid history")
+
+                    If Not succeeded OrElse
+                    mm.ManufacturingGeometry.Count <> 3 Then
+
+                        Continue For
+
+                    End If
+
+                    Dim acceptedFeatures =
+                    mm.ManufacturingGeometry.ToList()
+
+                    Dim acceptedAssignments =
+                    mm.WorkZoneAssignments.ToList()
+
+                    Dim acceptedFirstPath =
+                    firstContour.Path
+
+                    Dim acceptedSecondPath =
+                    secondContour.Path
+
+                    Dim acceptedFillet As ContourFeature =
+                    TryCast(
+                        mm.ManufacturingGeometry.Last(),
+                        ContourFeature)
+
+                    If acceptedFillet Is Nothing Then
+
+                        check(False,
+                        testName & " | Missing accepted Fillet")
+
+                        Continue For
+
+                    End If
+
+                    Dim acceptedFilletPath =
+                    acceptedFillet.Path
+
+                    Dim acceptedFilletID As Integer =
+                    acceptedFillet.ID
+
+                    '============================================
+                    ' TEST 2 - Establish available Redo.
+                    '============================================
+
+                    Dim undone As Boolean = history.Undo()
+
+                    check(
+                    undone AndAlso
+                    mm.ManufacturingGeometry.Count = 2 AndAlso
+                    mm.WorkZoneAssignments.Count = 2 AndAlso
+                    Object.ReferenceEquals(
+                        firstContour.Path,
+                        firstPath) AndAlso
+                    Object.ReferenceEquals(
+                        secondContour.Path,
+                        secondPath) AndAlso
+                    history.UndoCount = 0 AndAlso
+                    history.RedoCount = 1,
+                    testName & " | Undo establishes Redo")
+
+                    If Not undone Then Continue For
+
+                    '============================================
+                    ' Introduce one rejection condition.
+                    '============================================
+
+                    Dim invalidSecond As ContourFeature =
+                    secondContour
+
+                    Dim invalidSecondIndex As Integer = 0
+
+                    Dim invalidSecondPick As PointD =
+                    secondPick
+
+                    Dim invalidRadius As Double =
+                    signedRadius
+
+                    Dim protectedContour As ContourFeature =
+                    Nothing
+
+                    Select Case configuration
+
+                        Case 1
+
+                            secondContour.ToolSetupMemberID = 38
+
+                        Case 2
+
+                            secondContour.OverLap = 0.25R
+
+                        Case 3
+
+                            secondContour.ToolIndexAngle = 90.0R
+
+                        Case 4
+
+                            secondAssignment.WorkZoneIndex = 1
+
+                        Case 5
+
+                            mm.WorkZoneAssignments.Remove(
+                            secondAssignment)
+
+                        Case 6
+
+                            Dim protectedPath As New Path2D()
+
+                            protectedPath.Add(
+                            New LineSegment2D(
+                                p2,
+                                New PointD(12.0R, -2.0R)))
+
+                            protectedContour =
+                            New ContourFeature With {
+                                .ID = 99,
+                                .FeatureType = firstContour.FeatureType,
+                                .ToolSetupMemberID = firstContour.ToolSetupMemberID,
+                                .OverLap = firstContour.OverLap,
+                                .DOff = firstContour.DOff,
+                                .ToolIndexAngle = firstContour.ToolIndexAngle,
+                                .Path = protectedPath
+                            }
+
+                            mm.ManufacturingGeometry.Add(
+                            protectedContour)
+
+                            If independentPartFeatures Then
+
+                                part.Features.Add(
+                                protectedContour)
+
+                            End If
+
+                        Case 7
+
+                            invalidRadius = 0.0R
+
+                        Case 8
+
+                            invalidRadius = Double.NaN
+
+                        Case 9
+
+                            invalidSecondIndex = 1
+
+                        Case 10
+
+                            invalidSecond = firstContour
+                            invalidSecondPick = firstPick
+
+                        Case 11
+
+                            invalidSecond =
+                            New ContourFeature With {
+                                .ID = 99,
+                                .Description = secondContour.Description,
+                                .FeatureType = secondContour.FeatureType,
+                                .ToolSetupMemberID = secondContour.ToolSetupMemberID,
+                                .OverLap = secondContour.OverLap,
+                                .DOff = secondContour.DOff,
+                                .ToolIndexAngle = secondContour.ToolIndexAngle,
+                                .Path = secondPath,
+                                .IsLogicallyClosed = False
+                            }
+
+                    End Select
+
+                    Dim rejectedFirst As ContourFeature =
+                    If(reverseSelection,
+                       invalidSecond,
+                       firstContour)
+
+                    Dim rejectedSecond As ContourFeature =
+                    If(reverseSelection,
+                       firstContour,
+                       invalidSecond)
+
+                    Dim rejectedFirstIndex As Integer =
+                    If(reverseSelection,
+                       invalidSecondIndex,
+                       0)
+
+                    Dim rejectedSecondIndex As Integer =
+                    If(reverseSelection,
+                       0,
+                       invalidSecondIndex)
+
+                    Dim rejectedFirstPick As PointD =
+                    If(reverseSelection,
+                       invalidSecondPick,
+                       firstPick)
+
+                    Dim rejectedSecondPick As PointD =
+                    If(reverseSelection,
+                       firstPick,
+                       invalidSecondPick)
+
+                    '============================================
+                    ' Capture model state immediately before
+                    ' the rejected operation.
+                    '============================================
+
+                    Dim manufacturingCollection =
+                    mm.ManufacturingGeometry
+
+                    Dim assignmentCollection =
+                    mm.WorkZoneAssignments
+
+                    Dim rejectedFeatures =
+                    mm.ManufacturingGeometry.ToList()
+
+                    Dim rejectedAssignments =
+                    mm.WorkZoneAssignments.ToList()
+
+                    Dim rejectedIDs =
+                    rejectedFeatures.Select(
+                        Function(feature) feature.ID).ToArray()
+
+                    Dim rejectedZones =
+                    rejectedAssignments.Select(
+                        Function(a) a.WorkZoneIndex).ToArray()
+
+                    Dim rejectedPartFeatures =
+                    If(part.Features Is Nothing,
+                       Nothing,
+                       part.Features.ToList())
+
+                    Dim rejectedTool =
+                    secondContour.ToolSetupMemberID
+
+                    Dim rejectedOverLap =
+                    secondContour.OverLap
+
+                    Dim rejectedToolAngle =
+                    secondContour.ToolIndexAngle
+
+                    Dim rejectedStateIntact As Func(Of Boolean) =
+                    Function() As Boolean
+
+                        Return Object.ReferenceEquals(
+                            mm.ManufacturingGeometry,
+                            manufacturingCollection) AndAlso
+                            Object.ReferenceEquals(
+                                mm.WorkZoneAssignments,
+                                assignmentCollection) AndAlso
+                            mm.ManufacturingGeometry.SequenceEqual(
+                                rejectedFeatures) AndAlso
+                            mm.ManufacturingGeometry.Select(
+                                Function(feature) feature.ID).
+                                SequenceEqual(rejectedIDs) AndAlso
+                            mm.WorkZoneAssignments.SequenceEqual(
+                                rejectedAssignments) AndAlso
+                            mm.WorkZoneAssignments.Select(
+                                Function(a) a.WorkZoneIndex).
+                                SequenceEqual(rejectedZones) AndAlso
+                            Object.ReferenceEquals(
+                                firstContour.Path,
+                                firstPath) AndAlso
+                            Object.ReferenceEquals(
+                                secondContour.Path,
+                                secondPath) AndAlso
+                            firstPath.Segments.SequenceEqual(
+                                New IPathSegment() {firstLine}) AndAlso
+                            secondPath.Segments.SequenceEqual(
+                                New IPathSegment() {secondLine}) AndAlso
+                            firstContour.ToolSetupMemberID = 37 AndAlso
+                            firstContour.OverLap = 0.125R AndAlso
+                            Object.Equals(
+                                firstContour.ToolIndexAngle,
+                                45.0R) AndAlso
+                            secondContour.ToolSetupMemberID =
+                                rejectedTool AndAlso
+                            secondContour.OverLap =
+                                rejectedOverLap AndAlso
+                            Object.Equals(
+                                secondContour.ToolIndexAngle,
+                                rejectedToolAngle) AndAlso
+                            firstContour.DOff = 0 AndAlso
+                            secondContour.DOff = 0 AndAlso
+                            part.Geometry.Count = 0 AndAlso
+                            part.GeoProfiles.Count = 0 AndAlso
+                            (part.Features Is Nothing OrElse
+                             part.Features.SequenceEqual(
+                                 rejectedPartFeatures)) AndAlso
+                            history.UndoCount = 0 AndAlso
+                            history.RedoCount = 1
+
+                    End Function
+
+                    '============================================
+                    ' TEST 3 - Preview must reject.
+                    '============================================
+
+                    Dim firstReplacement As IPathSegment = Nothing
+                    Dim secondReplacement As IPathSegment = Nothing
+                    Dim proposedFillet As ArcSegment2D = Nothing
+
+                    Dim prepared As Boolean =
+                    TryPrepareManufacturingFilletForModel(
+                        sheet,
+                        rejectedFirst,
+                        rejectedFirstIndex,
+                        rejectedFirstPick,
+                        rejectedSecond,
+                        rejectedSecondIndex,
+                        rejectedSecondPick,
+                        invalidRadius,
+                        tolerance,
+                        firstReplacement,
+                        secondReplacement,
+                        proposedFillet)
+
+                    check(
+                    Not prepared AndAlso
+                    firstReplacement Is Nothing AndAlso
+                    secondReplacement Is Nothing AndAlso
+                    proposedFillet Is Nothing,
+                    testName & " | Preview rejected")
+
+                    '============================================
+                    ' TEST 4 - Preview rejection integrity.
+                    '============================================
+
+                    check(
+                    rejectedStateIntact(),
+                    testName & " | Preview rejection integrity")
+
+                    '============================================
+                    ' TEST 5 - Accept must independently reject.
+                    '============================================
+
+                    Dim invalidCommit As Boolean =
+                    FilletManufacturingGeometryWithUndo(
+                        history,
+                        sheet,
+                        rejectedFirst,
+                        rejectedFirstIndex,
+                        rejectedFirstPick,
+                        rejectedSecond,
+                        rejectedSecondIndex,
+                        rejectedSecondPick,
+                        invalidRadius,
+                        tolerance)
+
+                    check(
+                    Not invalidCommit,
+                    testName & " | Accept rejected")
+
+                    '============================================
+                    ' TEST 6 - Rejection must preserve the model
+                    ' and existing Redo transaction.
+                    '============================================
+
+                    check(
+                    rejectedStateIntact(),
+                    testName & " | Accept rejection integrity")
+
+                    '============================================
+                    ' Remove the test-only rejection condition.
+                    '============================================
+
+                    secondContour.ToolSetupMemberID = 37
+                    secondContour.OverLap = 0.125R
+                    secondContour.ToolIndexAngle = 45.0R
+
+                    secondAssignment.WorkZoneIndex = 0
+
+                    If Not mm.WorkZoneAssignments.Contains(
+                    secondAssignment) Then
+
+                        mm.WorkZoneAssignments.Add(
+                        secondAssignment)
+
+                    End If
+
+                    If protectedContour IsNot Nothing Then
+
+                        mm.ManufacturingGeometry.Remove(
+                        protectedContour)
+
+                        If independentPartFeatures Then
+
+                            part.Features.Remove(
+                            protectedContour)
+
+                        End If
+
+                    End If
+
+                    '============================================
+                    ' TEST 7 - Valid preview recovery.
+                    '============================================
+
+                    firstReplacement = Nothing
+                    secondReplacement = Nothing
+                    proposedFillet = Nothing
+
+                    Dim recovered As Boolean =
+                    TryPrepareManufacturingFilletForModel(
+                        sheet,
+                        selectedFirst,
+                        0,
+                        selectedFirstPick,
+                        selectedSecond,
+                        0,
+                        selectedSecondPick,
+                        signedRadius,
+                        tolerance,
+                        firstReplacement,
+                        secondReplacement,
+                        proposedFillet)
+
+                    check(
+                    recovered AndAlso
+                    firstReplacement IsNot Nothing AndAlso
+                    secondReplacement IsNot Nothing AndAlso
+                    proposedFillet IsNot Nothing AndAlso
+                    mm.ManufacturingGeometry.Count = 2 AndAlso
+                    mm.WorkZoneAssignments.Count = 2 AndAlso
+                    Object.ReferenceEquals(
+                        firstContour.Path,
+                        firstPath) AndAlso
+                    Object.ReferenceEquals(
+                        secondContour.Path,
+                        secondPath) AndAlso
+                    history.UndoCount = 0 AndAlso
+                    history.RedoCount = 1,
+                    testName & " | Valid preview recovery")
+
+                    '============================================
+                    ' TEST 8 - Existing Redo remains operational.
+                    '============================================
+
+                    check(
+                    history.Redo(),
+                    testName & " | Existing Redo succeeds")
+
+                    '============================================
+                    ' TEST 9 - Accepted model restored exactly
+                    ' by the original Redo transaction.
+                    '============================================
+
+                    check(
+                    mm.ManufacturingGeometry.SequenceEqual(
+                        acceptedFeatures) AndAlso
+                    mm.WorkZoneAssignments.SequenceEqual(
+                        acceptedAssignments) AndAlso
+                    Object.ReferenceEquals(
+                        firstContour.Path,
+                        acceptedFirstPath) AndAlso
+                    Object.ReferenceEquals(
+                        secondContour.Path,
+                        acceptedSecondPath) AndAlso
+                    Object.ReferenceEquals(
+                        acceptedFillet.Path,
+                        acceptedFilletPath) AndAlso
+                    acceptedFillet.ID = acceptedFilletID AndAlso
+                    acceptedFillet.ToolSetupMemberID = 37 AndAlso
+                    acceptedFillet.OverLap = 0.125R AndAlso
+                    acceptedFillet.DOff = 0 AndAlso
+                    Object.Equals(
+                        acceptedFillet.ToolIndexAngle,
+                        45.0R) AndAlso
+                    history.UndoCount = 1 AndAlso
+                    history.RedoCount = 0 AndAlso
+                    (part.Features Is Nothing OrElse
+                     part.Features.SequenceEqual(
+                         mm.ManufacturingGeometry)),
+                    testName & " | Accepted model restored")
+
+                Next
+
+            Next
+
+        Next
+
+        Debug.WriteLine(
+        "--------------------------------------------")
+
+        Debug.WriteLine(
+        $"MFG REJECTION CONFIGURATIONS: {configurations}")
+
+        Debug.WriteLine(
+        $"MFG REJECTION PASSED: {passed}")
+
+        Debug.WriteLine(
+        $"MFG REJECTION FAILED: {failed}")
+
+        Debug.WriteLine(
+        $"MFG REJECTION TOTAL:  {passed + failed}")
+
+        Debug.WriteLine(
+        "============================================")
+
+    End Sub
+
+
+    Public Sub TestFilletNegativeRadius()
+
+        Const tolerance As Double = 0.000000001R
+        Const radians As Double = Math.PI / 180.0R
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+        Dim configurations As Integer = 0
+
+        Dim check As Action(Of Boolean, String) =
+            Sub(condition As Boolean, description As String)
+
+                If condition Then
+                    passed += 1
+                Else
+                    failed += 1
+
+                    Debug.WriteLine(
+                        "NEGATIVE RADIUS FAILED: " & description)
+                End If
+
+            End Sub
+
+        '====================================================
+        ' Compare replacement segments returned for positive
+        ' and negative radii.
+        '====================================================
+
+        Dim segmentsEqual As Func(
+            Of IPathSegment, IPathSegment, Boolean) =
+            Function(first As IPathSegment,
+                     second As IPathSegment) As Boolean
+
+                If first Is Nothing OrElse
+                    second Is Nothing Then Return False
+
+                If first.GetType() IsNot
+                    second.GetType() Then Return False
+
+                If Not ArePartFilletPointsCoincident(
+                    first.StartPointD,
+                    second.StartPointD,
+                    tolerance) Then Return False
+
+                If Not ArePartFilletPointsCoincident(
+                    first.EndPointD,
+                    second.EndPointD,
+                    tolerance) Then Return False
+
+                If Math.Abs(first.Length - second.Length) >
+                    tolerance Then Return False
+
+                If TypeOf first Is ArcSegment2D Then
+
+                    Dim firstArc As ArcSegment2D =
+                        DirectCast(first, ArcSegment2D)
+
+                    Dim secondArc As ArcSegment2D =
+                        DirectCast(second, ArcSegment2D)
+
+                    Return ArePartFilletPointsCoincident(
+                        firstArc.CenterD,
+                        secondArc.CenterD,
+                        tolerance) AndAlso
+                        Math.Abs(
+                            firstArc.Radius -
+                            secondArc.Radius) <= tolerance AndAlso
+                        firstArc.IsClockwise =
+                            secondArc.IsClockwise
+
+                End If
+
+                Return True
+
+            End Function
+
+        Debug.WriteLine(
+            "============================================")
+
+        Debug.WriteLine(
+            "FILLET - NEGATIVE RADIUS REGRESSION")
+
+        Debug.WriteLine(
+            "============================================")
+
+        '====================================================
+        ' Five independent geometric constructions.
+        '
+        ' Each is tested in both selection orders.
+        '====================================================
+
+        For geometryCase As Integer = 1 To 5
+
+            Dim first As IPathSegment = Nothing
+            Dim second As IPathSegment = Nothing
+
+            Dim firstPick As PointD
+            Dim secondPick As PointD
+
+            Dim expectedStart As PointD
+            Dim expectedEnd As PointD
+
+            Dim expectedPositiveCenter As PointD
+            Dim expectedNegativeCenter As PointD
+
+            Dim expectedSweep As Double
+            Dim expectedPositiveClockwise As Boolean
+
+            Dim description As String = String.Empty
+
+            Select Case geometryCase
+
+                '--------------------------------------------
+                ' LINE / LINE - PERPENDICULAR
+                '--------------------------------------------
+
+                Case 1
+
+                    description = "Perpendicular Line/Line"
+
+                    first =
+                        New LineSegment2D(
+                            New PointD(0.0R, 0.0R),
+                            New PointD(10.0R, 0.0R))
+
+                    second =
+                        New LineSegment2D(
+                            New PointD(0.0R, 0.0R),
+                            New PointD(0.0R, 10.0R))
+
+                    firstPick = New PointD(5.0R, 0.0R)
+                    secondPick = New PointD(0.0R, 5.0R)
+
+                    expectedStart = New PointD(1.0R, 0.0R)
+                    expectedEnd = New PointD(0.0R, 1.0R)
+
+                    expectedPositiveCenter =
+                        New PointD(1.0R, 1.0R)
+
+                    expectedNegativeCenter =
+                        New PointD(0.0R, 0.0R)
+
+                    expectedSweep = Math.PI / 2.0R
+                    expectedPositiveClockwise = True
+
+                '--------------------------------------------
+                ' LINE / LINE - 60 DEGREE INCLUDED ANGLE
+                '--------------------------------------------
+
+                Case 2
+
+                    description = "Acute Line/Line"
+
+                    Dim rootThree As Double =
+                        Math.Sqrt(3.0R)
+
+                    first =
+                        New LineSegment2D(
+                            New PointD(0.0R, 0.0R),
+                            New PointD(10.0R, 0.0R))
+
+                    second =
+                        New LineSegment2D(
+                            New PointD(0.0R, 0.0R),
+                            New PointD(5.0R, 5.0R * rootThree))
+
+                    firstPick = New PointD(5.0R, 0.0R)
+
+                    secondPick =
+                        New PointD(2.5R, 2.5R * rootThree)
+
+                    expectedStart =
+                        New PointD(rootThree, 0.0R)
+
+                    expectedEnd =
+                        New PointD(rootThree / 2.0R, 1.5R)
+
+                    expectedPositiveCenter =
+                        New PointD(rootThree, 1.0R)
+
+                    expectedNegativeCenter =
+                        New PointD(rootThree / 2.0R, 0.5R)
+
+                    expectedSweep = 120.0R * radians
+                    expectedPositiveClockwise = True
+
+                '--------------------------------------------
+                ' LINE / ARC - TRIM AND EXTEND
+                '--------------------------------------------
+
+                Case 3, 4
+
+                    Dim extend As Boolean =
+                        geometryCase = 4
+
+                    description =
+                        If(extend,
+                           "Line/Arc Extend",
+                           "Line/Arc Trim")
+
+                    Dim arcCenter As New PointD(
+                        0.0R, 3.0R)
+
+                    Dim junctionAngle As Double =
+                        Math.Atan2(-3.0R, 4.0R)
+
+                    Dim arcNearAngle As Double =
+                        If(extend,
+                           -10.0R * radians,
+                           junctionAngle)
+
+                    first =
+                        New LineSegment2D(
+                            New PointD(
+                                If(extend, 6.5R, 4.0R),
+                                0.0R),
+                            New PointD(12.0R, 0.0R))
+
+                    second =
+                        New ArcSegment2D(
+                            arcCenter,
+                            5.0R,
+                            arcNearAngle,
+                            Math.PI / 2.0R,
+                            False)
+
+                    firstPick =
+                        New PointD(
+                            If(extend, 8.0R, 4.5R),
+                            0.0R)
+
+                    Dim pickAngle As Double =
+                        If(extend, 45.0R, -30.0R) *
+                        radians
+
+                    secondPick =
+                        New PointD(
+                            5.0R * Math.Cos(pickAngle),
+                            3.0R + 5.0R * Math.Sin(pickAngle))
+
+                    Dim expectedX As Double =
+                        Math.Sqrt(32.0R)
+
+                    expectedStart =
+                        New PointD(expectedX, 0.0R)
+
+                    expectedEnd =
+                        New PointD(
+                            expectedX * 5.0R / 6.0R,
+                            4.0R / 3.0R)
+
+                    expectedPositiveCenter =
+                        New PointD(expectedX, 1.0R)
+
+                    expectedNegativeCenter =
+                        New PointD(
+                            expectedX * 5.0R / 6.0R,
+                            1.0R / 3.0R)
+
+                    expectedSweep =
+                        Math.Acos(-1.0R / 3.0R)
+
+                    expectedPositiveClockwise = True
+
+                '--------------------------------------------
+                ' ARC / ARC
+                '--------------------------------------------
+
+                Case 5
+
+                    description = "Arc/Arc"
+
+                    Dim firstCenter As New PointD(
+                        0.0R, 0.0R)
+
+                    Dim secondCenter As New PointD(
+                        6.0R, 0.0R)
+
+                    first =
+                        New ArcSegment2D(
+                            firstCenter,
+                            5.0R,
+                            Math.Atan2(4.0R, 3.0R),
+                            Math.PI / 2.0R,
+                            False)
+
+                    second =
+                        New ArcSegment2D(
+                            secondCenter,
+                            5.0R,
+                            Math.PI / 2.0R,
+                            Math.Atan2(4.0R, -3.0R),
+                            False)
+
+                    firstPick =
+                        New PointD(
+                            5.0R * Math.Cos(55.0R * radians),
+                            5.0R * Math.Sin(55.0R * radians))
+
+                    secondPick =
+                        New PointD(
+                            6.0R +
+                                5.0R * Math.Cos(125.0R * radians),
+                            5.0R * Math.Sin(125.0R * radians))
+
+                    Dim tangentY As Double =
+                        5.0R * Math.Sqrt(3.0R) / 2.0R
+
+                    expectedStart =
+                        New PointD(2.5R, tangentY)
+
+                    expectedEnd =
+                        New PointD(3.5R, tangentY)
+
+                    expectedPositiveCenter =
+                        New PointD(
+                            3.0R,
+                            Math.Sqrt(27.0R))
+
+                    expectedNegativeCenter =
+                        New PointD(
+                            3.0R,
+                            2.0R * Math.Sqrt(3.0R))
+
+                    expectedSweep = 60.0R * radians
+                    expectedPositiveClockwise = False
+
+            End Select
+
+            '================================================
+            ' Test both selection orders.
+            '================================================
+
+            For Each reversed As Boolean In
+                New Boolean() {False, True}
+
+                configurations += 1
+
+                Dim testName As String =
+                    description & " - " &
+                    If(reversed,
+                       "Selection 2/1",
+                       "Selection 1/2")
+
+                Dim selectedFirst As IPathSegment =
+                    If(reversed, second, first)
+
+                Dim selectedSecond As IPathSegment =
+                    If(reversed, first, second)
+
+                Dim selectedFirstPick As PointD =
+                    If(reversed, secondPick, firstPick)
+
+                Dim selectedSecondPick As PointD =
+                    If(reversed, firstPick, secondPick)
+
+                Dim positiveFirst As IPathSegment = Nothing
+                Dim positiveSecond As IPathSegment = Nothing
+                Dim positiveFillet As ArcSegment2D = Nothing
+
+                Dim negativeFirst As IPathSegment = Nothing
+                Dim negativeSecond As IPathSegment = Nothing
+                Dim negativeFillet As ArcSegment2D = Nothing
+
+                '--------------------------------------------
+                ' Conventional positive-radius calculation.
+                '--------------------------------------------
+
+                Dim positiveResult As Boolean =
+                    TryPrepareFilletPathGeometry(
+                        selectedFirst,
+                        selectedFirstPick,
+                        selectedSecond,
+                        selectedSecondPick,
+                        1.0R,
+                        positiveFirst,
+                        positiveSecond,
+                        positiveFillet)
+
+                check(
+                    positiveResult,
+                    testName & " - Positive construction")
+
+                '--------------------------------------------
+                ' Negative-radius calculation.
+                '--------------------------------------------
+
+                Dim negativeResult As Boolean =
+                    TryPrepareFilletPathGeometry(
+                        selectedFirst,
+                        selectedFirstPick,
+                        selectedSecond,
+                        selectedSecondPick,
+                        -1.0R,
+                        negativeFirst,
+                        negativeSecond,
+                        negativeFillet)
+
+                check(
+                    negativeResult,
+                    testName & " - Negative construction")
+
+                If Not positiveResult OrElse
+                    Not negativeResult Then Continue For
+
+                '--------------------------------------------
+                ' Independently calculated centers.
+                '--------------------------------------------
+
+                check(
+                    ArePartFilletPointsCoincident(
+                        positiveFillet.CenterD,
+                        expectedPositiveCenter,
+                        tolerance),
+                    testName & " - Positive center")
+
+                check(
+                    ArePartFilletPointsCoincident(
+                        negativeFillet.CenterD,
+                        expectedNegativeCenter,
+                        tolerance),
+                    testName & " - Negative center")
+
+                '--------------------------------------------
+                ' Replacement geometry must be identical.
+                '--------------------------------------------
+
+                check(
+                    segmentsEqual(
+                        positiveFirst,
+                        negativeFirst),
+                    testName & " - First replacement preserved")
+
+                check(
+                    segmentsEqual(
+                        positiveSecond,
+                        negativeSecond),
+                    testName & " - Second replacement preserved")
+
+                '--------------------------------------------
+                ' Independently validate both arc endpoints.
+                '--------------------------------------------
+
+                Dim selectedExpectedStart As PointD =
+                    If(reversed,
+                       expectedEnd,
+                       expectedStart)
+
+                Dim selectedExpectedEnd As PointD =
+                    If(reversed,
+                       expectedStart,
+                       expectedEnd)
+
+                check(
+                    ArePartFilletPointsCoincident(
+                        positiveFillet.StartPointD,
+                        selectedExpectedStart,
+                        tolerance) AndAlso
+                    ArePartFilletPointsCoincident(
+                        positiveFillet.EndPointD,
+                        selectedExpectedEnd,
+                        tolerance),
+                    testName & " - Positive endpoints")
+
+                check(
+                    ArePartFilletPointsCoincident(
+                        negativeFillet.StartPointD,
+                        selectedExpectedStart,
+                        tolerance) AndAlso
+                    ArePartFilletPointsCoincident(
+                        negativeFillet.EndPointD,
+                        selectedExpectedEnd,
+                        tolerance),
+                    testName & " - Negative endpoints")
+
+                '--------------------------------------------
+                ' Both stored radii must be positive.
+                '--------------------------------------------
+
+                check(
+                    positiveFillet.Radius = 1.0R AndAlso
+                    negativeFillet.Radius = 1.0R,
+                    testName & " - Radius magnitude")
+
+                '--------------------------------------------
+                ' Validate signed direction and reflection.
+                '--------------------------------------------
+
+                Dim selectedExpectedClockwise As Boolean =
+                    If(reversed,
+                       Not expectedPositiveClockwise,
+                       expectedPositiveClockwise)
+
+                check(
+                    positiveFillet.IsClockwise =
+                        selectedExpectedClockwise AndAlso
+                    negativeFillet.IsClockwise =
+                        Not selectedExpectedClockwise,
+                    testName & " - Arc direction")
+
+                '--------------------------------------------
+                ' Both sweeps must match the independent
+                ' geometric expectation.
+                '--------------------------------------------
+
+                Dim positiveSweep As Double =
+                    Geometry2D.GetDirectedArcSweep(
+                        positiveFillet.StartAngle,
+                        positiveFillet.EndAngle,
+                        positiveFillet.IsClockwise)
+
+                Dim negativeSweep As Double =
+                    Geometry2D.GetDirectedArcSweep(
+                        negativeFillet.StartAngle,
+                        negativeFillet.EndAngle,
+                        negativeFillet.IsClockwise)
+
+                check(
+                    Math.Abs(
+                        positiveSweep -
+                        expectedSweep) <= tolerance AndAlso
+                    Math.Abs(
+                        negativeSweep -
+                        expectedSweep) <= tolerance,
+                    testName & " - Sweep magnitude")
+
+            Next
+
+        Next
+
+        '====================================================
+        ' INVALID INPUTS AND REJECTION INTEGRITY
+        '====================================================
+
+        Dim invalidFirst As New LineSegment2D(
+            New PointD(0.0R, 0.0R),
+            New PointD(10.0R, 0.0R))
+
+        Dim invalidSecond As New LineSegment2D(
+            New PointD(0.0R, 0.0R),
+            New PointD(0.0R, 10.0R))
+
+        Dim invalidFirstPick As New PointD(5.0R, 0.0R)
+        Dim invalidSecondPick As New PointD(0.0R, 5.0R)
+
+        Dim invalidRadii As Double() = {
+            0.0R,
+            Double.NaN,
+            Double.NegativeInfinity,
+            -100.0R
+        }
+
+        Dim replacementFirst As IPathSegment = Nothing
+        Dim replacementSecond As IPathSegment = Nothing
+        Dim replacementFillet As ArcSegment2D = Nothing
+
+        For Each invalidRadius As Double In invalidRadii
+
+            configurations += 1
+
+            ' Seed outputs to verify rejection clears them.
+
+            replacementFirst = invalidFirst
+            replacementSecond = invalidSecond
+
+            replacementFillet =
+                New ArcSegment2D(
+                    New PointD(1.0R, 1.0R),
+                    1.0R,
+                    Math.PI,
+                    Math.PI / 2.0R,
+                    True)
+
+            Dim result As Boolean =
+                TryPrepareFilletPathGeometry(
+                    invalidFirst,
+                    invalidFirstPick,
+                    invalidSecond,
+                    invalidSecondPick,
+                    invalidRadius,
+                    replacementFirst,
+                    replacementSecond,
+                    replacementFillet)
+
+            check(
+                Not result,
+                "Invalid radius rejected: " &
+                invalidRadius.ToString())
+
+            check(
+                replacementFirst Is Nothing AndAlso
+                replacementSecond Is Nothing AndAlso
+                replacementFillet Is Nothing,
+                "Rejected outputs cleared: " &
+                invalidRadius.ToString())
+
+        Next
+
+        '====================================================
+        ' RECOVERY AFTER REJECTION
+        '====================================================
+
+        configurations += 1
+
+        Dim recoveryResult As Boolean =
+            TryPrepareFilletPathGeometry(
+                invalidFirst,
+                invalidFirstPick,
+                invalidSecond,
+                invalidSecondPick,
+                -1.0R,
+                replacementFirst,
+                replacementSecond,
+                replacementFillet)
+
+        check(
+            recoveryResult,
+            "Negative-radius recovery")
+
+        If recoveryResult Then
+
+            check(
+                ArePartFilletPointsCoincident(
+                    replacementFillet.CenterD,
+                    New PointD(0.0R, 0.0R),
+                    tolerance) AndAlso
+                replacementFillet.Radius = 1.0R AndAlso
+                Not replacementFillet.IsClockwise,
+                "Recovery geometry")
+
+        End If
+
+        Debug.WriteLine(
+            "--------------------------------------------")
+
+        Debug.WriteLine(
+            $"NEGATIVE RADIUS CONFIGURATIONS: {configurations}")
+
+        Debug.WriteLine(
+            $"NEGATIVE RADIUS PASSED: {passed}")
+
+        Debug.WriteLine(
+            $"NEGATIVE RADIUS FAILED: {failed}")
+
+        Debug.WriteLine(
+            $"NEGATIVE RADIUS TOTAL: {passed + failed}")
+
+        Debug.WriteLine(
+            "============================================")
+
+    End Sub
 
     '========================================================
     ' PART GEOMETRY TRIM/EXTEND
