@@ -35,6 +35,8 @@ Public Class frmMain
 
     Private _splitForm As frmSplit
     Private _filletForm As frmFillet
+    Private _chainForm As frmChain
+    Private _unchainForm As frmUnChain
 
     Private ReadOnly _modelEditHistory As New UndoRedoHistory
     Private _refreshingModelEdit As Boolean = False
@@ -617,6 +619,8 @@ Public Class frmMain
         ' 7) Fillet preview
         ' --------------------------
         DrawFilletPreview(g)
+
+        DrawChainUnchainPreview(g)
 
     End Sub
     Private Sub DrawTrimExtendPreview(g As Graphics)
@@ -3716,6 +3720,10 @@ Public Class frmMain
                 Return
             End If
 
+            If TryReturnGraphicEntityToChainControl(e.Location) Then
+                Return
+            End If
+
             If TryReturnGraphicPointToScaleControl(e.Location) Then
                 Return
             End If
@@ -5444,6 +5452,25 @@ Public Class frmMain
     sender As Object,
     e As EventArgs
     ) Handles tbSelect_Enable.Click
+
+        ' Normal selection is not permitted during
+        ' Chain or Unchain.
+
+        If IsChainPanelVisible() OrElse
+   IsUnchainPanelVisible() Then
+
+            tbSelect_Enable.Checked = False
+
+            _selectionEnabled = False
+            _selectionMode = Nothing
+
+            UpdateSelectionIcons()
+
+            pnlPicmodeler.Invalidate()
+
+            Return
+
+        End If
 
         ' Normal selection is not permitted during Fillet.
         If _filletForm IsNot Nothing AndAlso
@@ -9836,6 +9863,9 @@ Public Class frmMain
         modEdit.TestFilletNegativeRadius()
         modEdit.TestFilletManufacturingTransactions()
         modEdit.TestFilletManufacturingRejectionIntegrity()
+        modEdit.TestPartGeoChainUnchainRegression()
+        modEdit.TestManufacturingGeoChainUnchainRegression()
+        modEdit.TestMixedGeoUnchainRegression()
 
 
 
@@ -9868,6 +9898,7 @@ Public Class frmMain
     Private Sub bbCreateHole_ItemClick(sender As Object, e As ItemClickEventArgs) Handles bbCreateHole.ItemClick
 
         CloseFilletOperation()
+        HideChainPanels()
 
         dockPanelCreateHole.Show()
 
@@ -11760,6 +11791,7 @@ Public Class frmMain
         _activeCreateOperation = "Line"
 
         CloseFilletOperation()
+        HideChainPanels()
 
         dockPanelCreateHole.Show()
 
@@ -13176,6 +13208,7 @@ Public Class frmMain
         _activeCreateOperation = "Arc"
 
         CloseFilletOperation()
+        HideChainPanels()
 
         dockPanelCreateHole.Show()
 
@@ -14897,6 +14930,9 @@ Public Class frmMain
 
             SyncEntityListSelection()
             UpdateEntityProperties()
+
+            RefreshChainUnchainPanels()
+
             pnlPicmodeler.Invalidate()
 
         Finally
@@ -15465,6 +15501,7 @@ Public Class frmMain
         UpdateSelectionIcons()
 
         HideMirrorPanel()
+        HideChainPanels()
 
         dpModify.Text = "Move Selected Entities"
         dpModify.Show()
@@ -15698,6 +15735,7 @@ Public Class frmMain
 
         End If
 
+
         InitializeCopyPanel()
 
         ' Coordinate picks must not modify the selection.
@@ -15713,6 +15751,7 @@ Public Class frmMain
         UpdateSelectionIcons()
 
         HideMirrorPanel()
+        HideChainPanels()
 
         dpModify.Text = "Copy Selected Entities"
         dpModify.Show()
@@ -15764,6 +15803,7 @@ Public Class frmMain
         UpdateSelectionIcons()
 
         HideMirrorPanel()
+        HideChainPanels()
 
         dpModify.Text = "Rotate Selected Entities"
         dpModify.Show()
@@ -17130,6 +17170,7 @@ Public Class frmMain
         End If
 
         HideRotatePanel()
+        HideChainPanels()
         InitializeMirrorPanel()
 
         ' Preserve the existing selection while picking the pivot.
@@ -17356,6 +17397,7 @@ Public Class frmMain
         HideRotatePanel()
         HideMirrorPanel()
         HideScalePanel()
+        HideChainPanels()
 
         InitializeTrimExtendPanel()
 
@@ -17456,6 +17498,7 @@ Public Class frmMain
 
         HideRotatePanel()
         HideMirrorPanel()
+        HideChainPanels()
         InitializeScalePanel()
 
         ' Preserve the existing selection while picking the pivot.
@@ -17732,7 +17775,71 @@ Public Class frmMain
 
     End Function
 
-    Private Sub bbSequenceChain_ItemClick(sender As Object, e As ItemClickEventArgs) Handles bbSequenceChain.ItemClick
+    Private Sub bbSequenceChain_ItemClick(
+    sender As Object,
+    e As ItemClickEventArgs
+) Handles bbSequenceChain.ItemClick
+
+        If _modelEditHistory.IsBusy Then Return
+
+        If GetCurrentJobSheet() Is Nothing Then Return
+
+        PrepareChainOperationPanels()
+
+        InitializeChainPanel()
+
+        ' Chain requires a new graphical seed selection.
+
+        ResetProductionSelection()
+
+        DisableNormalSelectionForChain()
+
+        _chainForm.ResetOperation()
+
+        dpModify.Text = "Chain"
+        dpModify.Show()
+
+        _chainForm.Show()
+        _chainForm.BringToFront()
+
+        pnlPicmodeler.Invalidate()
+
+    End Sub
+
+
+    Private Sub bbSequemceUnchain_ItemClick(
+    sender As Object,
+    e As ItemClickEventArgs
+) Handles bbSequemceUnchain.ItemClick
+
+        If _modelEditHistory.IsBusy Then Return
+
+        If GetCurrentJobSheet() Is Nothing Then Return
+
+        PrepareChainOperationPanels()
+
+        InitializeUnchainPanel()
+
+        '====================================================
+        ' IMPORTANT:
+        '
+        ' Do not clear existing normal selection.
+        ' The operator may choose Use Selection.
+        '====================================================
+
+        _selectionManager.ClearHover()
+
+        DisableNormalSelectionForChain()
+
+        _unchainForm.ResetOperation()
+
+        dpModify.Text = "Unchain"
+        dpModify.Show()
+
+        _unchainForm.Show()
+        _unchainForm.BringToFront()
+
+        pnlPicmodeler.Invalidate()
 
     End Sub
 
@@ -17995,6 +18102,7 @@ Public Class frmMain
         HideRotatePanel()
         HideMirrorPanel()
         HideScalePanel()
+        HideChainPanels()
 
         InitializeSplitPanel()
 
@@ -18260,6 +18368,7 @@ Public Class frmMain
         HideScalePanel()
         HideTrimExtendPanel()
         HideSplitPanel()
+        HideChainPanels()
 
         dockPanelCreateHole.Hide()
 
@@ -18290,6 +18399,1112 @@ Public Class frmMain
         pnlPicmodeler.Invalidate()
 
     End Sub
+
+
+    Public Sub InitializeChainPanel()
+
+        If _chainForm IsNot Nothing AndAlso
+           Not _chainForm.IsDisposed Then Return
+
+        _chainForm = New frmChain()
+
+        With _chainForm
+
+            .TopLevel = False
+            .FormBorderStyle = FormBorderStyle.None
+            .Dock = DockStyle.Fill
+            .Parent = ControlContainer3
+
+        End With
+
+        AddHandler _chainForm.PreviewChanged,
+            AddressOf HandleChainPreviewChanged
+
+        AddHandler _chainForm.AcceptRequested,
+            AddressOf HandleChainAcceptRequested
+
+        AddHandler _chainForm.CancelRequested,
+            AddressOf HandleChainCancelRequested
+
+    End Sub
+
+
+    Public Sub InitializeUnchainPanel()
+
+        If _unchainForm IsNot Nothing AndAlso
+           Not _unchainForm.IsDisposed Then Return
+
+        _unchainForm = New frmUnChain()
+
+        With _unchainForm
+
+            .TopLevel = False
+            .FormBorderStyle = FormBorderStyle.None
+            .Dock = DockStyle.Fill
+            .Parent = ControlContainer3
+
+        End With
+
+        AddHandler _unchainForm.SelectionChanged,
+            AddressOf HandleUnchainSelectionChanged
+
+        AddHandler _unchainForm.AcceptRequested,
+            AddressOf HandleUnchainAcceptRequested
+
+        AddHandler _unchainForm.CancelRequested,
+            AddressOf HandleUnchainCancelRequested
+
+    End Sub
+
+
+    Private Function IsChainPanelVisible() As Boolean
+
+        Return _chainForm IsNot Nothing AndAlso
+               Not _chainForm.IsDisposed AndAlso
+               _chainForm.Visible AndAlso
+               dpModify.Visible AndAlso
+               dpModify.Text = "Chain"
+
+    End Function
+
+
+    Private Function IsUnchainPanelVisible() As Boolean
+
+        Return _unchainForm IsNot Nothing AndAlso
+               Not _unchainForm.IsDisposed AndAlso
+               _unchainForm.Visible AndAlso
+               dpModify.Visible AndAlso
+               dpModify.Text = "Unchain"
+
+    End Function
+
+
+    Private Function IsChainOperationActive() As Boolean
+
+        Return IsChainPanelVisible() AndAlso
+               Not _selectionEnabled AndAlso
+               _currentTool = "None" AndAlso
+               _activeCreateOperation = ""
+
+    End Function
+
+
+    Private Function IsUnchainOperationActive() As Boolean
+
+        Return IsUnchainPanelVisible() AndAlso
+               Not _selectionEnabled AndAlso
+               _currentTool = "None" AndAlso
+               _activeCreateOperation = ""
+
+    End Function
+
+
+    Private Sub HideChainPanels()
+
+        Dim wasActive As Boolean =
+            IsChainPanelVisible() OrElse
+            IsUnchainPanelVisible()
+
+        If _chainForm IsNot Nothing AndAlso
+           Not _chainForm.IsDisposed Then
+
+            _chainForm.Hide()
+
+            _chainForm.ResetOperation()
+
+        End If
+
+        If _unchainForm IsNot Nothing AndAlso
+           Not _unchainForm.IsDisposed Then
+
+            _unchainForm.Hide()
+
+            _unchainForm.ResetOperation()
+
+        End If
+
+        If wasActive Then
+
+            dpModify.Hide()
+
+            pnlPicmodeler.Invalidate()
+
+        End If
+
+    End Sub
+
+
+    Private Sub PrepareChainOperationPanels()
+
+        HideChainPanels()
+
+        If _moveForm IsNot Nothing AndAlso
+           Not _moveForm.IsDisposed Then
+
+            _moveForm.Hide()
+
+        End If
+
+        If _copyForm IsNot Nothing AndAlso
+           Not _copyForm.IsDisposed Then
+
+            _copyForm.Hide()
+
+        End If
+
+        HideRotatePanel()
+        HideMirrorPanel()
+        HideScalePanel()
+        HideTrimExtendPanel()
+        HideSplitPanel()
+
+        CloseFilletOperation()
+
+        dockPanelCreateHole.Hide()
+
+    End Sub
+
+
+    Private Sub DisableNormalSelectionForChain()
+
+        tbSelect_Enable.Checked = False
+
+        _selectionEnabled = False
+        _selectionMode = Nothing
+
+        _currentTool = "None"
+
+        _windowSelecting = False
+        _selectWindowActive = False
+
+        _activeCreateOperation = ""
+
+        UpdateSelectionIcons()
+
+    End Sub
+
+
+    Private Function TryPrepareCurrentChain(
+    ByRef preparedPartProfile As GeoProfile,
+    ByRef preparedManufacturingPath As Path2D,
+    ByRef isLogicallyClosed As Boolean
+) As Boolean
+
+        preparedPartProfile = Nothing
+        preparedManufacturingPath = Nothing
+        isLogicallyClosed = False
+
+        If _modelEditHistory.IsBusy Then Return False
+
+        If Not IsChainOperationActive() Then Return False
+
+        If Not _chainForm.HasSelectedEntity Then Return False
+
+        Dim gapTolerance As Double
+
+        If Not _chainForm.TryGetGapTolerance(
+            gapTolerance) Then
+
+            Return False
+
+        End If
+
+        Dim sheet As JobSheet =
+            GetCurrentJobSheet()
+
+        If sheet Is Nothing Then Return False
+
+        '====================================================
+        ' PartGeo.
+        '====================================================
+
+        If _chainForm.SeedPartEntity IsNot Nothing Then
+
+            Dim affectedProfile As GeoProfile = Nothing
+
+            If Not modEdit.TryPreparePartGeoChain(
+                sheet,
+                _chainForm.SeedPartEntity,
+                gapTolerance,
+                preparedPartProfile,
+                affectedProfile) Then
+
+                Return False
+
+            End If
+
+            If preparedPartProfile Is Nothing Then Return False
+
+            isLogicallyClosed =
+                preparedPartProfile.IsClosed
+
+            Return True
+
+        End If
+
+        '====================================================
+        ' ManufacturingGeo.
+        '====================================================
+
+        If _chainForm.SeedManufacturingContour IsNot Nothing Then
+
+            If Not _chainForm.IsSelectedManufacturingPathValid Then
+                Return False
+            End If
+
+            Dim absorbedContours As List(Of ContourFeature) =
+                Nothing
+
+            Dim releasedSegments As List(Of IPathSegment) =
+                Nothing
+
+            Return modEdit.TryPrepareManufacturingGeoChain(
+                sheet,
+                _chainForm.SeedManufacturingContour,
+                _chainForm.SeedSegmentIndex,
+                gapTolerance,
+                preparedManufacturingPath,
+                absorbedContours,
+                releasedSegments,
+                isLogicallyClosed)
+
+        End If
+
+        Return False
+
+    End Function
+
+
+    Private Sub HandleChainPreviewChanged(
+        sender As Object,
+        e As EventArgs
+    )
+
+        If sender IsNot _chainForm Then Return
+
+        If Not IsChainOperationActive() Then Return
+
+        Dim preparedPartProfile As GeoProfile = Nothing
+
+        Dim preparedManufacturingPath As Path2D = Nothing
+
+        Dim isLogicallyClosed As Boolean
+
+        Dim valid As Boolean =
+            TryPrepareCurrentChain(
+                preparedPartProfile,
+                preparedManufacturingPath,
+                isLogicallyClosed)
+
+        Dim entityCount As Integer = 0
+
+        If valid Then
+
+            If preparedPartProfile IsNot Nothing Then
+
+                entityCount =
+                    preparedPartProfile.Segments.Count
+
+            ElseIf preparedManufacturingPath IsNot Nothing Then
+
+                entityCount =
+                    preparedManufacturingPath.Segments.Count()
+
+            End If
+
+        End If
+
+        _chainForm.SetPreviewResult(
+            valid,
+            entityCount,
+            isLogicallyClosed)
+
+        pnlPicmodeler.Invalidate()
+
+    End Sub
+
+
+    Private Function TryGetCurrentUnchainTargets(
+    ByRef partProfiles As List(Of GeoProfile),
+    ByRef manufacturingContours As List(Of ContourFeature)
+) As Boolean
+
+        partProfiles = New List(Of GeoProfile)
+
+        manufacturingContours =
+            New List(Of ContourFeature)
+
+        If Not IsUnchainOperationActive() Then Return False
+
+        Dim sheet As JobSheet =
+            GetCurrentJobSheet()
+
+        If sheet Is Nothing OrElse
+           sheet.Parts Is Nothing OrElse
+           sheet.Parts.Count <> 1 OrElse
+           sheet.Parts(0) Is Nothing OrElse
+           sheet.ManufacturingModel Is Nothing Then
+
+            Return False
+
+        End If
+
+        Dim part As Part =
+            sheet.Parts(0)
+
+        Dim mm As MM3 =
+            sheet.ManufacturingModel
+
+        If part.GeoProfiles Is Nothing OrElse
+           mm.ManufacturingGeometry Is Nothing Then
+
+            Return False
+
+        End If
+
+        '====================================================
+        ' Single graphical selection.
+        '====================================================
+
+        If Not _unchainForm.UseSelection Then
+
+            If _unchainForm.SelectedPartProfile IsNot Nothing Then
+
+                partProfiles.Add(
+                    _unchainForm.SelectedPartProfile)
+
+            ElseIf _unchainForm.SelectedManufacturingContour _
+                IsNot Nothing Then
+
+                manufacturingContours.Add(
+                    _unchainForm.SelectedManufacturingContour)
+
+            End If
+
+            Return partProfiles.Count > 0 OrElse
+                   manufacturingContours.Count > 0
+
+        End If
+
+        '====================================================
+        ' Use existing PartGeo selection.
+        '====================================================
+
+        For Each profile As GeoProfile In part.GeoProfiles
+
+            If profile Is Nothing OrElse
+               profile.Segments Is Nothing OrElse
+               profile.Segments.Count < 2 Then
+
+                Continue For
+
+            End If
+
+            Dim selected As Boolean =
+                profile.IsSelected
+
+            If Not selected AndAlso
+               profile.Entities IsNot Nothing Then
+
+                selected =
+                    profile.Entities.Any(
+                        Function(entity)
+                            Return entity IsNot Nothing AndAlso
+                                   entity.IsSelected
+                        End Function)
+
+            End If
+
+            If selected Then
+
+                partProfiles.Add(profile)
+
+            End If
+
+        Next
+
+        '====================================================
+        ' Use existing ManufacturingGeo selection.
+        '====================================================
+
+        For Each contour As ContourFeature In
+            mm.ManufacturingGeometry.OfType(Of ContourFeature)()
+
+            If Not contour.IsSelected Then Continue For
+
+            If contour.Path Is Nothing OrElse
+               contour.Path.Segments Is Nothing OrElse
+               contour.Path.Segments.Count() < 2 Then
+
+                Continue For
+
+            End If
+
+            manufacturingContours.Add(contour)
+
+        Next
+
+        Return partProfiles.Count > 0 OrElse
+               manufacturingContours.Count > 0
+
+    End Function
+
+
+    Private Sub HandleUnchainSelectionChanged(
+        sender As Object,
+        e As EventArgs
+    )
+
+        If sender IsNot _unchainForm Then Return
+
+        If Not IsUnchainOperationActive() Then Return
+
+        Dim partProfiles As List(Of GeoProfile) = Nothing
+
+        Dim manufacturingContours As List(Of ContourFeature) =
+            Nothing
+
+        Dim hasTargets As Boolean =
+            TryGetCurrentUnchainTargets(
+                partProfiles,
+                manufacturingContours)
+
+        Dim valid As Boolean = False
+
+        If hasTargets Then
+
+            valid =
+                modEdit.CanUnchainGeometry(
+                    GetCurrentJobSheet(),
+                    partProfiles,
+                    manufacturingContours)
+
+        End If
+
+        If _unchainForm.UseSelection Then
+
+            _unchainForm.SetSelectionStatus(
+                partProfiles.Count,
+                manufacturingContours.Count,
+                valid)
+
+        Else
+
+            _unchainForm.SetAcceptAvailable(valid)
+
+        End If
+
+        pnlPicmodeler.Invalidate()
+
+    End Sub
+
+    Private Function TryReturnGraphicEntityToChainControl(
+    mouseScreen As Point
+) As Boolean
+
+        Dim chainActive As Boolean =
+            IsChainOperationActive()
+
+        Dim unchainActive As Boolean =
+            IsUnchainOperationActive()
+
+        If Not chainActive AndAlso
+           Not unchainActive Then
+
+            Return False
+
+        End If
+
+        ' When Use Selection is enabled, consume graphical
+        ' clicks without replacing the existing selection.
+
+        If unchainActive AndAlso
+           _unchainForm.UseSelection Then
+
+            Return True
+
+        End If
+
+        Dim worldPoint As PointF =
+            ScreenToWorld(
+                mouseScreen,
+                myTransform,
+                pnlPicmodeler.ClientSize.Height)
+
+        Dim scale As Single =
+            Math.Max(CSng(myTransform.Scale), 0.0001F)
+
+        Dim tolWorld As Single =
+            Math.Max(HitTolerancePx / scale, 0.1F)
+
+        Dim partEntity As GeoEntity = Nothing
+
+        Dim manufacturingContour As ContourFeature =
+            Nothing
+
+        Dim segmentIndex As Integer = -1
+
+        Dim isAmbiguous As Boolean = False
+
+        Dim hit As Boolean =
+            _selectionManager.HitTestTrimExtendGeometry(
+                worldPoint,
+                tolWorld,
+                TrimExtendGeometryFilter.AllGeometry,
+                partEntity,
+                manufacturingContour,
+                segmentIndex,
+                isAmbiguous,
+                allowCircles:=False)
+
+        If isAmbiguous Then
+
+            MessageBox.Show(
+                Me,
+                "Both PartGeo and ManufacturingGeo were detected." &
+                vbCrLf &
+                "Please select an unambiguous entity.",
+                If(chainActive, "Chain", "Unchain"),
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information)
+
+            Return True
+
+        End If
+
+        If Not hit Then Return True
+
+        '====================================================
+        ' Chain seed selection.
+        '====================================================
+
+        If chainActive Then
+
+            If partEntity IsNot Nothing Then
+
+                _chainForm.SetSelectedPartEntity(
+                    partEntity)
+
+            ElseIf manufacturingContour IsNot Nothing Then
+
+                _chainForm.SetSelectedManufacturingEntity(
+                    manufacturingContour,
+                    segmentIndex)
+
+            End If
+
+            Return True
+
+        End If
+
+        '====================================================
+        ' Unchain profile selection.
+        '====================================================
+
+        If partEntity IsNot Nothing Then
+
+            Dim sheet As JobSheet =
+                GetCurrentJobSheet()
+
+            If sheet Is Nothing OrElse
+               sheet.Parts Is Nothing OrElse
+               sheet.Parts.Count <> 1 Then
+
+                Return True
+
+            End If
+
+            Dim part As Part =
+                sheet.Parts(0)
+
+            If part Is Nothing OrElse
+               part.GeoProfiles Is Nothing Then
+
+                Return True
+
+            End If
+
+            Dim matchingProfiles As New List(Of GeoProfile)
+
+            For Each profile As GeoProfile In part.GeoProfiles
+
+                If profile Is Nothing OrElse
+                   profile.Entities Is Nothing OrElse
+                   profile.Segments Is Nothing OrElse
+                   profile.Segments.Count < 2 Then
+
+                    Continue For
+
+                End If
+
+                If profile.Entities.Any(
+                    Function(entity)
+                        Return Object.ReferenceEquals(
+                            entity, partEntity)
+                    End Function) Then
+
+                    matchingProfiles.Add(profile)
+
+                End If
+
+            Next
+
+            If matchingProfiles.Count = 1 Then
+
+                _unchainForm.SetSelectedPartProfile(
+                    matchingProfiles(0))
+
+            Else
+
+                _unchainForm.ResetEntitySelection()
+
+            End If
+
+        ElseIf manufacturingContour IsNot Nothing Then
+
+            If manufacturingContour.Path Is Nothing OrElse
+               manufacturingContour.Path.Segments Is Nothing OrElse
+               manufacturingContour.Path.Segments.Count() < 2 Then
+
+                _unchainForm.ResetEntitySelection()
+
+                Return True
+
+            End If
+
+            _unchainForm.SetSelectedManufacturingContour(
+                manufacturingContour)
+
+        End If
+
+        Return True
+
+    End Function
+
+    Private Sub DrawChainUnchainPreview(
+    g As Graphics
+)
+
+        '====================================================
+        ' Chain preview.
+        '====================================================
+
+        If IsChainOperationActive() Then
+
+            If Not _chainForm.ShowPreview Then Return
+
+            Dim preparedPartProfile As GeoProfile = Nothing
+
+            Dim preparedManufacturingPath As Path2D =
+                Nothing
+
+            Dim isLogicallyClosed As Boolean
+
+            If Not TryPrepareCurrentChain(
+                preparedPartProfile,
+                preparedManufacturingPath,
+                isLogicallyClosed) Then
+
+                Return
+
+            End If
+
+            Using previewPen As New Pen(Color.White, 2.0F)
+
+                If preparedPartProfile IsNot Nothing Then
+
+                    For Each segment As GeoProfileSegment In
+                        preparedPartProfile.Segments
+
+                        DrawFilletSelectedPartGeometry(
+                            g,
+                            segment.Entity,
+                            previewPen)
+
+                    Next
+
+                ElseIf preparedManufacturingPath IsNot Nothing Then
+
+                    For Each segment As IPathSegment In
+                        preparedManufacturingPath.Segments
+
+                        DrawPreparedFilletSegment(
+                            g,
+                            segment,
+                            previewPen)
+
+                    Next
+
+                End If
+
+            End Using
+
+            Return
+
+        End If
+
+        '====================================================
+        ' Unchain single-profile highlighting.
+        '
+        ' Use Selection retains the normal existing
+        ' selection highlighting.
+        '====================================================
+
+        If Not IsUnchainOperationActive() Then Return
+
+        If _unchainForm.UseSelection Then Return
+
+        Dim partProfiles As List(Of GeoProfile) = Nothing
+
+        Dim manufacturingContours As List(Of ContourFeature) =
+            Nothing
+
+        If Not TryGetCurrentUnchainTargets(
+            partProfiles,
+            manufacturingContours) Then
+
+            Return
+
+        End If
+
+        If Not modEdit.CanUnchainGeometry(
+            GetCurrentJobSheet(),
+            partProfiles,
+            manufacturingContours) Then
+
+            Return
+
+        End If
+
+        Using highlightPen As New Pen(Color.White, 2.0F)
+
+            For Each profile As GeoProfile In partProfiles
+
+                For Each segment As GeoProfileSegment In
+                    profile.Segments
+
+                    DrawFilletSelectedPartGeometry(
+                        g,
+                        segment.Entity,
+                        highlightPen)
+
+                Next
+
+            Next
+
+            For Each contour As ContourFeature In manufacturingContours
+
+                For Each segment As IPathSegment In
+                    contour.Path.Segments
+
+                    DrawPreparedFilletSegment(
+                        g,
+                        segment,
+                        highlightPen)
+
+                Next
+
+            Next
+
+        End Using
+
+    End Sub
+
+    Private Sub HandleChainAcceptRequested(
+    sender As Object,
+    e As EventArgs
+)
+
+        If sender IsNot _chainForm Then Return
+
+        If _modelEditHistory.IsBusy Then Return
+
+        If Not IsChainOperationActive() Then Return
+
+        Try
+
+            '================================================
+            ' Revalidate the proposed Chain.
+            '================================================
+
+            Dim preparedPartProfile As GeoProfile = Nothing
+
+            Dim preparedManufacturingPath As Path2D =
+                Nothing
+
+            Dim isLogicallyClosed As Boolean
+
+            If Not TryPrepareCurrentChain(
+                preparedPartProfile,
+                preparedManufacturingPath,
+                isLogicallyClosed) Then
+
+                HandleChainPreviewChanged(
+                    _chainForm,
+                    EventArgs.Empty)
+
+                MessageBox.Show(
+                    Me,
+                    "The selected Chain is no longer valid.",
+                    "Chain",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Information)
+
+                Return
+
+            End If
+
+            Dim gapTolerance As Double
+
+            If Not _chainForm.TryGetGapTolerance(
+                gapTolerance) Then
+
+                Return
+
+            End If
+
+            Dim sheet As JobSheet =
+                GetCurrentJobSheet()
+
+            If sheet Is Nothing Then Return
+
+            CheckModelHistoryState()
+
+            Dim committed As Boolean = False
+
+            '================================================
+            ' PartGeo transaction.
+            '================================================
+
+            If _chainForm.SeedPartEntity IsNot Nothing Then
+
+                committed =
+                    modEdit.ChainPartGeoWithUndo(
+                        _modelEditHistory,
+                        sheet,
+                        _chainForm.SeedPartEntity,
+                        gapTolerance)
+
+                '================================================
+                ' ManufacturingGeo transaction.
+                '================================================
+
+            ElseIf _chainForm.SeedManufacturingContour _
+                IsNot Nothing Then
+
+                committed =
+                    modEdit.ChainManufacturingGeoWithUndo(
+                        _modelEditHistory,
+                        sheet,
+                        _chainForm.SeedManufacturingContour,
+                        _chainForm.SeedSegmentIndex,
+                        gapTolerance)
+
+            End If
+
+            If Not committed Then
+
+                _chainForm.SetPreviewResult(
+                    False, 0, False)
+
+                pnlPicmodeler.Invalidate()
+
+                MessageBox.Show(
+                    Me,
+                    "Chain could not be completed." &
+                    vbCrLf &
+                    "No geometry was changed.",
+                    "Chain",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Information)
+
+                Return
+
+            End If
+
+            '================================================
+            ' Keep the Chain panel open for another operation.
+            ' Preserve the entered Gap Tolerance.
+            '================================================
+
+            RememberModelHistoryState()
+
+            _chainForm.ResetEntitySelection()
+
+            RefreshAfterModelEdit()
+
+        Catch ex As Exception
+
+            MessageBox.Show(
+                Me,
+                ex.Message,
+                "Chain",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error)
+
+        Finally
+
+            UpdateModelHistoryButtons()
+
+        End Try
+
+    End Sub
+
+
+    Private Sub HandleChainCancelRequested(
+        sender As Object,
+        e As EventArgs
+    )
+
+        If sender IsNot _chainForm Then Return
+
+        HideChainPanels()
+
+    End Sub
+
+    Private Sub HandleUnchainAcceptRequested(
+    sender As Object,
+    e As EventArgs
+)
+
+        If sender IsNot _unchainForm Then Return
+
+        If _modelEditHistory.IsBusy Then Return
+
+        If Not IsUnchainOperationActive() Then Return
+
+        Try
+
+            Dim partProfiles As List(Of GeoProfile) =
+                Nothing
+
+            Dim manufacturingContours As List(Of ContourFeature) =
+                Nothing
+
+            If Not TryGetCurrentUnchainTargets(
+                partProfiles,
+                manufacturingContours) Then
+
+                HandleUnchainSelectionChanged(
+                    _unchainForm,
+                    EventArgs.Empty)
+
+                Return
+
+            End If
+
+            Dim sheet As JobSheet =
+                GetCurrentJobSheet()
+
+            If sheet Is Nothing Then Return
+
+            If Not modEdit.CanUnchainGeometry(
+                sheet,
+                partProfiles,
+                manufacturingContours) Then
+
+                _unchainForm.SetAcceptAvailable(False)
+
+                pnlPicmodeler.Invalidate()
+
+                MessageBox.Show(
+                    Me,
+                    "The selected Unchain is no longer valid.",
+                    "Unchain",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Information)
+
+                Return
+
+            End If
+
+            CheckModelHistoryState()
+
+            Dim committed As Boolean =
+                modEdit.UnchainGeometryWithUndo(
+                    _modelEditHistory,
+                    sheet,
+                    partProfiles,
+                    manufacturingContours)
+
+            If Not committed Then
+
+                _unchainForm.SetAcceptAvailable(False)
+
+                pnlPicmodeler.Invalidate()
+
+                MessageBox.Show(
+                    Me,
+                    "Unchain could not be completed." &
+                    vbCrLf &
+                    "No geometry was changed.",
+                    "Unchain",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Information)
+
+                Return
+
+            End If
+
+            RememberModelHistoryState()
+
+            ResetProductionSelection()
+
+            _unchainForm.ResetOperation()
+
+            RefreshAfterModelEdit()
+
+            UpdateSelectionIcons()
+
+        Catch ex As Exception
+
+            MessageBox.Show(
+                Me,
+                ex.Message,
+                "Unchain",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error)
+
+        Finally
+
+            UpdateModelHistoryButtons()
+
+        End Try
+
+    End Sub
+
+
+    Private Sub HandleUnchainCancelRequested(
+        sender As Object,
+        e As EventArgs
+    )
+
+        If sender IsNot _unchainForm Then Return
+
+        ' Do not clear the operator's original selection.
+
+        HideChainPanels()
+
+    End Sub
+
+    Private Sub RefreshChainUnchainPanels()
+
+        If IsChainOperationActive() Then
+
+            HandleChainPreviewChanged(
+                _chainForm,
+                EventArgs.Empty)
+
+        ElseIf IsUnchainOperationActive() Then
+
+            HandleUnchainSelectionChanged(
+                _unchainForm,
+                EventArgs.Empty)
+
+        End If
+
+    End Sub
+
 
 End Class
 

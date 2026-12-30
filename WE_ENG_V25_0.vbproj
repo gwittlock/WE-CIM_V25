@@ -479,6 +479,12 @@
     <Compile Include="Forms\frmAssignLayerToolSetups.vb">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="Forms\frmChain.Designer.vb">
+      <DependentUpon>frmChain.vb</DependentUpon>
+    </Compile>
+    <Compile Include="Forms\frmChain.vb">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="Forms\frmChamfer.Designer.vb">
       <DependentUpon>frmChamfer.vb</DependentUpon>
     </Compile>
@@ -621,6 +627,12 @@
       <DependentUpon>frmTrimExtend.vb</DependentUpon>
     </Compile>
     <Compile Include="Forms\frmTrimExtend.vb">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\frmUnChain.Designer.vb">
+      <DependentUpon>frmUnChain.vb</DependentUpon>
+    </Compile>
+    <Compile Include="Forms\frmUnChain.vb">
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="Forms\frmWorkZones.Designer.vb">
@@ -804,6 +816,9 @@
     <EmbeddedResource Include="Forms\frmAssignLayerToolSetups.resx">
       <DependentUpon>frmAssignLayerToolSetups.vb</DependentUpon>
     </EmbeddedResource>
+    <EmbeddedResource Include="Forms\frmChain.resx">
+      <DependentUpon>frmChain.vb</DependentUpon>
+    </EmbeddedResource>
     <EmbeddedResource Include="Forms\frmChamfer.resx">
       <DependentUpon>frmChamfer.vb</DependentUpon>
     </EmbeddedResource>
@@ -876,6 +891,9 @@
     </EmbeddedResource>
     <EmbeddedResource Include="Forms\frmTrimExtend.resx">
       <DependentUpon>frmTrimExtend.vb</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Forms\frmUnChain.resx">
+      <DependentUpon>frmUnChain.vb</DependentUpon>
     </EmbeddedResource>
     <EmbeddedResource Include="Forms\frmWorkZones.resx">
       <DependentUpon>frmWorkZones.vb</DependentUpon>

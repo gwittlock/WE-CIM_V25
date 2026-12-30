@@ -22,6 +22,20 @@ Public Class Part
         Return Features.Max(Function(f) f.ID) + 1
 
     End Function
+
+    Public Function GetNextProfileID() As Integer
+
+        If GeoProfiles Is Nothing OrElse
+       GeoProfiles.Count = 0 Then
+
+            Return 1
+
+        End If
+
+        Return GeoProfiles.Max(Function(p) p.ID) + 1
+
+    End Function
+
     Public Function GetLayers() As List(Of Layer)
 
         Return Layers.

@@ -6,6 +6,7 @@ Imports System.Linq
 Imports System.Collections.Generic
 Imports FabV25_WIN8.ToolShapes
 
+
 Public Module modEdit
 
     '========================================================
@@ -37588,6 +37589,9953 @@ Public Module modEdit
         Debug.WriteLine($"Passed: {passed}")
         Debug.WriteLine($"Failed: {failed}")
         Debug.WriteLine("====================================")
+
+    End Sub
+    Private Function TryGetChainEffectiveGapTolerance(
+        gapTolerance As Double,
+        ByRef effectiveGapTolerance As Double) As Boolean
+
+        effectiveGapTolerance = 0.0R
+
+        If Double.IsNaN(gapTolerance) OrElse
+           Double.IsInfinity(gapTolerance) OrElse
+           gapTolerance < 0.0R Then
+
+            Return False
+
+        End If
+
+        effectiveGapTolerance =
+            Math.Max(gapTolerance, 0.000001R)
+
+        Return True
+
+    End Function
+
+    Private Function TryGetChainWorkZoneIndex(
+    mm As MM3,
+    entity As isSelectable,
+    ByRef workZoneIndex As Integer?) As Boolean
+
+        workZoneIndex = Nothing
+
+        If mm Is Nothing OrElse
+           entity Is Nothing OrElse
+           mm.WorkZoneAssignments Is Nothing Then
+
+            Return False
+
+        End If
+
+        Dim assignmentFound As Boolean = False
+        Dim resolvedIndex As Integer? = Nothing
+
+        For Each assignment As MM3WorkZoneAssignment In
+            mm.WorkZoneAssignments
+
+            If assignment Is Nothing OrElse
+               assignment.Entity Is Nothing Then
+
+                Return False
+
+            End If
+
+            If Not Object.ReferenceEquals(
+                assignment.Entity, entity) Then
+
+                Continue For
+
+            End If
+
+            ' Reject duplicate assignment records.
+            If assignmentFound Then
+                Return False
+            End If
+
+            assignmentFound = True
+            resolvedIndex = assignment.WorkZoneIndex
+
+        Next
+
+        workZoneIndex = resolvedIndex
+
+        Return True
+
+    End Function
+
+    Private Function AreChainEndpointsConnected(
+    firstX As Double,
+    firstY As Double,
+    secondX As Double,
+    secondY As Double,
+    effectiveGapTolerance As Double) As Boolean
+
+        If Double.IsNaN(firstX) OrElse
+           Double.IsInfinity(firstX) OrElse
+           Double.IsNaN(firstY) OrElse
+           Double.IsInfinity(firstY) OrElse
+           Double.IsNaN(secondX) OrElse
+           Double.IsInfinity(secondX) OrElse
+           Double.IsNaN(secondY) OrElse
+           Double.IsInfinity(secondY) OrElse
+           Double.IsNaN(effectiveGapTolerance) OrElse
+           Double.IsInfinity(effectiveGapTolerance) OrElse
+           effectiveGapTolerance < 0.0R Then
+
+            Return False
+
+        End If
+
+        Dim dx As Double = Math.Abs(secondX - firstX)
+        Dim dy As Double = Math.Abs(secondY - firstY)
+
+        If dx > effectiveGapTolerance OrElse
+           dy > effectiveGapTolerance Then
+
+            Return False
+
+        End If
+
+        Dim largest As Double = Math.Max(dx, dy)
+
+        If largest = 0.0R Then
+            Return True
+        End If
+
+        Dim ratio As Double = Math.Min(dx, dy) / largest
+
+        Return largest <=
+            effectiveGapTolerance /
+            Math.Sqrt(1.0R + ratio * ratio)
+
+    End Function
+
+    Private Function GetChainEndpointDistance(
+    firstX As Double,
+    firstY As Double,
+    secondX As Double,
+    secondY As Double) As Double
+
+        Dim dx As Double = Math.Abs(secondX - firstX)
+        Dim dy As Double = Math.Abs(secondY - firstY)
+
+        If Double.IsNaN(dx) OrElse
+           Double.IsInfinity(dx) OrElse
+           Double.IsNaN(dy) OrElse
+           Double.IsInfinity(dy) Then
+
+            Return Double.PositiveInfinity
+
+        End If
+
+        Dim largest As Double = Math.Max(dx, dy)
+
+        If largest = 0.0R Then
+            Return 0.0R
+        End If
+
+        Dim ratio As Double = Math.Min(dx, dy) / largest
+
+        Return largest *
+            Math.Sqrt(1.0R + ratio * ratio)
+
+    End Function
+
+    Private Function TryGetChainPartEndpoints(
+    entity As GeoEntity,
+    ByRef startPoint As GeoPoint,
+    ByRef endPoint As GeoPoint) As Boolean
+
+        startPoint = Nothing
+        endPoint = Nothing
+
+        If TypeOf entity Is GeoLine Then
+
+            Dim line As GeoLine =
+                DirectCast(entity, GeoLine)
+
+            startPoint = line.StartPoint
+            endPoint = line.EndPoint
+
+        ElseIf TypeOf entity Is GeoArc Then
+
+            Dim arc As GeoArc =
+                DirectCast(entity, GeoArc)
+
+            startPoint = arc.StartPoint
+            endPoint = arc.EndPoint
+
+        Else
+
+            Return False
+
+        End If
+
+        If Not IsValidChainPoint(startPoint) OrElse
+           Not IsValidChainPoint(endPoint) Then
+
+            startPoint = Nothing
+            endPoint = Nothing
+
+            Return False
+
+        End If
+
+        Return True
+
+    End Function
+
+    Private Function IsValidChainPoint(
+    point As GeoPoint) As Boolean
+
+        If point Is Nothing Then
+            Return False
+        End If
+
+        Return Not Double.IsNaN(point.X) AndAlso
+               Not Double.IsInfinity(point.X) AndAlso
+               Not Double.IsNaN(point.Y) AndAlso
+               Not Double.IsInfinity(point.Y)
+
+    End Function
+
+    Private Function IsValidChainPartEntity(
+    entity As GeoEntity) As Boolean
+
+        Const minimumLength As Double = 0.000000000001R
+        Const minimumSweep As Double = 0.000000000001R
+        Const twoPi As Double = 2.0R * Math.PI
+
+        Dim startPoint As GeoPoint = Nothing
+        Dim endPoint As GeoPoint = Nothing
+
+        If Not TryGetChainPartEndpoints(
+            entity, startPoint, endPoint) Then
+
+            Return False
+
+        End If
+
+        If TypeOf entity Is GeoLine Then
+
+            Dim length As Double =
+                GetChainEndpointDistance(
+                    startPoint.X,
+                    startPoint.Y,
+                    endPoint.X,
+                    endPoint.Y)
+
+            Return Not Double.IsNaN(length) AndAlso
+                   Not Double.IsInfinity(length) AndAlso
+                   length > minimumLength
+
+        End If
+
+        If TypeOf entity Is GeoArc Then
+
+            Dim arc As GeoArc =
+                DirectCast(entity, GeoArc)
+
+            If Not IsValidChainPoint(arc.Center) OrElse
+               Double.IsNaN(arc.Radius) OrElse
+               Double.IsInfinity(arc.Radius) OrElse
+               arc.Radius <= 0.0R OrElse
+               Double.IsNaN(arc.StartAngle) OrElse
+               Double.IsInfinity(arc.StartAngle) OrElse
+               Double.IsNaN(arc.EndAngle) OrElse
+               Double.IsInfinity(arc.EndAngle) Then
+
+                Return False
+
+            End If
+
+            Dim sweep As Double =
+                ToolShapes.Geometry2D.GetDirectedArcSweep(
+                    arc.StartAngle * (Math.PI / 180.0R),
+                    arc.EndAngle * (Math.PI / 180.0R),
+                    arc.IsClockwise)
+
+            If Double.IsNaN(sweep) OrElse
+               Double.IsInfinity(sweep) OrElse
+               sweep <= minimumSweep OrElse
+               sweep >= twoPi - minimumSweep Then
+
+                Return False
+
+            End If
+
+            Dim length As Double = arc.Radius * sweep
+
+            Return Not Double.IsNaN(length) AndAlso
+                   Not Double.IsInfinity(length) AndAlso
+                   length > minimumLength
+
+        End If
+
+        Return False
+
+    End Function
+
+    Private Function AreChainPartLayersCompatible(
+    seed As GeoEntity,
+    candidate As GeoEntity) As Boolean
+
+        If seed Is Nothing OrElse
+           candidate Is Nothing Then
+
+            Return False
+
+        End If
+
+        Dim seedLayer As Layer =
+            TryCast(seed.Association, Layer)
+
+        Dim candidateLayer As Layer =
+            TryCast(candidate.Association, Layer)
+
+        If seedLayer Is Nothing OrElse
+           candidateLayer Is Nothing Then
+
+            Return False
+
+        End If
+
+        If Not seedLayer.Visible OrElse
+           Not candidateLayer.Visible Then
+
+            Return False
+
+        End If
+
+        Return Object.ReferenceEquals(
+            seedLayer, candidateLayer)
+
+    End Function
+
+    Private Function TryGetChainPartTraversalEndpoints(
+    segment As GeoProfileSegment,
+    ByRef startPoint As GeoPoint,
+    ByRef endPoint As GeoPoint) As Boolean
+
+        startPoint = Nothing
+        endPoint = Nothing
+
+        If segment Is Nothing Then
+            Return False
+        End If
+
+        Dim nativeStart As GeoPoint = Nothing
+        Dim nativeEnd As GeoPoint = Nothing
+
+        If Not TryGetChainPartEndpoints(
+            segment.Entity,
+            nativeStart,
+            nativeEnd) Then
+
+            Return False
+
+        End If
+
+        If segment.Reversed Then
+
+            startPoint = nativeEnd
+            endPoint = nativeStart
+
+        Else
+
+            startPoint = nativeStart
+            endPoint = nativeEnd
+
+        End If
+
+        Return True
+
+    End Function
+
+    Private Function CreateChainPartSegment(
+    entity As GeoEntity,
+    reversed As Boolean) As GeoProfileSegment
+
+        If Not IsValidChainPartEntity(entity) Then
+            Return Nothing
+        End If
+
+        Return New GeoProfileSegment With {
+            .Entity = entity,
+            .Reversed = reversed
+        }
+
+    End Function
+
+
+    '========================================================
+    ' Resolve the authoritative PartGeo WorkZone owner.
+    '========================================================
+
+    Private Function GetChainPartWorkZoneOwner(
+    entity As GeoEntity,
+    owners As Dictionary(Of GeoEntity, GeoProfile)
+) As isSelectable
+
+        Dim profile As GeoProfile = Nothing
+
+        If owners.TryGetValue(entity, profile) Then
+            Return profile
+        End If
+
+        Return entity
+
+    End Function
+
+
+    '========================================================
+    ' Remove direct WorkZone assignment records.
+    '
+    ' Do not modify existing assignment objects because the
+    ' Undo/Redo structural snapshots retain their references.
+    '========================================================
+
+    Private Sub RemoveChainPartWorkZoneAssignment(
+    mm As MM3,
+    entity As isSelectable)
+
+        mm.WorkZoneAssignments.RemoveAll(
+        Function(assignment)
+            Return assignment IsNot Nothing AndAlso
+                   Object.ReferenceEquals(
+                       assignment.Entity,
+                       entity)
+        End Function)
+
+    End Sub
+
+
+    '========================================================
+    ' Establish an authoritative WorkZone assignment.
+    '
+    ' Unassigned geometry does not require an assignment.
+    '========================================================
+
+    Private Sub SetChainPartWorkZoneAssignment(
+    mm As MM3,
+    entity As isSelectable,
+    workZoneIndex As Integer?)
+
+        RemoveChainPartWorkZoneAssignment(
+        mm,
+        entity)
+
+        If Not workZoneIndex.HasValue Then Return
+
+        mm.WorkZoneAssignments.Add(
+        New MM3WorkZoneAssignment With {
+            .Entity = entity,
+            .WorkZoneIndex = workZoneIndex
+        })
+
+    End Sub
+
+
+    Private Function AreChainWorkZonesCompatible(
+    firstIndex As Integer?,
+    secondIndex As Integer?) As Boolean
+
+        If firstIndex.HasValue <> secondIndex.HasValue Then
+            Return False
+        End If
+
+        If Not firstIndex.HasValue Then
+            Return True
+        End If
+
+        Return firstIndex.Value = secondIndex.Value
+
+    End Function
+    Private Function IsChainPartCandidateCompatible(
+    sheet As JobSheet,
+    mm As MM3,
+    seed As GeoEntity,
+    candidate As GeoEntity,
+    owners As Dictionary(Of GeoEntity, GeoProfile),
+    seedWorkZoneIndex As Integer?
+) As Boolean
+
+        If seed Is Nothing OrElse
+       candidate Is Nothing Then
+
+            Return False
+
+        End If
+
+        If Object.ReferenceEquals(seed, candidate) Then
+            Return False
+        End If
+
+        If Not IsValidChainPartEntity(candidate) Then
+            Return False
+        End If
+
+        If Not AreChainPartLayersCompatible(
+        seed,
+        candidate) Then
+
+            Return False
+
+        End If
+
+        Dim assignmentOwner As isSelectable =
+        GetChainPartWorkZoneOwner(
+            candidate,
+            owners)
+
+        Dim candidateWorkZoneIndex As Integer? = Nothing
+
+        If Not TryGetValidatedChainWorkZone(
+        sheet,
+        mm,
+        assignmentOwner,
+        candidateWorkZoneIndex) Then
+
+            Return False
+
+        End If
+
+        Return AreChainWorkZonesCompatible(
+        seedWorkZoneIndex,
+        candidateWorkZoneIndex)
+
+    End Function
+
+    Private Function TryFindNextChainPartEntity(
+    connectionPoint As GeoPoint,
+    candidates As IEnumerable(Of GeoEntity),
+    effectiveGapTolerance As Double,
+    ByRef nextEntity As GeoEntity,
+    ByRef matchedNativeEnd As Boolean) As Boolean
+
+        nextEntity = Nothing
+        matchedNativeEnd = False
+
+        If Not IsValidChainPoint(connectionPoint) OrElse
+           candidates Is Nothing Then
+
+            Return False
+
+        End If
+
+        Dim bestDistance As Double = Double.PositiveInfinity
+
+        For Each candidate As GeoEntity In candidates
+
+            Dim startPoint As GeoPoint = Nothing
+            Dim endPoint As GeoPoint = Nothing
+
+            If Not TryGetChainPartEndpoints(
+                candidate,
+                startPoint,
+                endPoint) Then
+
+                Continue For
+
+            End If
+
+            '--------------------------------------------
+            ' Evaluate the native start endpoint first.
+            '--------------------------------------------
+
+            If AreChainEndpointsConnected(
+                connectionPoint.X,
+                connectionPoint.Y,
+                startPoint.X,
+                startPoint.Y,
+                effectiveGapTolerance) Then
+
+                Dim distance As Double =
+                    GetChainEndpointDistance(
+                        connectionPoint.X,
+                        connectionPoint.Y,
+                        startPoint.X,
+                        startPoint.Y)
+
+                If distance < bestDistance Then
+
+                    bestDistance = distance
+                    nextEntity = candidate
+                    matchedNativeEnd = False
+
+                End If
+
+            End If
+
+            '--------------------------------------------
+            ' Evaluate the native end endpoint.
+            '--------------------------------------------
+
+            If AreChainEndpointsConnected(
+                connectionPoint.X,
+                connectionPoint.Y,
+                endPoint.X,
+                endPoint.Y,
+                effectiveGapTolerance) Then
+
+                Dim distance As Double =
+                    GetChainEndpointDistance(
+                        connectionPoint.X,
+                        connectionPoint.Y,
+                        endPoint.X,
+                        endPoint.Y)
+
+                If distance < bestDistance Then
+
+                    bestDistance = distance
+                    nextEntity = candidate
+                    matchedNativeEnd = True
+
+                End If
+
+            End If
+
+        Next
+
+        Return nextEntity IsNot Nothing
+
+    End Function
+
+    Private Function AreChainPartSegmentsConnected(
+        first As GeoProfileSegment,
+        second As GeoProfileSegment,
+        effectiveGapTolerance As Double) As Boolean
+
+        Dim firstStart As GeoPoint = Nothing
+        Dim firstEnd As GeoPoint = Nothing
+
+        Dim secondStart As GeoPoint = Nothing
+        Dim secondEnd As GeoPoint = Nothing
+
+        If Not TryGetChainPartTraversalEndpoints(
+            first, firstStart, firstEnd) Then
+
+            Return False
+
+        End If
+
+        If Not TryGetChainPartTraversalEndpoints(
+            second, secondStart, secondEnd) Then
+
+            Return False
+
+        End If
+
+        Return AreChainEndpointsConnected(
+            firstEnd.X,
+            firstEnd.Y,
+            secondStart.X,
+            secondStart.Y,
+            effectiveGapTolerance)
+
+    End Function
+
+    Private Function IsChainPartLogicallyClosed(
+    segments As IReadOnlyList(Of GeoProfileSegment),
+    effectiveGapTolerance As Double) As Boolean
+
+        If segments Is Nothing OrElse
+           segments.Count < 2 Then
+
+            Return False
+
+        End If
+
+        '--------------------------------------------
+        ' Validate consecutive segment connectivity.
+        '--------------------------------------------
+
+        For i As Integer = 0 To segments.Count - 2
+
+            If Not AreChainPartSegmentsConnected(
+                segments(i),
+                segments(i + 1),
+                effectiveGapTolerance) Then
+
+                Return False
+
+            End If
+
+        Next
+
+        '--------------------------------------------
+        ' Validate the closing connection.
+        '--------------------------------------------
+
+        Return AreChainPartSegmentsConnected(
+            segments(segments.Count - 1),
+            segments(0),
+            effectiveGapTolerance)
+
+    End Function
+
+    Private Function IsValidChainPartSequence(
+    segments As IReadOnlyList(Of GeoProfileSegment),
+    effectiveGapTolerance As Double) As Boolean
+
+        If segments Is Nothing OrElse
+           segments.Count < 2 Then
+
+            Return False
+
+        End If
+
+        If Double.IsNaN(effectiveGapTolerance) OrElse
+           Double.IsInfinity(effectiveGapTolerance) OrElse
+           effectiveGapTolerance < 0.0R Then
+
+            Return False
+
+        End If
+
+        Dim encounteredEntities As New List(Of GeoEntity)
+
+        For i As Integer = 0 To segments.Count - 1
+
+            Dim segment As GeoProfileSegment = segments(i)
+
+            If segment Is Nothing OrElse
+               Not IsValidChainPartEntity(segment.Entity) Then
+
+                Return False
+
+            End If
+
+            '--------------------------------------------
+            ' Reject duplicate entity membership.
+            '--------------------------------------------
+
+            If encounteredEntities.Any(
+                Function(entity) Object.ReferenceEquals(
+                    entity, segment.Entity)) Then
+
+                Return False
+
+            End If
+
+            encounteredEntities.Add(segment.Entity)
+
+            '--------------------------------------------
+            ' Validate consecutive segment connectivity.
+            '--------------------------------------------
+
+            If i > 0 Then
+
+                If Not AreChainPartSegmentsConnected(
+                    segments(i - 1),
+                    segment,
+                    effectiveGapTolerance) Then
+
+                    Return False
+
+                End If
+
+            End If
+
+        Next
+
+        Return True
+
+    End Function
+
+#Region "PartGeo Chain and Unchain"
+
+    '========================================================
+    ' Validate the production model and build profile ownership.
+    '========================================================
+
+    Private Function TryGetChainPartContext(
+        sheet As JobSheet,
+        ByRef part As Part,
+        ByRef mm As MM3,
+        ByRef owners As Dictionary(Of GeoEntity, GeoProfile)
+    ) As Boolean
+
+        part = Nothing
+        mm = Nothing
+        owners = Nothing
+
+        If sheet Is Nothing OrElse
+           sheet.Parts Is Nothing OrElse
+           sheet.Parts.Count <> 1 OrElse
+           sheet.ManufacturingModel Is Nothing Then
+
+            Return False
+
+        End If
+
+        Dim targetPart As Part = sheet.Parts(0)
+        Dim targetMM As MM3 = sheet.ManufacturingModel
+
+        If targetPart Is Nothing OrElse
+           targetPart.Geometry Is Nothing OrElse
+           targetPart.GeoProfiles Is Nothing OrElse
+           targetMM.ManufacturingGeometry Is Nothing OrElse
+           targetMM.WorkZoneAssignments Is Nothing Then
+
+            Return False
+
+        End If
+
+        Dim geometry As New HashSet(Of GeoEntity)
+        Dim profileIDs As New HashSet(Of Integer)
+
+        Dim ownership As New Dictionary(
+            Of GeoEntity, GeoProfile)
+
+        For Each entity As GeoEntity In targetPart.Geometry
+
+            If entity Is Nothing OrElse
+               Not geometry.Add(entity) Then
+
+                Return False
+
+            End If
+
+        Next
+
+        For Each profile As GeoProfile In targetPart.GeoProfiles
+
+            If Not IsSplitProfileMembershipValid(profile) Then
+                Return False
+            End If
+
+            If profile.ID <= 0 OrElse
+               Not profileIDs.Add(profile.ID) Then
+
+                Return False
+
+            End If
+
+            For Each entity As GeoEntity In profile.Entities
+
+                If Not geometry.Contains(entity) OrElse
+                   ownership.ContainsKey(entity) Then
+
+                    Return False
+
+                End If
+
+                ownership.Add(entity, profile)
+
+            Next
+
+        Next
+
+        part = targetPart
+        mm = targetMM
+        owners = ownership
+
+        Return True
+
+    End Function
+
+
+    '========================================================
+    ' Validate the actual WorkZone assignment.
+    '========================================================
+
+    Private Function TryGetValidatedChainWorkZone(
+        sheet As JobSheet,
+        mm As MM3,
+        entity As isSelectable,
+        ByRef workZoneIndex As Integer?
+    ) As Boolean
+
+        workZoneIndex = Nothing
+
+        If sheet Is Nothing Then Return False
+
+        If Not TryGetChainWorkZoneIndex(
+            mm,
+            entity,
+            workZoneIndex) Then
+
+            Return False
+
+        End If
+
+        If Not workZoneIndex.HasValue Then
+            Return True
+        End If
+
+        Dim index As Integer = workZoneIndex.Value
+
+        If sheet.WorkZones Is Nothing OrElse
+           Not sheet.WorkZones.Any(
+               Function(zone)
+                   Return zone IsNot Nothing AndAlso
+                          zone.Index = index
+               End Function) Then
+
+            workZoneIndex = Nothing
+            Return False
+
+        End If
+
+        Return True
+
+    End Function
+
+
+    '========================================================
+    ' Validate native arc endpoint consistency.
+    '
+    ' This is independent of the operator's Gap Tolerance.
+    '========================================================
+
+    Private Function IsChainPartGeometryConsistent(
+        entity As GeoEntity
+    ) As Boolean
+
+        If Not IsValidChainPartEntity(entity) Then
+            Return False
+        End If
+
+        If TypeOf entity Is GeoLine Then
+            Return True
+        End If
+
+        Dim arc As GeoArc = TryCast(entity, GeoArc)
+
+        If arc Is Nothing Then Return False
+
+        Const tolerance As Double = 0.000001R
+        Const radiansPerDegree As Double =
+            Math.PI / 180.0R
+
+        Dim startRadians As Double =
+            arc.StartAngle * radiansPerDegree
+
+        Dim endRadians As Double =
+            arc.EndAngle * radiansPerDegree
+
+        Dim expectedStartX As Double =
+            arc.Center.X +
+            arc.Radius * Math.Cos(startRadians)
+
+        Dim expectedStartY As Double =
+            arc.Center.Y +
+            arc.Radius * Math.Sin(startRadians)
+
+        Dim expectedEndX As Double =
+            arc.Center.X +
+            arc.Radius * Math.Cos(endRadians)
+
+        Dim expectedEndY As Double =
+            arc.Center.Y +
+            arc.Radius * Math.Sin(endRadians)
+
+        Return AreChainEndpointsConnected(
+                   arc.StartPoint.X,
+                   arc.StartPoint.Y,
+                   expectedStartX,
+                   expectedStartY,
+                   tolerance) AndAlso
+               AreChainEndpointsConnected(
+                   arc.EndPoint.X,
+                   arc.EndPoint.Y,
+                   expectedEndX,
+                   expectedEndY,
+                   tolerance)
+
+    End Function
+
+
+    '========================================================
+    ' Calculate signed area in translated coordinates.
+    '
+    ' Mathematical connections across gaps contribute to the
+    ' area calculation only. No geometry is created.
+    '========================================================
+
+    Private Function TryCalculateChainPartSignedArea(
+        segments As IReadOnlyList(Of GeoProfileSegment),
+        isClosed As Boolean,
+        ByRef signedArea As Double
+    ) As Boolean
+
+        signedArea = 0.0R
+
+        If segments Is Nothing OrElse
+           segments.Count < 2 Then
+
+            Return False
+
+        End If
+
+        If Not isClosed Then Return True
+
+        Dim origin As GeoPoint = Nothing
+        Dim unusedEnd As GeoPoint = Nothing
+
+        If Not TryGetChainPartTraversalEndpoints(
+            segments(0),
+            origin,
+            unusedEnd) Then
+
+            Return False
+
+        End If
+
+        Dim twiceArea As Double = 0.0R
+
+        For i As Integer = 0 To segments.Count - 1
+
+            Dim segment As GeoProfileSegment = segments(i)
+
+            Dim startPoint As GeoPoint = Nothing
+            Dim endPoint As GeoPoint = Nothing
+
+            If Not TryGetChainPartTraversalEndpoints(
+                segment,
+                startPoint,
+                endPoint) Then
+
+                Return False
+
+            End If
+
+            Dim sx As Double = startPoint.X - origin.X
+            Dim sy As Double = startPoint.Y - origin.Y
+
+            Dim ex As Double = endPoint.X - origin.X
+            Dim ey As Double = endPoint.Y - origin.Y
+
+            '--------------------------------------------
+            ' Chord contribution.
+            '--------------------------------------------
+
+            twiceArea += sx * ey - ex * sy
+
+            '--------------------------------------------
+            ' Arc contribution beyond its chord.
+            '--------------------------------------------
+
+            Dim arc As GeoArc =
+                TryCast(segment.Entity, GeoArc)
+
+            If arc IsNot Nothing Then
+
+                Dim sweep As Double =
+                    ToolShapes.Geometry2D.GetDirectedArcSweep(
+                        arc.StartAngle * Math.PI / 180.0R,
+                        arc.EndAngle * Math.PI / 180.0R,
+                        arc.IsClockwise)
+
+                Dim clockwise As Boolean =
+                    arc.IsClockwise Xor segment.Reversed
+
+                If clockwise Then
+                    sweep = -sweep
+                End If
+
+                twiceArea +=
+                    arc.Radius *
+                    arc.Radius *
+                    (sweep - Math.Sin(sweep))
+
+            End If
+
+            '--------------------------------------------
+            ' Mathematical connection to the next segment.
+            ' Includes the closing connection.
+            '--------------------------------------------
+
+            Dim nextIndex As Integer =
+                (i + 1) Mod segments.Count
+
+            Dim nextStart As GeoPoint = Nothing
+            Dim nextEnd As GeoPoint = Nothing
+
+            If Not TryGetChainPartTraversalEndpoints(
+                segments(nextIndex),
+                nextStart,
+                nextEnd) Then
+
+                Return False
+
+            End If
+
+            Dim nx As Double = nextStart.X - origin.X
+            Dim ny As Double = nextStart.Y - origin.Y
+
+            twiceArea += ex * ny - nx * ey
+
+            If Double.IsNaN(twiceArea) OrElse
+               Double.IsInfinity(twiceArea) Then
+
+                Return False
+
+            End If
+
+        Next
+
+        signedArea = twiceArea / 2.0R
+
+        Return True
+
+    End Function
+
+
+    '========================================================
+    ' Determine whether rechaining changes an existing profile.
+    '========================================================
+
+    Private Function IsChainPartProfileUnchanged(
+        original As GeoProfile,
+        prepared As GeoProfile
+    ) As Boolean
+
+        If original Is Nothing OrElse
+           prepared Is Nothing Then
+
+            Return False
+
+        End If
+
+        If original.IsClosed <> prepared.IsClosed OrElse
+           original.Segments.Count <>
+           prepared.Segments.Count Then
+
+            Return False
+
+        End If
+
+        For i As Integer = 0 To original.Segments.Count - 1
+
+            Dim originalSegment As GeoProfileSegment =
+                original.Segments(i)
+
+            Dim preparedSegment As GeoProfileSegment =
+                prepared.Segments(i)
+
+            If Not Object.ReferenceEquals(
+                originalSegment.Entity,
+                preparedSegment.Entity) OrElse
+               originalSegment.Reversed <>
+               preparedSegment.Reversed Then
+
+                Return False
+
+            End If
+
+        Next
+
+        Return True
+
+    End Function
+
+
+    '========================================================
+    ' Prepare PartGeo Chain.
+    '
+    ' Used by both preview and transaction preparation.
+    '
+    ' Does not modify the production model.
+    ' Does not allocate a new profile ID.
+    '========================================================
+
+    Public Function TryPreparePartGeoChain(
+        sheet As JobSheet,
+        seed As GeoEntity,
+        gapTolerance As Double,
+        ByRef preparedProfile As GeoProfile,
+        ByRef affectedProfile As GeoProfile
+    ) As Boolean
+
+        preparedProfile = Nothing
+        affectedProfile = Nothing
+
+        Dim effectiveTolerance As Double
+
+        If Not TryGetChainEffectiveGapTolerance(
+            gapTolerance,
+            effectiveTolerance) Then
+
+            Return False
+
+        End If
+
+        Dim part As Part = Nothing
+        Dim mm As MM3 = Nothing
+
+        Dim owners As Dictionary(
+            Of GeoEntity, GeoProfile) = Nothing
+
+        If Not TryGetChainPartContext(
+            sheet,
+            part,
+            mm,
+            owners) Then
+
+            Return False
+
+        End If
+
+        If Not IsChainPartGeometryConsistent(seed) OrElse
+           Not part.Geometry.Contains(seed) OrElse
+           Not AreChainPartLayersCompatible(seed, seed) Then
+
+            Return False
+
+        End If
+
+        '--------------------------------------------
+        ' Determine existing profile ownership.
+        '--------------------------------------------
+
+        Dim existingProfile As GeoProfile = Nothing
+
+        owners.TryGetValue(seed, existingProfile)
+
+        Dim seedAssignmentOwner As isSelectable =
+    GetChainPartWorkZoneOwner(
+        seed,
+        owners)
+
+        Dim seedWorkZone As Integer? = Nothing
+
+        If Not TryGetValidatedChainWorkZone(
+    sheet,
+    mm,
+    seedAssignmentOwner,
+    seedWorkZone) Then
+
+            Return False
+
+        End If
+
+        Dim seedReversed As Boolean = False
+
+        If existingProfile IsNot Nothing Then
+
+            For Each segment As GeoProfileSegment In
+        existingProfile.Segments
+
+                If Not TypeOf segment.Entity Is GeoLine AndAlso
+           Not TypeOf segment.Entity Is GeoArc Then
+
+                    Return False
+
+                End If
+
+                If Object.ReferenceEquals(
+            segment.Entity,
+            seed) Then
+
+                    seedReversed = segment.Reversed
+
+                End If
+
+            Next
+
+        Else
+
+            If part.GeoProfiles.Any(
+        Function(p) p.ID = Integer.MaxValue) Then
+
+                Return False
+
+            End If
+
+        End If
+
+        '--------------------------------------------
+        ' Collect eligible candidates.
+        '
+        ' Retain Part.Geometry collection order.
+        '--------------------------------------------
+
+        Dim remaining As New List(Of GeoEntity)
+
+        For Each candidate As GeoEntity In part.Geometry
+
+            If Object.ReferenceEquals(seed, candidate) Then
+                Continue For
+            End If
+
+            Dim candidateOwner As GeoProfile = Nothing
+
+            owners.TryGetValue(candidate, candidateOwner)
+
+            ' Protect unrelated existing profiles.
+
+            If candidateOwner IsNot Nothing AndAlso
+       Not Object.ReferenceEquals(
+           candidateOwner,
+           existingProfile) Then
+
+                Continue For
+
+            End If
+
+            If Not IsChainPartCandidateCompatible(
+        sheet,
+        mm,
+        seed,
+        candidate,
+        owners,
+        seedWorkZone) Then
+
+                Continue For
+
+            End If
+
+            If Not IsChainPartGeometryConsistent(candidate) Then
+                Continue For
+            End If
+
+            remaining.Add(candidate)
+
+        Next
+
+        '--------------------------------------------
+        ' Establish the initial traversal.
+        '--------------------------------------------
+
+        Dim seedSegment As GeoProfileSegment =
+            CreateChainPartSegment(seed, seedReversed)
+
+        If seedSegment Is Nothing Then Return False
+
+        Dim segments As New List(Of GeoProfileSegment) From {
+            seedSegment
+        }
+
+        '--------------------------------------------
+        ' Pass 1: Grow forward.
+        ' Pass 2: Grow backward.
+        '--------------------------------------------
+
+        For Each forward As Boolean In
+            New Boolean() {True, False}
+
+            While remaining.Count > 0
+
+                ' Stop immediately upon logical closure.
+
+                If segments.Count >= 2 AndAlso
+                   AreChainPartSegmentsConnected(
+                       segments(segments.Count - 1),
+                       segments(0),
+                       effectiveTolerance) Then
+
+                    Exit While
+
+                End If
+
+                Dim terminalSegment As GeoProfileSegment =
+                    If(forward,
+                       segments(segments.Count - 1),
+                       segments(0))
+
+                Dim terminalStart As GeoPoint = Nothing
+                Dim terminalEnd As GeoPoint = Nothing
+
+                If Not TryGetChainPartTraversalEndpoints(
+                    terminalSegment,
+                    terminalStart,
+                    terminalEnd) Then
+
+                    Return False
+
+                End If
+
+                Dim connectionPoint As GeoPoint =
+                    If(forward,
+                       terminalEnd,
+                       terminalStart)
+
+                Dim nextEntity As GeoEntity = Nothing
+                Dim matchedNativeEnd As Boolean = False
+
+                If Not TryFindNextChainPartEntity(
+                    connectionPoint,
+                    remaining,
+                    effectiveTolerance,
+                    nextEntity,
+                    matchedNativeEnd) Then
+
+                    Exit While
+
+                End If
+
+                Dim reversed As Boolean =
+                    If(forward,
+                       matchedNativeEnd,
+                       Not matchedNativeEnd)
+
+                Dim nextSegment As GeoProfileSegment =
+                    CreateChainPartSegment(
+                        nextEntity,
+                        reversed)
+
+                If nextSegment Is Nothing Then Return False
+
+                If forward Then
+
+                    segments.Add(nextSegment)
+
+                Else
+
+                    segments.Insert(0, nextSegment)
+
+                End If
+
+                remaining.Remove(nextEntity)
+
+            End While
+
+            If IsChainPartLogicallyClosed(
+                segments,
+                effectiveTolerance) Then
+
+                Exit For
+
+            End If
+
+        Next
+
+        '--------------------------------------------
+        ' Validate the completed traversal.
+        '--------------------------------------------
+
+        If Not IsValidChainPartSequence(
+            segments,
+            effectiveTolerance) Then
+
+            Return False
+
+        End If
+
+        Dim isClosed As Boolean =
+            IsChainPartLogicallyClosed(
+                segments,
+                effectiveTolerance)
+
+        '--------------------------------------------
+        ' Closed profiles must begin with the picked
+        ' seed entity, even if backward growth occurred.
+        '--------------------------------------------
+
+        If isClosed Then
+
+            Dim seedIndex As Integer =
+                segments.FindIndex(
+                    Function(segment)
+                        Return Object.ReferenceEquals(
+                            segment.Entity,
+                            seed)
+                    End Function)
+
+            If seedIndex < 0 Then Return False
+
+            If seedIndex > 0 Then
+
+                Dim reordered As New List(Of GeoProfileSegment)
+
+                reordered.AddRange(
+                    segments.Skip(seedIndex))
+
+                reordered.AddRange(
+                    segments.Take(seedIndex))
+
+                segments = reordered
+
+            End If
+
+        End If
+
+        '--------------------------------------------
+        ' Calculate signed area.
+        '--------------------------------------------
+
+        Dim signedArea As Double
+
+        If Not TryCalculateChainPartSignedArea(
+            segments,
+            isClosed,
+            signedArea) Then
+
+            Return False
+
+        End If
+
+        '--------------------------------------------
+        ' Construct the proposed profile.
+        '--------------------------------------------
+
+        Dim result As New GeoProfile With {
+            .ID = If(existingProfile Is Nothing,
+                     0,
+                     existingProfile.ID),
+            .IsClosed = isClosed,
+            .SignedArea = signedArea,
+            .Selected = False,
+            .IsHovered = False
+        }
+
+        For Each segment As GeoProfileSegment In segments
+
+            result.Entities.Add(segment.Entity)
+            result.Segments.Add(segment)
+
+        Next
+
+        If Not IsSplitProfileMembershipValid(result) Then
+            Return False
+        End If
+
+        If IsChainPartProfileUnchanged(
+            existingProfile,
+            result) Then
+
+            Return False
+
+        End If
+
+        preparedProfile = result
+        affectedProfile = existingProfile
+
+        Return True
+
+    End Function
+
+
+    '========================================================
+    ' Reverse native PartGeo direction.
+    '
+    ' Object identity, point coordinates, center and radius
+    ' remain unchanged.
+    '========================================================
+
+    Private Sub ReverseChainPartEntity(
+        entity As GeoEntity)
+
+        If TypeOf entity Is GeoLine Then
+
+            Dim line As GeoLine =
+                DirectCast(entity, GeoLine)
+
+            Dim originalStart As GeoPoint =
+                line.StartPoint
+
+            line.StartPoint = line.EndPoint
+            line.EndPoint = originalStart
+
+        ElseIf TypeOf entity Is GeoArc Then
+
+            Dim arc As GeoArc =
+                DirectCast(entity, GeoArc)
+
+            Dim originalStart As GeoPoint =
+                arc.StartPoint
+
+            Dim originalStartAngle As Double =
+                arc.StartAngle
+
+            arc.StartPoint = arc.EndPoint
+            arc.EndPoint = originalStart
+
+            arc.StartAngle = arc.EndAngle
+            arc.EndAngle = originalStartAngle
+
+            arc.IsClockwise = Not arc.IsClockwise
+
+        Else
+
+            Throw New InvalidOperationException(
+                "Unsupported PartGeo reversal.")
+
+        End If
+
+    End Sub
+
+
+    '========================================================
+    ' Capture structural state and native geometry directions.
+    '
+    ' Reuse the existing Split structural snapshot.
+    '========================================================
+
+    Private Function CaptureChainPartState(
+        sheet As JobSheet,
+        directionEntities As IEnumerable(Of GeoEntity)
+    ) As Func(Of Boolean)
+
+        Dim restoreStructure As Func(Of Boolean) =
+            CaptureSplitState(sheet)
+
+        Dim restoreDirections As New List(Of Action)
+
+        For Each entity As GeoEntity In directionEntities
+
+            If TypeOf entity Is GeoLine Then
+
+                Dim savedLine As GeoLine =
+                    DirectCast(entity, GeoLine)
+
+                Dim savedStart As GeoPoint =
+                    savedLine.StartPoint
+
+                Dim savedEnd As GeoPoint =
+                    savedLine.EndPoint
+
+                restoreDirections.Add(
+                    Sub()
+
+                        savedLine.StartPoint = savedStart
+                        savedLine.EndPoint = savedEnd
+
+                    End Sub)
+
+            ElseIf TypeOf entity Is GeoArc Then
+
+                Dim savedArc As GeoArc =
+                    DirectCast(entity, GeoArc)
+
+                Dim savedStart As GeoPoint =
+                    savedArc.StartPoint
+
+                Dim savedEnd As GeoPoint =
+                    savedArc.EndPoint
+
+                Dim savedStartAngle As Double =
+                    savedArc.StartAngle
+
+                Dim savedEndAngle As Double =
+                    savedArc.EndAngle
+
+                Dim savedClockwise As Boolean =
+                    savedArc.IsClockwise
+
+                restoreDirections.Add(
+                    Sub()
+
+                        savedArc.StartPoint = savedStart
+                        savedArc.EndPoint = savedEnd
+
+                        savedArc.StartAngle = savedStartAngle
+                        savedArc.EndAngle = savedEndAngle
+
+                        savedArc.IsClockwise = savedClockwise
+
+                    End Sub)
+
+            End If
+
+        Next
+
+        Return Function()
+
+                   If Not restoreStructure.Invoke() Then
+                       Return False
+                   End If
+
+                   For Each restore As Action In restoreDirections
+
+                       restore.Invoke()
+
+                   Next
+
+                   Return True
+
+               End Function
+
+    End Function
+    '========================================================
+    ' Commit PartGeo Chain with Undo/Redo.
+    '========================================================
+
+    Public Function ChainPartGeoWithUndo(
+    history As UndoRedoHistory,
+    sheet As JobSheet,
+    seed As GeoEntity,
+    gapTolerance As Double
+) As Boolean
+
+        If history Is Nothing OrElse history.IsBusy Then
+            Return False
+        End If
+
+        Dim prepared As GeoProfile = Nothing
+        Dim affected As GeoProfile = Nothing
+
+        If Not TryPreparePartGeoChain(
+        sheet,
+        seed,
+        gapTolerance,
+        prepared,
+        affected) Then
+
+            Return False
+
+        End If
+
+        Dim part As Part = sheet.Parts(0)
+        Dim mm As MM3 = sheet.ManufacturingModel
+
+        '--------------------------------------------
+        ' Resolve the authoritative WorkZone.
+        '--------------------------------------------
+
+        Dim assignmentOwner As isSelectable = seed
+
+        If affected IsNot Nothing Then
+            assignmentOwner = affected
+        End If
+
+        Dim workZoneIndex As Integer? = Nothing
+
+        If Not TryGetValidatedChainWorkZone(
+        sheet,
+        mm,
+        assignmentOwner,
+        workZoneIndex) Then
+
+            Return False
+
+        End If
+
+        '--------------------------------------------
+        ' Identify released profile members and
+        ' preserve their former traversal direction.
+        '--------------------------------------------
+
+        Dim directionEntities As New List(Of GeoEntity)
+        Dim releasedEntities As New List(Of GeoEntity)
+
+        If affected IsNot Nothing Then
+
+            Dim retainedEntities As New HashSet(Of GeoEntity)(
+            prepared.Entities)
+
+            For Each segment As GeoProfileSegment In
+            affected.Segments
+
+                If retainedEntities.Contains(
+                segment.Entity) Then
+
+                    Continue For
+
+                End If
+
+                releasedEntities.Add(segment.Entity)
+
+                If segment.Reversed Then
+
+                    directionEntities.Add(segment.Entity)
+
+                End If
+
+            Next
+
+        Else
+
+            If part.GeoProfiles.Any(
+            Function(p) p.ID = Integer.MaxValue) Then
+
+                Return False
+
+            End If
+
+            prepared.ID = part.GetNextProfileID()
+
+        End If
+
+        '--------------------------------------------
+        ' Capture original state.
+        '--------------------------------------------
+
+        Dim restoreOriginal As Func(Of Boolean) =
+        CaptureChainPartState(
+            sheet,
+            directionEntities)
+
+        Dim committed As Boolean = False
+
+        Try
+
+            For Each entity As GeoEntity In directionEntities
+
+                ReverseChainPartEntity(entity)
+
+            Next
+
+            '----------------------------------------
+            ' Released members become independent
+            ' geometry and inherit the profile zone.
+            '----------------------------------------
+
+            For Each entity As GeoEntity In releasedEntities
+
+                SetChainPartWorkZoneAssignment(
+                mm,
+                entity,
+                workZoneIndex)
+
+            Next
+
+            '----------------------------------------
+            ' Profile members no longer require
+            ' independent WorkZone assignments.
+            '----------------------------------------
+
+            For Each entity As GeoEntity In prepared.Entities
+
+                RemoveChainPartWorkZoneAssignment(
+                mm,
+                entity)
+
+            Next
+
+            If affected Is Nothing Then
+
+                ' Create a new profile.
+
+                part.GeoProfiles.Add(prepared)
+
+                SetChainPartWorkZoneAssignment(
+                mm,
+                prepared,
+                workZoneIndex)
+
+            Else
+
+                ' Rechain existing profile.
+                ' Retain object identity, ID and assignment.
+
+                affected.Entities.Clear()
+
+                affected.Entities.AddRange(
+                prepared.Entities)
+
+                affected.Segments.Clear()
+
+                affected.Segments.AddRange(
+                prepared.Segments)
+
+                affected.IsClosed = prepared.IsClosed
+                affected.SignedArea = prepared.SignedArea
+
+            End If
+
+            '----------------------------------------
+            ' Capture the resulting state.
+            '----------------------------------------
+
+            Dim restoreResult As Func(Of Boolean) =
+            CaptureChainPartState(
+                sheet,
+                directionEntities)
+
+            committed =
+            history.RecordAppliedEdit(
+                "Chain Part Geometry",
+                restoreOriginal,
+                restoreResult)
+
+            Return committed
+
+        Finally
+
+            If Not committed Then
+
+                restoreOriginal.Invoke()
+
+            End If
+
+        End Try
+
+    End Function
+
+    '========================================================
+    ' Prepare PartGeo Unchain targets.
+    '
+    ' Deduplicate selected profiles and identify native
+    ' geometry directions that must be reversed.
+    '========================================================
+
+    Private Function TryPreparePartGeoUnchain(
+    sheet As JobSheet,
+    requestedProfiles As IEnumerable(Of GeoProfile),
+    ByRef preparedProfiles As List(Of GeoProfile),
+    ByRef directionEntities As List(Of GeoEntity)
+) As Boolean
+
+        preparedProfiles = Nothing
+        directionEntities = Nothing
+
+        If requestedProfiles Is Nothing Then Return False
+
+        Dim part As Part = Nothing
+        Dim mm As MM3 = Nothing
+
+        Dim owners As Dictionary(
+        Of GeoEntity, GeoProfile) = Nothing
+
+        If Not TryGetChainPartContext(
+        sheet,
+        part,
+        mm,
+        owners) Then
+
+            Return False
+
+        End If
+
+        Dim targets As New List(Of GeoProfile)
+        Dim reversedEntities As New List(Of GeoEntity)
+
+        Dim encounteredProfiles As New HashSet(Of GeoProfile)
+
+        For Each profile As GeoProfile In requestedProfiles
+
+            If profile Is Nothing OrElse
+           Not part.GeoProfiles.Contains(profile) Then
+
+                Return False
+
+            End If
+
+            If Not encounteredProfiles.Add(profile) Then
+                Continue For
+            End If
+
+            ' Ignore standalone circle profiles and other
+            ' single-entity profiles.
+
+            If profile.Segments.Count < 2 Then
+                Continue For
+            End If
+
+            '----------------------------------------
+            ' Validate the authoritative profile
+            ' WorkZone assignment.
+            '----------------------------------------
+
+            Dim workZoneIndex As Integer? = Nothing
+
+            If Not TryGetValidatedChainWorkZone(
+            sheet,
+            mm,
+            profile,
+            workZoneIndex) Then
+
+                Return False
+
+            End If
+
+            For Each segment As GeoProfileSegment In
+            profile.Segments
+
+                If Not TypeOf segment.Entity Is GeoLine AndAlso
+               Not TypeOf segment.Entity Is GeoArc Then
+
+                    Return False
+
+                End If
+
+                If segment.Reversed Then
+
+                    reversedEntities.Add(segment.Entity)
+
+                End If
+
+            Next
+
+            targets.Add(profile)
+
+        Next
+
+        If targets.Count = 0 Then Return False
+
+        preparedProfiles = targets
+        directionEntities = reversedEntities
+
+        Return True
+
+    End Function
+    '========================================================
+    ' Apply prepared PartGeo Unchain.
+    '
+    ' Transaction ownership remains with the caller.
+    '========================================================
+
+    Private Sub ApplyPreparedPartGeoUnchain(
+    part As Part,
+    mm As MM3,
+    preparedProfiles As IEnumerable(Of GeoProfile),
+    directionEntities As IEnumerable(Of GeoEntity))
+
+        For Each entity As GeoEntity In directionEntities
+
+            ReverseChainPartEntity(entity)
+
+        Next
+
+        For Each profile As GeoProfile In preparedProfiles
+
+            '----------------------------------------
+            ' Resolve the authoritative profile zone.
+            '----------------------------------------
+
+            Dim workZoneIndex As Integer? = Nothing
+
+            If Not TryGetChainWorkZoneIndex(
+            mm,
+            profile,
+            workZoneIndex) Then
+
+                Throw New InvalidOperationException(
+                "Unable to resolve the profile WorkZone.")
+
+            End If
+
+            '----------------------------------------
+            ' Released entities inherit the profile
+            ' WorkZone assignment.
+            '----------------------------------------
+
+            For Each entity As GeoEntity In profile.Entities
+
+                SetChainPartWorkZoneAssignment(
+                mm,
+                entity,
+                workZoneIndex)
+
+            Next
+
+            '----------------------------------------
+            ' Remove the obsolete profile assignment.
+            '----------------------------------------
+
+            RemoveChainPartWorkZoneAssignment(
+            mm,
+            profile)
+
+            If Not part.GeoProfiles.Remove(profile) Then
+
+                Throw New InvalidOperationException(
+                "Unable to remove the GeoProfile.")
+
+            End If
+
+        Next
+
+    End Sub
+
+    '========================================================
+    ' Commit PartGeo Unchain with Undo/Redo.
+    '
+    ' Multiple profiles are handled as one transaction.
+    '========================================================
+
+    Public Function UnchainPartGeoWithUndo(
+        history As UndoRedoHistory,
+        sheet As JobSheet,
+        requestedProfiles As IEnumerable(Of GeoProfile)
+    ) As Boolean
+
+        If history Is Nothing OrElse history.IsBusy Then
+            Return False
+        End If
+
+        Dim preparedProfiles As List(Of GeoProfile) = Nothing
+
+        Dim directionEntities As List(Of GeoEntity) = Nothing
+
+        If Not TryPreparePartGeoUnchain(
+            sheet,
+            requestedProfiles,
+            preparedProfiles,
+            directionEntities) Then
+
+            Return False
+
+        End If
+
+        Dim part As Part = sheet.Parts(0)
+
+        Dim restoreOriginal As Func(Of Boolean) =
+            CaptureChainPartState(
+                sheet,
+                directionEntities)
+
+        Dim committed As Boolean = False
+
+        Try
+
+            ApplyPreparedPartGeoUnchain(
+    part,
+    sheet.ManufacturingModel,
+    preparedProfiles,
+    directionEntities)
+
+            Dim restoreResult As Func(Of Boolean) =
+                CaptureChainPartState(
+                    sheet,
+                    directionEntities)
+
+            committed =
+                history.RecordAppliedEdit(
+                    "Unchain Part Geometry",
+                    restoreOriginal,
+                    restoreResult)
+
+            Return committed
+
+        Finally
+
+            If Not committed Then
+
+                restoreOriginal.Invoke()
+
+            End If
+
+        End Try
+
+    End Function
+
+#End Region
+
+#Region "PartGeo Chain Unchain Regression Tests"
+
+    Private Function CreateChainTestSheet() As JobSheet
+
+        Dim sheet As New JobSheet
+
+        sheet.Parts.Add(New Part)
+
+        sheet.ManufacturingModel.WorkZones =
+            sheet.WorkZones
+
+        sheet.WorkZones.Add(
+            New WorkZone With {
+                .Index = 0,
+                .XMin = 0,
+                .XMax = 20,
+                .IsActive = True
+            })
+
+        sheet.WorkZones.Add(
+            New WorkZone With {
+                .Index = 1,
+                .XMin = 20,
+                .XMax = 40,
+                .IsActive = True
+            })
+
+        Return sheet
+
+    End Function
+
+
+    Private Function CreateChainTestPoint(
+        x As Double,
+        y As Double,
+        rotation As Double,
+        tx As Double,
+        ty As Double
+    ) As GeoPoint
+
+        Dim radians As Double =
+            rotation * Math.PI / 180.0R
+
+        Return New GeoPoint With {
+            .X = x * Math.Cos(radians) -
+                 y * Math.Sin(radians) + tx,
+            .Y = x * Math.Sin(radians) +
+                 y * Math.Cos(radians) + ty
+        }
+
+    End Function
+
+
+    Private Function CreateChainTestLine(
+        x1 As Double,
+        y1 As Double,
+        x2 As Double,
+        y2 As Double,
+        layer As Layer,
+        Optional reversed As Boolean = False,
+        Optional rotation As Double = 0.0R,
+        Optional tx As Double = 0.0R,
+        Optional ty As Double = 0.0R
+    ) As GeoLine
+
+        Dim p1 As GeoPoint =
+            CreateChainTestPoint(
+                x1, y1, rotation, tx, ty)
+
+        Dim p2 As GeoPoint =
+            CreateChainTestPoint(
+                x2, y2, rotation, tx, ty)
+
+        Return New GeoLine With {
+            .StartPoint = If(reversed, p2, p1),
+            .EndPoint = If(reversed, p1, p2),
+            .Association = layer
+        }
+
+    End Function
+
+
+    Private Function CreateChainTestArc(
+        cx As Double,
+        cy As Double,
+        radius As Double,
+        startAngle As Double,
+        endAngle As Double,
+        layer As Layer,
+        Optional reversed As Boolean = False,
+        Optional rotation As Double = 0.0R,
+        Optional tx As Double = 0.0R,
+        Optional ty As Double = 0.0R
+    ) As GeoArc
+
+        Dim center As GeoPoint =
+            CreateChainTestPoint(
+                cx, cy, rotation, tx, ty)
+
+        Dim sa As Double = startAngle + rotation
+        Dim ea As Double = endAngle + rotation
+
+        If reversed Then
+
+            Dim temp As Double = sa
+            sa = ea
+            ea = temp
+
+        End If
+
+        Dim sr As Double = sa * Math.PI / 180.0R
+        Dim er As Double = ea * Math.PI / 180.0R
+
+        Return New GeoArc With {
+            .Center = center,
+            .Radius = radius,
+            .StartAngle = sa,
+            .EndAngle = ea,
+            .IsClockwise = reversed,
+            .StartPoint = New GeoPoint With {
+                .X = center.X + radius * Math.Cos(sr),
+                .Y = center.Y + radius * Math.Sin(sr)
+            },
+            .EndPoint = New GeoPoint With {
+                .X = center.X + radius * Math.Cos(er),
+                .Y = center.Y + radius * Math.Sin(er)
+            },
+            .Association = layer
+        }
+
+    End Function
+
+
+    '========================================================
+    ' Capture independent native geometry verification.
+    '========================================================
+
+    Private Function CaptureChainTestDirection(
+        entity As GeoEntity
+    ) As Func(Of Boolean, Boolean)
+
+        Dim savedID As Integer = entity.ID
+        Dim savedAssociation = entity.Association
+
+        If TypeOf entity Is GeoLine Then
+
+            Dim line As GeoLine =
+                DirectCast(entity, GeoLine)
+
+            Dim ps As GeoPoint = line.StartPoint
+            Dim pe As GeoPoint = line.EndPoint
+
+            Dim sx As Double = ps.X
+            Dim sy As Double = ps.Y
+            Dim ex As Double = pe.X
+            Dim ey As Double = pe.Y
+
+            Return Function(reversed As Boolean)
+
+                       Return line.ID = savedID AndAlso
+                           Object.ReferenceEquals(
+                               line.Association,
+                               savedAssociation) AndAlso
+                           Object.ReferenceEquals(
+                               line.StartPoint,
+                               If(reversed, pe, ps)) AndAlso
+                           Object.ReferenceEquals(
+                               line.EndPoint,
+                               If(reversed, ps, pe)) AndAlso
+                           ps.X = sx AndAlso
+                           ps.Y = sy AndAlso
+                           pe.X = ex AndAlso
+                           pe.Y = ey
+
+                   End Function
+
+        End If
+
+        Dim arc As GeoArc =
+            DirectCast(entity, GeoArc)
+
+        Dim arcStart As GeoPoint = arc.StartPoint
+        Dim arcEnd As GeoPoint = arc.EndPoint
+        Dim arcCenter As GeoPoint = arc.Center
+
+        Dim savedSX As Double = arcStart.X
+        Dim savedSY As Double = arcStart.Y
+        Dim savedEX As Double = arcEnd.X
+        Dim savedEY As Double = arcEnd.Y
+
+        Dim savedCX As Double = arcCenter.X
+        Dim savedCY As Double = arcCenter.Y
+
+        Dim savedRadius As Double = arc.Radius
+        Dim savedSA As Double = arc.StartAngle
+        Dim savedEA As Double = arc.EndAngle
+        Dim savedCW As Boolean = arc.IsClockwise
+
+        Return Function(reversed As Boolean)
+
+                   Return arc.ID = savedID AndAlso
+                       Object.ReferenceEquals(
+                           arc.Association,
+                           savedAssociation) AndAlso
+                       Object.ReferenceEquals(
+                           arc.Center,
+                           arcCenter) AndAlso
+                       Object.ReferenceEquals(
+                           arc.StartPoint,
+                           If(reversed, arcEnd, arcStart)) AndAlso
+                       Object.ReferenceEquals(
+                           arc.EndPoint,
+                           If(reversed, arcStart, arcEnd)) AndAlso
+                       arcStart.X = savedSX AndAlso
+                       arcStart.Y = savedSY AndAlso
+                       arcEnd.X = savedEX AndAlso
+                       arcEnd.Y = savedEY AndAlso
+                       arcCenter.X = savedCX AndAlso
+                       arcCenter.Y = savedCY AndAlso
+                       arc.Radius = savedRadius AndAlso
+                       arc.StartAngle =
+                           If(reversed, savedEA, savedSA) AndAlso
+                       arc.EndAngle =
+                           If(reversed, savedSA, savedEA) AndAlso
+                       arc.IsClockwise =
+                           (savedCW Xor reversed)
+
+               End Function
+
+    End Function
+
+
+    '========================================================
+    ' Verify exact profile membership and traversal order.
+    '========================================================
+
+    Private Function IsChainTestProfileMatch(
+        profile As GeoProfile,
+        expectedEntities As IReadOnlyList(Of GeoEntity),
+        expectedReversed As IReadOnlyList(Of Boolean),
+        expectedClosed As Boolean,
+        expectedArea As Double
+    ) As Boolean
+
+        If profile Is Nothing OrElse
+           profile.Entities.Count <> expectedEntities.Count OrElse
+           profile.Segments.Count <> expectedEntities.Count OrElse
+           expectedReversed.Count <> expectedEntities.Count Then
+
+            Return False
+
+        End If
+
+        If profile.IsClosed <> expectedClosed OrElse
+           Math.Abs(profile.SignedArea - expectedArea) >
+               0.0000001R Then
+
+            Return False
+
+        End If
+
+        For i As Integer = 0 To expectedEntities.Count - 1
+
+            If Not Object.ReferenceEquals(
+                profile.Entities(i),
+                expectedEntities(i)) OrElse
+               Not Object.ReferenceEquals(
+                   profile.Segments(i).Entity,
+                   expectedEntities(i)) OrElse
+               profile.Segments(i).Reversed <>
+                   expectedReversed(i) Then
+
+                Return False
+
+            End If
+
+        Next
+
+        Return True
+
+    End Function
+
+
+    '========================================================
+    ' GROUPS A AND B
+    '
+    ' Complete traversal and transaction matrix.
+    '========================================================
+
+    Private Sub RunChainPartTraversalMatrix(
+        closed As Boolean,
+        check As Action(Of String, Boolean))
+
+        Dim rotations As Double() = {
+            0.0R, 37.0R, 90.0R, 180.0R, 270.0R
+        }
+
+        Dim translations As Double() = {
+            0.0R, 10000.125R
+        }
+
+        Dim configurationCount As Integer = 0
+
+        For Each rotation As Double In rotations
+
+            For Each translation As Double In translations
+
+                For directionMask As Integer = 0 To 15
+
+                    For seedIndex As Integer = 0 To 3
+
+                        For collectionOrder As Integer = 0 To 1
+
+                            configurationCount += 1
+
+                            Dim sheet As JobSheet =
+                                CreateChainTestSheet()
+
+                            Dim part As Part = sheet.Parts(0)
+
+                            Dim history As New UndoRedoHistory
+
+                            Dim layer As New Layer With {
+                                .ID = 1,
+                                .Name = "ChainTest",
+                                .Visible = True
+                            }
+
+                            Dim nativeReversed(3) As Boolean
+
+                            For i As Integer = 0 To 3
+
+                                nativeReversed(i) =
+                                    (directionMask And
+                                     (1 << i)) <> 0
+
+                            Next
+
+                            Dim tx As Double = translation
+                            Dim ty As Double = -translation / 2.0R
+
+                            Dim entities As GeoEntity()
+
+                            If closed Then
+
+                                ' Closed capsule:
+                                ' Two lines and two semicircular arcs.
+                                '
+                                ' Expected area = 8 + PI.
+
+                                entities = New GeoEntity() {
+                                    CreateChainTestLine(
+                                        0, 0, 4, 0,
+                                        layer, nativeReversed(0),
+                                        rotation, tx, ty),
+                                    CreateChainTestArc(
+                                        4, 1, 1, 270, 90,
+                                        layer, nativeReversed(1),
+                                        rotation, tx, ty),
+                                    CreateChainTestLine(
+                                        4, 2, 0, 2,
+                                        layer, nativeReversed(2),
+                                        rotation, tx, ty),
+                                    CreateChainTestArc(
+                                        0, 1, 1, 90, 270,
+                                        layer, nativeReversed(3),
+                                        rotation, tx, ty)
+                                }
+
+                            Else
+
+                                entities = New GeoEntity() {
+                                    CreateChainTestLine(
+                                        0, 0, 4, 0,
+                                        layer, nativeReversed(0),
+                                        rotation, tx, ty),
+                                    CreateChainTestLine(
+                                        4, 0, 4, 3,
+                                        layer, nativeReversed(1),
+                                        rotation, tx, ty),
+                                    CreateChainTestLine(
+                                        4, 3, 7, 3,
+                                        layer, nativeReversed(2),
+                                        rotation, tx, ty),
+                                    CreateChainTestLine(
+                                        7, 3, 7, 5,
+                                        layer, nativeReversed(3),
+                                        rotation, tx, ty)
+                                }
+
+                            End If
+
+                            If collectionOrder = 0 Then
+
+                                part.Geometry.AddRange(entities)
+
+                            Else
+
+                                part.Geometry.AddRange(
+                                    entities.Reverse())
+
+                            End If
+
+                            Dim originalCollection =
+                                part.Geometry.ToList()
+
+                            Dim nativeChecks As New List(
+                                Of Func(Of Boolean, Boolean))
+
+                            For Each entity As GeoEntity In entities
+
+                                nativeChecks.Add(
+                                    CaptureChainTestDirection(entity))
+
+                            Next
+
+                            Dim reverseProfile As Boolean =
+                                nativeReversed(seedIndex)
+
+                            Dim expectedEntities As New List(Of GeoEntity)
+
+                            Dim expectedFlags As New List(Of Boolean)
+
+                            Dim finalNativeFlags(3) As Boolean
+
+                            For i As Integer = 0 To 3
+
+                                Dim index As Integer
+
+                                If closed Then
+
+                                    Dim offset As Integer =
+                                        If(reverseProfile, -i, i)
+
+                                    index =
+                                        (seedIndex + offset + 4) Mod 4
+
+                                Else
+
+                                    index =
+                                        If(reverseProfile, 3 - i, i)
+
+                                End If
+
+                                Dim reversed As Boolean =
+                                    nativeReversed(index) Xor
+                                    reverseProfile
+
+                                expectedEntities.Add(entities(index))
+                                expectedFlags.Add(reversed)
+
+                                finalNativeFlags(index) = reversed
+
+                            Next
+
+                            Dim expectedArea As Double =
+                                If(closed,
+                                   (8.0R + Math.PI) *
+                                   If(reverseProfile, -1.0R, 1.0R),
+                                   0.0R)
+
+                            Dim description As String =
+                                $"Closed={closed} " &
+                                $"Rotation={rotation} " &
+                                $"Translation={translation} " &
+                                $"Mask={directionMask} " &
+                                $"Seed={seedIndex} " &
+                                $"Order={collectionOrder}"
+
+                            '--------------------------------
+                            ' Preview.
+                            '--------------------------------
+
+                            Dim prepared As GeoProfile = Nothing
+                            Dim affected As GeoProfile = Nothing
+
+                            Dim idCounterBefore As Integer =
+                                GeoEntity.CurrentIDCounter
+
+                            Dim accepted As Boolean =
+                                TryPreparePartGeoChain(
+                                    sheet,
+                                    entities(seedIndex),
+                                    0.000001R,
+                                    prepared,
+                                    affected)
+
+                            check(description & " Preview accepted",
+                                  accepted)
+
+                            check(description & " Preview topology",
+                                  IsChainTestProfileMatch(
+                                      prepared,
+                                      expectedEntities,
+                                      expectedFlags,
+                                      closed,
+                                      expectedArea))
+
+                            check(description & " Preview no profile ID",
+                                  prepared IsNot Nothing AndAlso
+                                  prepared.ID = 0)
+
+                            check(description & " Preview no mutation",
+                                  part.GeoProfiles.Count = 0 AndAlso
+                                  part.Geometry.SequenceEqual(
+                                      originalCollection))
+
+                            check(description & " Preview no geometry IDs",
+                                  GeoEntity.CurrentIDCounter =
+                                      idCounterBefore)
+
+                            check(description & " New profile",
+                                  affected Is Nothing)
+
+                            '--------------------------------
+                            ' Chain commit.
+                            '--------------------------------
+
+                            accepted =
+                                ChainPartGeoWithUndo(
+                                    history,
+                                    sheet,
+                                    entities(seedIndex),
+                                    0.000001R)
+
+                            check(description & " Chain accepted",
+                                  accepted)
+
+                            If Not accepted OrElse
+                               part.GeoProfiles.Count <> 1 Then
+
+                                check(description & " Profile count",
+                                      False)
+
+                                Continue For
+
+                            End If
+
+                            Dim profile As GeoProfile =
+                                part.GeoProfiles(0)
+
+                            check(description & " Committed topology",
+                                  IsChainTestProfileMatch(
+                                      profile,
+                                      expectedEntities,
+                                      expectedFlags,
+                                      closed,
+                                      expectedArea))
+
+                            check(description & " Profile ID",
+                                  profile.ID = 1)
+
+                            check(description & " Chain history",
+                                  history.UndoCount = 1 AndAlso
+                                  history.RedoCount = 0)
+
+                            check(description & " Chain geometry collection",
+                                  part.Geometry.SequenceEqual(
+                                      originalCollection))
+
+                            For i As Integer = 0 To 3
+
+                                check(description & $" Native unchanged {i}",
+                                      nativeChecks(i)(False))
+
+                            Next
+
+                            '--------------------------------
+                            ' Chain Undo / Redo.
+                            '--------------------------------
+
+                            check(description & " Chain Undo",
+                                  history.Undo())
+
+                            check(description & " Chain Undo membership",
+                                  part.GeoProfiles.Count = 0)
+
+                            check(description & " Chain Redo",
+                                  history.Redo())
+
+                            check(description & " Chain Redo identity",
+                                  part.GeoProfiles.Count = 1 AndAlso
+                                  Object.ReferenceEquals(
+                                      part.GeoProfiles(0),
+                                      profile))
+
+                            check(description & " Chain Redo topology",
+                                  IsChainTestProfileMatch(
+                                      profile,
+                                      expectedEntities,
+                                      expectedFlags,
+                                      closed,
+                                      expectedArea))
+
+                            '--------------------------------
+                            ' No-op rechaining.
+                            '--------------------------------
+
+                            check(description & " Unchanged rechain rejected",
+                                  Not ChainPartGeoWithUndo(
+                                      history,
+                                      sheet,
+                                      entities(seedIndex),
+                                      0.000001R))
+
+                            check(description & " No-op history preserved",
+                                  history.UndoCount = 1 AndAlso
+                                  history.RedoCount = 0)
+
+                            '--------------------------------
+                            ' Unchain.
+                            '--------------------------------
+
+                            accepted =
+                                UnchainPartGeoWithUndo(
+                                    history,
+                                    sheet,
+                                    New GeoProfile() {profile})
+
+                            check(description & " Unchain accepted",
+                                  accepted)
+
+                            If Not accepted Then Continue For
+
+                            check(description & " Profile removed",
+                                  part.GeoProfiles.Count = 0)
+
+                            check(description & " Geometry retained",
+                                  part.Geometry.SequenceEqual(
+                                      originalCollection))
+
+                            check(description & " Unchain history",
+                                  history.UndoCount = 2)
+
+                            For i As Integer = 0 To 3
+
+                                check(description & $" Unchain direction {i}",
+                                      nativeChecks(i)(
+                                          finalNativeFlags(i)))
+
+                            Next
+
+                            '--------------------------------
+                            ' Unchain Undo.
+                            '--------------------------------
+
+                            check(description & " Unchain Undo",
+                                  history.Undo())
+
+                            check(description & " Original profile identity",
+                                  part.GeoProfiles.Count = 1 AndAlso
+                                  Object.ReferenceEquals(
+                                      part.GeoProfiles(0),
+                                      profile))
+
+                            check(description & " Original profile topology",
+                                  IsChainTestProfileMatch(
+                                      profile,
+                                      expectedEntities,
+                                      expectedFlags,
+                                      closed,
+                                      expectedArea))
+
+                            For i As Integer = 0 To 3
+
+                                check(description & $" Undo native direction {i}",
+                                      nativeChecks(i)(False))
+
+                            Next
+
+                            '--------------------------------
+                            ' Unchain Redo.
+                            '--------------------------------
+
+                            check(description & " Unchain Redo",
+                                  history.Redo())
+
+                            check(description & " Redo profile removed",
+                                  part.GeoProfiles.Count = 0)
+
+                            For i As Integer = 0 To 3
+
+                                check(description & $" Redo direction {i}",
+                                      nativeChecks(i)(
+                                          finalNativeFlags(i)))
+
+                            Next
+
+                            check(description & " Final collection integrity",
+                                  part.Geometry.SequenceEqual(
+                                      originalCollection))
+
+                            check(description & " Final history",
+                                  history.UndoCount = 2 AndAlso
+                                  history.RedoCount = 0)
+
+                        Next
+
+                    Next
+
+                Next
+
+            Next
+
+        Next
+
+        Debug.WriteLine(
+            "CONFIGURATIONS: " & configurationCount)
+
+    End Sub
+
+
+    '========================================================
+    ' GROUP C
+    ' Gap Tolerance and signed area.
+    '========================================================
+
+    Private Sub RunChainPartGapTests(
+        check As Action(Of String, Boolean))
+
+        For Each translation As Double In
+            New Double() {0, 100, -1000, 100000}
+
+            Dim sheet As JobSheet = CreateChainTestSheet()
+            Dim part As Part = sheet.Parts(0)
+
+            Dim layer As New Layer With {
+                .ID = 1,
+                .Name = "GapTest",
+                .Visible = True
+            }
+
+            Dim a = CreateChainTestLine(
+                0, 0, 4, 0, layer,
+                False, 0, translation, translation)
+
+            Dim b = CreateChainTestLine(
+                4, 0.01, 4, 3, layer,
+                False, 0, translation, translation)
+
+            Dim c = CreateChainTestLine(
+                4, 3, 0, 3, layer,
+                False, 0, translation, translation)
+
+            Dim d = CreateChainTestLine(
+                0, 3, 0, 0.01, layer,
+                False, 0, translation, translation)
+
+            Dim entities As GeoEntity() = {a, b, c, d}
+
+            part.Geometry.AddRange(entities)
+
+            Dim prepared As GeoProfile = Nothing
+            Dim affected As GeoProfile = Nothing
+
+            check("Gap below required tolerance rejected",
+                  Not TryPreparePartGeoChain(
+                      sheet, a, 0.005R,
+                      prepared, affected))
+
+            check("Zero tolerance rejected for physical gap",
+                  Not TryPreparePartGeoChain(
+                      sheet, a, 0.0R,
+                      prepared, affected))
+
+            check("Gap within tolerance accepted",
+                  TryPreparePartGeoChain(
+                      sheet, a, 0.02R,
+                      prepared, affected))
+
+            check("Gapped profile logically closed",
+                  IsChainTestProfileMatch(
+                      prepared,
+                      entities,
+                      New Boolean() {
+                          False, False, False, False
+                      },
+                      True,
+                      12.0R))
+
+            check("First physical gap preserved",
+                  Math.Abs(
+                      b.StartPoint.Y -
+                      a.EndPoint.Y -
+                      0.01R) < 0.0000001R)
+
+            check("Closing physical gap preserved",
+                  Math.Abs(
+                      d.EndPoint.Y -
+                      a.StartPoint.Y -
+                      0.01R) < 0.0000001R)
+
+            check("Preview did not create permanent geometry",
+                  part.Geometry.Count = 4 AndAlso
+                  part.GeoProfiles.Count = 0)
+
+            Dim history As New UndoRedoHistory
+
+            check("Gapped Chain committed",
+                  ChainPartGeoWithUndo(
+                      history, sheet, a, 0.02R))
+
+            check("Gapped Chain geometry preserved",
+                  part.Geometry.Count = 4)
+
+            check("Gapped Chain Undo",
+                  history.Undo())
+
+            check("Gapped Chain Redo",
+                  history.Redo())
+
+            check("Gapped Chain final signed area",
+                  part.GeoProfiles.Count = 1 AndAlso
+                  Math.Abs(
+                      part.GeoProfiles(0).SignedArea -
+                      12.0R) < 0.0000001R)
+
+        Next
+
+        Dim exactSheet As JobSheet = CreateChainTestSheet()
+
+        Dim exactLayer As New Layer With {
+            .ID = 1,
+            .Name = "NumericalTolerance",
+            .Visible = True
+        }
+
+        Dim exactA = CreateChainTestLine(
+            0, 0, 1, 0, exactLayer)
+
+        Dim exactB = CreateChainTestLine(
+            1.0000005R, 0, 2, 0, exactLayer)
+
+        exactSheet.Parts(0).Geometry.AddRange(
+            New GeoEntity() {exactA, exactB})
+
+        Dim exactProfile As GeoProfile = Nothing
+        Dim exactAffected As GeoProfile = Nothing
+
+        check("Zero tolerance numerical floor",
+              TryPreparePartGeoChain(
+                  exactSheet,
+                  exactA,
+                  0.0R,
+                  exactProfile,
+                  exactAffected))
+
+    End Sub
+
+
+    '========================================================
+    ' GROUP D
+    ' Closest endpoint and ambiguous junction behavior.
+    '========================================================
+
+    Private Sub RunChainPartJunctionTests(
+        check As Action(Of String, Boolean))
+
+        For Each reverseOrder As Boolean In
+            New Boolean() {False, True}
+
+            Dim sheet As JobSheet = CreateChainTestSheet()
+            Dim part As Part = sheet.Parts(0)
+
+            Dim layer As New Layer With {
+                .ID = 1,
+                .Name = "JunctionTest",
+                .Visible = True
+            }
+
+            Dim a = CreateChainTestLine(
+                0, 0, 1, 0, layer)
+
+            Dim b = CreateChainTestLine(
+                1, 0, 2, 0, layer)
+
+            Dim c = CreateChainTestLine(
+                1, 0, 1, 1, layer)
+
+            part.Geometry.Add(a)
+
+            If reverseOrder Then
+
+                part.Geometry.Add(c)
+                part.Geometry.Add(b)
+
+            Else
+
+                part.Geometry.Add(b)
+                part.Geometry.Add(c)
+
+            End If
+
+            Dim expected As GeoEntity =
+                If(reverseOrder,
+                   CType(c, GeoEntity),
+                   CType(b, GeoEntity))
+
+            Dim prepared As GeoProfile = Nothing
+            Dim affected As GeoProfile = Nothing
+
+            check("Equal-distance junction accepted",
+                  TryPreparePartGeoChain(
+                      sheet, a, 0.001R,
+                      prepared, affected))
+
+            check("Equal-distance first candidate retained",
+                  IsChainTestProfileMatch(
+                      prepared,
+                      New GeoEntity() {a, expected},
+                      New Boolean() {False, False},
+                      False,
+                      0.0R))
+
+        Next
+
+        '--------------------------------------------
+        ' Nearest endpoint wins regardless of order.
+        '--------------------------------------------
+
+        Dim nearestSheet As JobSheet = CreateChainTestSheet()
+
+        Dim nearestLayer As New Layer With {
+            .ID = 1,
+            .Name = "NearestTest",
+            .Visible = True
+        }
+
+        Dim seed = CreateChainTestLine(
+            0, 0, 1, 0, nearestLayer)
+
+        Dim farther = CreateChainTestLine(
+            1.01, 0, 2, 1, nearestLayer)
+
+        Dim nearer = CreateChainTestLine(
+            1.001, 0, 2, 0, nearestLayer)
+
+        nearestSheet.Parts(0).Geometry.AddRange(
+            New GeoEntity() {seed, farther, nearer})
+
+        Dim nearestProfile As GeoProfile = Nothing
+        Dim nearestAffected As GeoProfile = Nothing
+
+        check("Nearest endpoint accepted",
+              TryPreparePartGeoChain(
+                  nearestSheet,
+                  seed,
+                  0.02R,
+                  nearestProfile,
+                  nearestAffected))
+
+        check("Nearest endpoint selected",
+              IsChainTestProfileMatch(
+                  nearestProfile,
+                  New GeoEntity() {seed, nearer},
+                  New Boolean() {False, False},
+                  False,
+                  0.0R))
+
+        '--------------------------------------------
+        ' Stop growing when closure is established.
+        '--------------------------------------------
+
+        Dim closedSheet As JobSheet = CreateChainTestSheet()
+
+        Dim a1 = CreateChainTestLine(
+            0, 0, 4, 0, nearestLayer)
+
+        Dim a2 = CreateChainTestLine(
+            4, 0, 4, 3, nearestLayer)
+
+        Dim a3 = CreateChainTestLine(
+            4, 3, 0, 3, nearestLayer)
+
+        Dim a4 = CreateChainTestLine(
+            0, 3, 0, 0, nearestLayer)
+
+        Dim branch = CreateChainTestLine(
+            0, 0, -4, 0, nearestLayer)
+
+        closedSheet.Parts(0).Geometry.AddRange(
+            New GeoEntity() {
+                a1, a2, a3, a4, branch
+            })
+
+        Dim closedProfile As GeoProfile = Nothing
+        Dim closedAffected As GeoProfile = Nothing
+
+        check("Closed junction accepted",
+              TryPreparePartGeoChain(
+                  closedSheet,
+                  a1,
+                  0.001R,
+                  closedProfile,
+                  closedAffected))
+
+        check("Closure prevents branch acquisition",
+              IsChainTestProfileMatch(
+                  closedProfile,
+                  New GeoEntity() {a1, a2, a3, a4},
+                  New Boolean() {
+                      False, False, False, False
+                  },
+                  True,
+                  12.0R))
+
+    End Sub
+
+    '========================================================
+    ' GROUP E
+    ' Layer, WorkZone and profile ownership.
+    '========================================================
+
+    Private Sub RunChainPartEligibilityTests(
+    check As Action(Of String, Boolean))
+
+        For caseIndex As Integer = 0 To 12
+
+            Dim sheet As JobSheet = CreateChainTestSheet()
+            Dim part As Part = sheet.Parts(0)
+            Dim mm As MM3 = sheet.ManufacturingModel
+
+            Dim history As New UndoRedoHistory
+
+            Dim layer As New Layer With {
+            .ID = 1,
+            .Name = "Layer1",
+            .Visible = True
+        }
+
+            Dim otherLayer As New Layer With {
+            .ID = 2,
+            .Name = "Layer2",
+            .Visible = True
+        }
+
+            Dim a = CreateChainTestLine(
+            0, 0, 1, 0, layer)
+
+            Dim b = CreateChainTestLine(
+            1, 0, 2, 0, layer)
+
+            part.Geometry.AddRange(
+            New GeoEntity() {a, b})
+
+            Dim assign As Action(Of isSelectable, Integer?) =
+            Sub(entity, zoneIndex)
+
+                mm.WorkZoneAssignments.Add(
+                    New MM3WorkZoneAssignment With {
+                        .Entity = entity,
+                        .WorkZoneIndex = zoneIndex
+                    })
+
+            End Sub
+
+            Dim expected As Boolean = False
+            Dim expectedZone As Integer? = Nothing
+
+            Select Case caseIndex
+
+                Case 0
+                    ' Both unassigned.
+                    expected = True
+
+                Case 1
+                    ' Different layers.
+                    b.Association = otherLayer
+
+                Case 2
+                    ' Hidden layer.
+                    layer.Visible = False
+
+                Case 3
+                    ' Missing association.
+                    a.Association = Nothing
+
+                Case 4
+                    ' Same WorkZone.
+                    assign(a, 0)
+                    assign(b, 0)
+
+                    expected = True
+                    expectedZone = 0
+
+                Case 5
+                    ' Different WorkZones.
+                    assign(a, 0)
+                    assign(b, 1)
+
+                Case 6
+                    ' Assigned versus unassigned.
+                    assign(a, 0)
+
+                Case 7
+                    ' Explicit unassigned versus no record.
+                    assign(a, Nothing)
+                    expected = True
+
+                Case 8
+                    ' Duplicate seed assignments.
+                    assign(a, 0)
+                    assign(a, 0)
+                    assign(b, 0)
+
+                Case 9
+                    ' Duplicate candidate assignments.
+                    assign(a, 0)
+                    assign(b, 0)
+                    assign(b, 0)
+
+                Case 10
+                    ' Invalid seed WorkZone.
+                    assign(a, 99)
+                    assign(b, 99)
+
+                Case 11
+                    ' Invalid candidate WorkZone.
+                    assign(b, 99)
+
+                Case 12
+                    ' Candidate belongs to another profile.
+
+                    Dim c = CreateChainTestLine(
+                    2, 0, 3, 0, layer)
+
+                    part.Geometry.Add(c)
+
+                    Dim protectedProfile As New GeoProfile With {
+                    .ID = 7,
+                    .IsClosed = False
+                }
+
+                    protectedProfile.Entities.AddRange(
+                    New GeoEntity() {b, c})
+
+                    protectedProfile.Segments.Add(
+                    New GeoProfileSegment With {
+                        .Entity = b
+                    })
+
+                    protectedProfile.Segments.Add(
+                    New GeoProfileSegment With {
+                        .Entity = c
+                    })
+
+                    part.GeoProfiles.Add(protectedProfile)
+
+            End Select
+
+            '--------------------------------------------
+            ' Capture original state.
+            '--------------------------------------------
+
+            Dim originalGeometry =
+            part.Geometry.ToList()
+
+            Dim originalProfiles =
+            part.GeoProfiles.ToList()
+
+            Dim originalAssignments =
+            mm.WorkZoneAssignments.ToList()
+
+            Dim prepared As GeoProfile = Nothing
+            Dim affected As GeoProfile = Nothing
+
+            '--------------------------------------------
+            ' Preview.
+            '--------------------------------------------
+
+            Dim accepted As Boolean =
+            TryPreparePartGeoChain(
+                sheet,
+                a,
+                0.01R,
+                prepared,
+                affected)
+
+            check($"Eligibility {caseIndex} preview",
+              accepted = expected)
+
+            check($"Eligibility {caseIndex} preview geometry",
+              part.Geometry.SequenceEqual(
+                  originalGeometry))
+
+            check($"Eligibility {caseIndex} preview profiles",
+              part.GeoProfiles.SequenceEqual(
+                  originalProfiles))
+
+            check($"Eligibility {caseIndex} preview assignments",
+              mm.WorkZoneAssignments.SequenceEqual(
+                  originalAssignments))
+
+            check($"Eligibility {caseIndex} preview history",
+              history.UndoCount = 0 AndAlso
+              history.RedoCount = 0)
+
+            '--------------------------------------------
+            ' Commit.
+            '--------------------------------------------
+
+            accepted =
+            ChainPartGeoWithUndo(
+                history,
+                sheet,
+                a,
+                0.01R)
+
+            check($"Eligibility {caseIndex} commit",
+              accepted = expected)
+
+            check($"Eligibility {caseIndex} geometry preserved",
+              part.Geometry.SequenceEqual(
+                  originalGeometry))
+
+            If expected Then
+
+                '----------------------------------------
+                ' Successful Chain.
+                '----------------------------------------
+
+                check($"Eligibility {caseIndex} history",
+                  history.UndoCount = 1)
+
+                check($"Eligibility {caseIndex} membership",
+                  part.GeoProfiles.Count =
+                      originalProfiles.Count + 1)
+
+                Dim createdProfile As GeoProfile =
+                part.GeoProfiles.FirstOrDefault(
+                    Function(p)
+                        Return Not originalProfiles.Contains(p)
+                    End Function)
+
+                check($"Eligibility {caseIndex} profile created",
+                  createdProfile IsNot Nothing)
+
+                ' Avoid cascading exceptions if profile
+                ' construction unexpectedly failed.
+
+                If createdProfile Is Nothing Then
+                    Continue For
+                End If
+
+                check($"Eligibility {caseIndex} profile members",
+                  createdProfile.Entities.Count = 2 AndAlso
+                  createdProfile.Entities.Contains(a) AndAlso
+                  createdProfile.Entities.Contains(b))
+
+                '----------------------------------------
+                ' Validate authoritative profile zone.
+                '----------------------------------------
+
+                Dim actualZone As Integer? = Nothing
+
+                Dim validZone As Boolean =
+                TryGetValidatedChainWorkZone(
+                    sheet,
+                    mm,
+                    createdProfile,
+                    actualZone)
+
+                check($"Eligibility {caseIndex} profile zone valid",
+                  validZone)
+
+                check($"Eligibility {caseIndex} profile zone",
+                  AreChainWorkZonesCompatible(
+                      expectedZone,
+                      actualZone))
+
+                '----------------------------------------
+                ' Independent member records must no
+                ' longer exist.
+                '----------------------------------------
+
+                check($"Eligibility {caseIndex} member A assignment removed",
+                  Not mm.WorkZoneAssignments.Any(
+                      Function(assignment)
+                          Return Object.ReferenceEquals(
+                              assignment.Entity,
+                              a)
+                      End Function))
+
+                check($"Eligibility {caseIndex} member B assignment removed",
+                  Not mm.WorkZoneAssignments.Any(
+                      Function(assignment)
+                          Return Object.ReferenceEquals(
+                              assignment.Entity,
+                              b)
+                      End Function))
+
+                Dim expectedAssignmentCount As Integer =
+                If(expectedZone.HasValue, 1, 0)
+
+                check($"Eligibility {caseIndex} assignment count",
+                  mm.WorkZoneAssignments.Count =
+                      expectedAssignmentCount)
+
+                Dim committedProfiles =
+                part.GeoProfiles.ToList()
+
+                Dim committedAssignments =
+                mm.WorkZoneAssignments.ToList()
+
+                '----------------------------------------
+                ' Undo.
+                '----------------------------------------
+
+                check($"Eligibility {caseIndex} Undo",
+                  history.Undo())
+
+                check($"Eligibility {caseIndex} restored profiles",
+                  part.GeoProfiles.SequenceEqual(
+                      originalProfiles))
+
+                check($"Eligibility {caseIndex} restored geometry",
+                  part.Geometry.SequenceEqual(
+                      originalGeometry))
+
+                check($"Eligibility {caseIndex} restored assignments",
+                  mm.WorkZoneAssignments.SequenceEqual(
+                      originalAssignments))
+
+                check($"Eligibility {caseIndex} Undo history",
+                  history.UndoCount = 0 AndAlso
+                  history.RedoCount = 1)
+
+                '----------------------------------------
+                ' Redo.
+                '----------------------------------------
+
+                check($"Eligibility {caseIndex} Redo",
+                  history.Redo())
+
+                check($"Eligibility {caseIndex} Redo profiles",
+                  part.GeoProfiles.SequenceEqual(
+                      committedProfiles))
+
+                check($"Eligibility {caseIndex} Redo geometry",
+                  part.Geometry.SequenceEqual(
+                      originalGeometry))
+
+                check($"Eligibility {caseIndex} Redo assignments",
+                  mm.WorkZoneAssignments.SequenceEqual(
+                      committedAssignments))
+
+                actualZone = Nothing
+
+                validZone =
+                TryGetValidatedChainWorkZone(
+                    sheet,
+                    mm,
+                    createdProfile,
+                    actualZone)
+
+                check($"Eligibility {caseIndex} Redo zone",
+                  validZone AndAlso
+                  AreChainWorkZonesCompatible(
+                      expectedZone,
+                      actualZone))
+
+                check($"Eligibility {caseIndex} Redo history",
+                  history.UndoCount = 1 AndAlso
+                  history.RedoCount = 0)
+
+            Else
+
+                '----------------------------------------
+                ' Rejected operations must preserve
+                ' the complete original state.
+                '----------------------------------------
+
+                check($"Eligibility {caseIndex} assignments preserved",
+                  mm.WorkZoneAssignments.SequenceEqual(
+                      originalAssignments))
+
+                check($"Eligibility {caseIndex} rejection integrity",
+                  part.GeoProfiles.SequenceEqual(
+                      originalProfiles) AndAlso
+                  history.UndoCount = 0 AndAlso
+                  history.RedoCount = 0)
+
+            End If
+
+        Next
+
+    End Sub
+
+    '========================================================
+    ' GROUP F
+    ' Rechain and release existing profile members.
+    '========================================================
+
+    Private Sub RunChainPartRechainTests(
+        check As Action(Of String, Boolean))
+
+        Dim sheet As JobSheet = CreateChainTestSheet()
+        Dim part As Part = sheet.Parts(0)
+
+        Dim history As New UndoRedoHistory
+
+        Dim layer As New Layer With {
+            .ID = 1,
+            .Name = "RechainTest",
+            .Visible = True
+        }
+
+        Dim a = CreateChainTestLine(
+            0, 0, 2, 0, layer)
+
+        Dim b = CreateChainTestLine(
+            4, 0, 2, 0, layer)
+
+        Dim c = CreateChainTestLine(
+            6, 0, 4.01, 0, layer)
+
+        part.Geometry.AddRange(
+            New GeoEntity() {a, b, c})
+
+        Dim originalC =
+            CaptureChainTestDirection(c)
+
+        Dim originalB =
+            CaptureChainTestDirection(b)
+
+        Dim accepted As Boolean =
+            ChainPartGeoWithUndo(
+                history, sheet, a, 0.02R)
+
+        check("Initial three-entity Chain", accepted)
+
+        If Not accepted OrElse
+           part.GeoProfiles.Count <> 1 Then Return
+
+        Dim profile As GeoProfile =
+            part.GeoProfiles(0)
+
+        Dim savedID As Integer = profile.ID
+
+        check("Initial traversal",
+              IsChainTestProfileMatch(
+                  profile,
+                  New GeoEntity() {a, b, c},
+                  New Boolean() {False, True, True},
+                  False,
+                  0.0R))
+
+        Dim prepared As GeoProfile = Nothing
+        Dim affected As GeoProfile = Nothing
+
+        check("Reduced tolerance preview",
+              TryPreparePartGeoChain(
+                  sheet, b, 0.005R,
+                  prepared, affected))
+
+        check("Reduced tolerance existing profile",
+              Object.ReferenceEquals(
+                  affected, profile))
+
+        check("Seed traversal preserved",
+              IsChainTestProfileMatch(
+                  prepared,
+                  New GeoEntity() {a, b},
+                  New Boolean() {False, True},
+                  False,
+                  0.0R))
+
+        check("Preview released member unchanged",
+              originalC(False))
+
+        accepted =
+            ChainPartGeoWithUndo(
+                history, sheet, b, 0.005R)
+
+        check("Rechain accepted", accepted)
+
+        If Not accepted Then Return
+
+        check("Rechain profile identity",
+              part.GeoProfiles.Count = 1 AndAlso
+              Object.ReferenceEquals(
+                  part.GeoProfiles(0), profile))
+
+        check("Rechain ID preserved",
+              profile.ID = savedID)
+
+        check("Rechain reduced membership",
+              IsChainTestProfileMatch(
+                  profile,
+                  New GeoEntity() {a, b},
+                  New Boolean() {False, True},
+                  False,
+                  0.0R))
+
+        check("Released entity retained",
+              part.Geometry.Count = 3 AndAlso
+              part.Geometry.Contains(c))
+
+        check("Released traversal direction preserved",
+              originalC(True))
+
+        check("Retained native direction unchanged",
+              originalB(False))
+
+        check("Rechain Undo", history.Undo())
+
+        check("Rechain Undo original membership",
+              IsChainTestProfileMatch(
+                  profile,
+                  New GeoEntity() {a, b, c},
+                  New Boolean() {False, True, True},
+                  False,
+                  0.0R))
+
+        check("Rechain Undo released native direction",
+              originalC(False))
+
+        check("Rechain Redo", history.Redo())
+
+        check("Rechain Redo membership",
+              IsChainTestProfileMatch(
+                  profile,
+                  New GeoEntity() {a, b},
+                  New Boolean() {False, True},
+                  False,
+                  0.0R))
+
+        check("Rechain Redo released traversal",
+              originalC(True))
+
+        check("Rechain history",
+              history.UndoCount = 2 AndAlso
+              history.RedoCount = 0)
+
+    End Sub
+
+
+    '========================================================
+    ' GROUP G
+    ' Multiple-profile Unchain.
+    '========================================================
+
+    Private Sub RunChainPartMultipleUnchainTests(
+        check As Action(Of String, Boolean))
+
+        Dim sheet As JobSheet = CreateChainTestSheet()
+        Dim part As Part = sheet.Parts(0)
+
+        Dim history As New UndoRedoHistory
+
+        Dim layer As New Layer With {
+            .ID = 1,
+            .Name = "MultipleUnchain",
+            .Visible = True
+        }
+
+        Dim a = CreateChainTestLine(
+            0, 0, 2, 0, layer)
+
+        Dim b = CreateChainTestLine(
+            4, 0, 2, 0, layer)
+
+        Dim c = CreateChainTestLine(
+            10, 0, 12, 0, layer)
+
+        Dim d = CreateChainTestLine(
+            14, 0, 12, 0, layer)
+
+        Dim circle As New GeoCircle With {
+            .Center = New GeoPoint With {
+                .X = 30,
+                .Y = 30
+            },
+            .Radius = 1,
+            .Association = layer
+        }
+
+        part.Geometry.AddRange(
+            New GeoEntity() {a, b, c, d, circle})
+
+        Dim circleProfile As New GeoProfile With {
+            .ID = 10,
+            .IsClosed = True,
+            .SignedArea = Math.PI
+        }
+
+        circleProfile.Entities.Add(circle)
+
+        circleProfile.Segments.Add(
+            New GeoProfileSegment With {
+                .Entity = circle
+            })
+
+        part.GeoProfiles.Add(circleProfile)
+
+        Dim originalB =
+            CaptureChainTestDirection(b)
+
+        Dim originalD =
+            CaptureChainTestDirection(d)
+
+        Dim firstAccepted As Boolean =
+            ChainPartGeoWithUndo(
+                history, sheet, a, 0.001R)
+
+        Dim secondAccepted As Boolean =
+            ChainPartGeoWithUndo(
+                history, sheet, c, 0.001R)
+
+        check("Multiple Unchain first Chain",
+              firstAccepted)
+
+        check("Multiple Unchain second Chain",
+              secondAccepted)
+
+        If Not firstAccepted OrElse
+           Not secondAccepted OrElse
+           part.GeoProfiles.Count <> 3 Then Return
+
+        Dim firstProfile As GeoProfile =
+            part.GeoProfiles(1)
+
+        Dim secondProfile As GeoProfile =
+            part.GeoProfiles(2)
+
+        Dim originalProfiles =
+            part.GeoProfiles.ToList()
+
+        Dim originalGeometry =
+            part.Geometry.ToList()
+
+        check("Profile IDs allocated above existing ID",
+              firstProfile.ID = 11 AndAlso
+              secondProfile.ID = 12)
+
+        check("Multiple Unchain accepted",
+              UnchainPartGeoWithUndo(
+                  history,
+                  sheet,
+                  New GeoProfile() {
+                      firstProfile,
+                      secondProfile,
+                      firstProfile,
+                      circleProfile
+                  }))
+
+        check("Circle profile protected",
+              part.GeoProfiles.Count = 1 AndAlso
+              Object.ReferenceEquals(
+                  part.GeoProfiles(0),
+                  circleProfile))
+
+        check("Multiple Unchain geometry retained",
+              part.Geometry.SequenceEqual(
+                  originalGeometry))
+
+        check("Duplicate profile processed only once",
+              originalB(True) AndAlso
+              originalD(True))
+
+        check("Multiple Unchain single transaction",
+              history.UndoCount = 3)
+
+        check("Multiple Unchain Undo",
+              history.Undo())
+
+        check("Multiple Unchain original profile ordering",
+              part.GeoProfiles.SequenceEqual(
+                  originalProfiles))
+
+        check("Multiple Unchain Undo native directions",
+              originalB(False) AndAlso
+              originalD(False))
+
+        check("Multiple Unchain Redo",
+              history.Redo())
+
+        check("Multiple Unchain Redo directions",
+              originalB(True) AndAlso
+              originalD(True))
+
+        check("Multiple Unchain Redo circle protection",
+              part.GeoProfiles.Count = 1 AndAlso
+              Object.ReferenceEquals(
+                  part.GeoProfiles(0),
+                  circleProfile))
+
+    End Sub
+
+
+    '========================================================
+    ' GROUP H
+    ' Invalid inputs and rejection integrity.
+    '========================================================
+
+    Private Sub RunChainPartRejectionTests(
+        check As Action(Of String, Boolean))
+
+        Dim sheet As JobSheet = CreateChainTestSheet()
+        Dim part As Part = sheet.Parts(0)
+
+        Dim history As New UndoRedoHistory
+
+        Dim layer As New Layer With {
+            .ID = 1,
+            .Name = "RejectionTest",
+            .Visible = True
+        }
+
+        Dim a = CreateChainTestLine(
+            0, 0, 1, 0, layer)
+
+        Dim b = CreateChainTestLine(
+            1, 0, 2, 0, layer)
+
+        Dim zeroLength = CreateChainTestLine(
+            5, 0, 5, 0, layer)
+
+        Dim invalidArc = CreateChainTestArc(
+            10, 10, 1, 0, 90, layer)
+
+        invalidArc.EndPoint.X += 1.0R
+
+        Dim circle As New GeoCircle With {
+            .Center = New GeoPoint With {
+                .X = 20,
+                .Y = 20
+            },
+            .Radius = 1.0R,
+            .Association = layer
+        }
+
+        Dim point As New GeoPoint With {
+            .X = 40,
+            .Y = 40,
+            .Association = layer
+        }
+
+        Dim externalLine = CreateChainTestLine(
+            0, 0, 1, 0, layer)
+
+        part.Geometry.AddRange(
+            New GeoEntity() {
+                a, b, zeroLength, invalidArc, circle, point
+            })
+
+        Dim originalGeometry =
+            part.Geometry.ToList()
+
+        Dim savedA = CaptureChainTestDirection(a)
+        Dim savedB = CaptureChainTestDirection(b)
+
+        For Each invalidTolerance As Double In
+            New Double() {
+                -1.0R,
+                Double.NaN,
+                Double.PositiveInfinity,
+                Double.NegativeInfinity
+            }
+
+            check("Invalid tolerance rejected",
+                  Not ChainPartGeoWithUndo(
+                      history,
+                      sheet,
+                      a,
+                      invalidTolerance))
+
+        Next
+
+        For Each invalidSeed As GeoEntity In
+            New GeoEntity() {
+                Nothing,
+                zeroLength,
+                invalidArc,
+                circle,
+                point,
+                externalLine
+            }
+
+            check("Invalid seed rejected",
+                  Not ChainPartGeoWithUndo(
+                      history,
+                      sheet,
+                      invalidSeed,
+                      0.01R))
+
+        Next
+
+        check("Missing history rejected",
+              Not ChainPartGeoWithUndo(
+                  Nothing,
+                  sheet,
+                  a,
+                  0.01R))
+
+        check("Missing sheet rejected",
+              Not ChainPartGeoWithUndo(
+                  history,
+                  Nothing,
+                  a,
+                  0.01R))
+
+        check("Empty Unchain selection rejected",
+              Not UnchainPartGeoWithUndo(
+                  history,
+                  sheet,
+                  New GeoProfile() {}))
+
+        check("Rejected operations preserve geometry",
+              part.Geometry.SequenceEqual(
+                  originalGeometry))
+
+        check("Rejected operations preserve directions",
+              savedA(False) AndAlso savedB(False))
+
+        check("Rejected operations preserve profiles",
+              part.GeoProfiles.Count = 0)
+
+        check("Rejected operations preserve history",
+              history.UndoCount = 0 AndAlso
+              history.RedoCount = 0)
+
+        '--------------------------------------------
+        ' Verify recovery after rejected operations.
+        '--------------------------------------------
+
+        Dim accepted As Boolean =
+            ChainPartGeoWithUndo(
+                history,
+                sheet,
+                a,
+                0.01R)
+
+        check("Recovery Chain accepted",
+              accepted)
+
+        If Not accepted Then Return
+
+        check("Recovery Undo",
+              history.Undo())
+
+        check("Invalid operation preserves Redo",
+              Not ChainPartGeoWithUndo(
+                  history,
+                  sheet,
+                  circle,
+                  0.01R) AndAlso
+              history.RedoCount = 1)
+
+        check("Recovery Redo",
+              history.Redo())
+
+        check("Recovery profile restored",
+              part.GeoProfiles.Count = 1)
+
+        '--------------------------------------------
+        ' Profile ID exhaustion.
+        '--------------------------------------------
+
+        Dim exhaustedSheet As JobSheet =
+            CreateChainTestSheet()
+
+        Dim exhaustedPart As Part =
+            exhaustedSheet.Parts(0)
+
+        Dim e1 = CreateChainTestLine(
+            0, 0, 1, 0, layer)
+
+        Dim e2 = CreateChainTestLine(
+            1, 0, 2, 0, layer)
+
+        Dim e3 = CreateChainTestLine(
+            10, 0, 11, 0, layer)
+
+        Dim e4 = CreateChainTestLine(
+            11, 0, 12, 0, layer)
+
+        exhaustedPart.Geometry.AddRange(
+            New GeoEntity() {e1, e2, e3, e4})
+
+        Dim exhaustedProfile As New GeoProfile With {
+            .ID = Integer.MaxValue
+        }
+
+        exhaustedProfile.Entities.AddRange(
+            New GeoEntity() {e3, e4})
+
+        exhaustedProfile.Segments.Add(
+            New GeoProfileSegment With {
+                .Entity = e3
+            })
+
+        exhaustedProfile.Segments.Add(
+            New GeoProfileSegment With {
+                .Entity = e4
+            })
+
+        exhaustedPart.GeoProfiles.Add(exhaustedProfile)
+
+        Dim exhaustedHistory As New UndoRedoHistory
+
+        check("Profile ID exhaustion rejected",
+              Not ChainPartGeoWithUndo(
+                  exhaustedHistory,
+                  exhaustedSheet,
+                  e1,
+                  0.01R))
+
+        check("Profile ID exhaustion integrity",
+              exhaustedPart.GeoProfiles.Count = 1 AndAlso
+              exhaustedHistory.UndoCount = 0)
+
+    End Sub
+
+    '========================================================
+    ' Verify direct WorkZone assignment ownership.
+    '========================================================
+
+    Private Function IsChainPartTestAssignment(
+    mm As MM3,
+    entity As isSelectable,
+    expectedZone As Integer?
+) As Boolean
+
+        Dim assignments =
+        mm.WorkZoneAssignments.Where(
+            Function(assignment)
+                Return Object.ReferenceEquals(
+                    assignment.Entity,
+                    entity)
+            End Function).ToList()
+
+        If Not expectedZone.HasValue Then
+            Return assignments.Count = 0
+        End If
+
+        Return assignments.Count = 1 AndAlso
+           assignments(0).WorkZoneIndex.HasValue AndAlso
+           assignments(0).WorkZoneIndex.Value =
+               expectedZone.Value
+
+    End Function
+
+    '========================================================
+    ' GROUP I
+    ' PartGeo WorkZone ownership lifecycle.
+    '========================================================
+
+    Private Sub RunChainPartWorkZoneOwnershipTests(
+    check As Action(Of String, Boolean))
+
+        '====================================================
+        ' CONFIGURATION SET 1
+        '
+        ' Chain, Rechain, release, absorption and Unchain.
+        ' Exercise both assigned and unassigned geometry.
+        '====================================================
+
+        For zoneCase As Integer = 0 To 2
+
+            Dim sheet As JobSheet = CreateChainTestSheet()
+            Dim part As Part = sheet.Parts(0)
+            Dim mm As MM3 = sheet.ManufacturingModel
+
+            Dim history As New UndoRedoHistory
+
+            Dim label As String =
+            $"WorkZone lifecycle {zoneCase}"
+
+            Dim expectedZone As Integer? = Nothing
+
+            Select Case zoneCase
+
+                Case 1
+                    expectedZone = 0
+
+                Case 2
+                    expectedZone = 1
+
+            End Select
+
+            Dim layer As New Layer With {
+            .ID = 1,
+            .Name = "WorkZoneLifecycle",
+            .Visible = True
+        }
+
+            Dim a = CreateChainTestLine(
+            0, 0, 2, 0, layer)
+
+            Dim b = CreateChainTestLine(
+            4, 0, 2, 0, layer)
+
+            Dim c = CreateChainTestLine(
+            6, 0, 4.01, 0, layer)
+
+            Dim unrelated = CreateChainTestLine(
+            20, 0, 22, 0, layer)
+
+            part.Geometry.AddRange(
+            New GeoEntity() {a, b, c, unrelated})
+
+            SetChainPartWorkZoneAssignment(
+            mm, a, expectedZone)
+
+            SetChainPartWorkZoneAssignment(
+            mm, b, expectedZone)
+
+            SetChainPartWorkZoneAssignment(
+            mm, c, expectedZone)
+
+            Dim unrelatedAssignment As New MM3WorkZoneAssignment With {
+            .Entity = unrelated,
+            .WorkZoneIndex = 1
+        }
+
+            mm.WorkZoneAssignments.Add(
+            unrelatedAssignment)
+
+            Dim originalGeometry =
+            part.Geometry.ToList()
+
+            Dim originalAssignments =
+            mm.WorkZoneAssignments.ToList()
+
+            Dim originalC =
+            CaptureChainTestDirection(c)
+
+            Dim originalB =
+            CaptureChainTestDirection(b)
+
+            '------------------------------------------------
+            ' Initial Chain.
+            '------------------------------------------------
+
+            Dim accepted As Boolean =
+            ChainPartGeoWithUndo(
+                history,
+                sheet,
+                a,
+                0.02R)
+
+            check($"{label} initial Chain", accepted)
+
+            check($"{label} profile count",
+              part.GeoProfiles.Count = 1)
+
+            If Not accepted OrElse
+           part.GeoProfiles.Count <> 1 Then
+
+                Continue For
+
+            End If
+
+            Dim profile As GeoProfile =
+            part.GeoProfiles(0)
+
+            Dim savedID As Integer = profile.ID
+
+            check($"{label} initial membership",
+              IsChainTestProfileMatch(
+                  profile,
+                  New GeoEntity() {a, b, c},
+                  New Boolean() {False, True, True},
+                  False,
+                  0.0R))
+
+            check($"{label} initial profile assignment",
+              IsChainPartTestAssignment(
+                  mm, profile, expectedZone))
+
+            check($"{label} initial member assignments removed",
+              IsChainPartTestAssignment(mm, a, Nothing) AndAlso
+              IsChainPartTestAssignment(mm, b, Nothing) AndAlso
+              IsChainPartTestAssignment(mm, c, Nothing))
+
+            check($"{label} unrelated assignment retained",
+              mm.WorkZoneAssignments.Contains(
+                  unrelatedAssignment))
+
+            Dim chainedAssignments =
+            mm.WorkZoneAssignments.ToList()
+
+            check($"{label} Chain Undo",
+              history.Undo())
+
+            check($"{label} Chain Undo profiles",
+              part.GeoProfiles.Count = 0)
+
+            check($"{label} Chain Undo assignments",
+              mm.WorkZoneAssignments.SequenceEqual(
+                  originalAssignments))
+
+            check($"{label} Chain Redo",
+              history.Redo())
+
+            check($"{label} Chain Redo assignments",
+              mm.WorkZoneAssignments.SequenceEqual(
+                  chainedAssignments))
+
+            check($"{label} Chain Redo profile identity",
+              part.GeoProfiles.Count = 1 AndAlso
+              Object.ReferenceEquals(
+                  part.GeoProfiles(0), profile))
+
+            '------------------------------------------------
+            ' Rechain with reduced tolerance.
+            ' Release entity C.
+            '------------------------------------------------
+
+            Dim prepared As GeoProfile = Nothing
+            Dim affected As GeoProfile = Nothing
+
+            check($"{label} release preview",
+              TryPreparePartGeoChain(
+                  sheet,
+                  b,
+                  0.005R,
+                  prepared,
+                  affected))
+
+            check($"{label} release preview assignments",
+              mm.WorkZoneAssignments.SequenceEqual(
+                  chainedAssignments))
+
+            check($"{label} release preview direction",
+              originalC(False))
+
+            accepted =
+            ChainPartGeoWithUndo(
+                history,
+                sheet,
+                b,
+                0.005R)
+
+            check($"{label} release commit",
+              accepted)
+
+            If Not accepted Then Continue For
+
+            check($"{label} release profile identity",
+              part.GeoProfiles.Count = 1 AndAlso
+              Object.ReferenceEquals(
+                  part.GeoProfiles(0), profile) AndAlso
+              profile.ID = savedID)
+
+            check($"{label} release membership",
+              IsChainTestProfileMatch(
+                  profile,
+                  New GeoEntity() {a, b},
+                  New Boolean() {False, True},
+                  False,
+                  0.0R))
+
+            check($"{label} released entity assignment",
+              IsChainPartTestAssignment(
+                  mm, c, expectedZone))
+
+            check($"{label} retained profile assignment",
+              IsChainPartTestAssignment(
+                  mm, profile, expectedZone))
+
+            check($"{label} retained member assignments",
+              IsChainPartTestAssignment(mm, a, Nothing) AndAlso
+              IsChainPartTestAssignment(mm, b, Nothing))
+
+            check($"{label} released native direction",
+              originalC(True))
+
+            Dim releasedAssignments =
+            mm.WorkZoneAssignments.ToList()
+
+            check($"{label} release Undo",
+              history.Undo())
+
+            check($"{label} release Undo assignments",
+              mm.WorkZoneAssignments.SequenceEqual(
+                  chainedAssignments))
+
+            check($"{label} release Undo direction",
+              originalC(False))
+
+            check($"{label} release Redo",
+              history.Redo())
+
+            check($"{label} release Redo assignments",
+              mm.WorkZoneAssignments.SequenceEqual(
+                  releasedAssignments))
+
+            check($"{label} release Redo direction",
+              originalC(True))
+
+            '------------------------------------------------
+            ' Rechain with increased tolerance.
+            ' Absorb entity C again.
+            '------------------------------------------------
+
+            accepted =
+            ChainPartGeoWithUndo(
+                history,
+                sheet,
+                a,
+                0.02R)
+
+            check($"{label} absorption commit",
+              accepted)
+
+            If Not accepted Then Continue For
+
+            check($"{label} absorption membership",
+              IsChainTestProfileMatch(
+                  profile,
+                  New GeoEntity() {a, b, c},
+                  New Boolean() {False, True, False},
+                  False,
+                  0.0R))
+
+            check($"{label} absorption profile identity",
+              part.GeoProfiles.Count = 1 AndAlso
+              Object.ReferenceEquals(
+                  part.GeoProfiles(0), profile) AndAlso
+              profile.ID = savedID)
+
+            check($"{label} absorption assignment removed",
+              IsChainPartTestAssignment(
+                  mm, c, Nothing))
+
+            check($"{label} absorption profile assignment",
+              IsChainPartTestAssignment(
+                  mm, profile, expectedZone))
+
+            Dim absorbedAssignments =
+            mm.WorkZoneAssignments.ToList()
+
+            check($"{label} absorption Undo",
+              history.Undo())
+
+            check($"{label} absorption Undo assignments",
+              mm.WorkZoneAssignments.SequenceEqual(
+                  releasedAssignments))
+
+            check($"{label} absorption Redo",
+              history.Redo())
+
+            check($"{label} absorption Redo assignments",
+              mm.WorkZoneAssignments.SequenceEqual(
+                  absorbedAssignments))
+
+            '------------------------------------------------
+            ' Unchain the complete profile.
+            '------------------------------------------------
+
+            accepted =
+            UnchainPartGeoWithUndo(
+                history,
+                sheet,
+                New GeoProfile() {profile})
+
+            check($"{label} Unchain commit",
+              accepted)
+
+            If Not accepted Then Continue For
+
+            check($"{label} Unchain profile removed",
+              part.GeoProfiles.Count = 0)
+
+            check($"{label} Unchain geometry retained",
+              part.Geometry.SequenceEqual(
+                  originalGeometry))
+
+            check($"{label} Unchain member A assignment",
+              IsChainPartTestAssignment(
+                  mm, a, expectedZone))
+
+            check($"{label} Unchain member B assignment",
+              IsChainPartTestAssignment(
+                  mm, b, expectedZone))
+
+            check($"{label} Unchain member C assignment",
+              IsChainPartTestAssignment(
+                  mm, c, expectedZone))
+
+            check($"{label} Unchain obsolete assignment removed",
+              IsChainPartTestAssignment(
+                  mm, profile, Nothing))
+
+            check($"{label} Unchain native directions",
+              originalB(True) AndAlso
+              originalC(True))
+
+            check($"{label} Unchain unrelated assignment",
+              mm.WorkZoneAssignments.Contains(
+                  unrelatedAssignment))
+
+            Dim unchainedAssignments =
+            mm.WorkZoneAssignments.ToList()
+
+            check($"{label} Unchain Undo",
+              history.Undo())
+
+            check($"{label} Unchain Undo assignments",
+              mm.WorkZoneAssignments.SequenceEqual(
+                  absorbedAssignments))
+
+            check($"{label} Unchain Undo profile identity",
+              part.GeoProfiles.Count = 1 AndAlso
+              Object.ReferenceEquals(
+                  part.GeoProfiles(0), profile))
+
+            check($"{label} Unchain Undo native directions",
+              originalB(False) AndAlso
+              originalC(True))
+
+            check($"{label} Unchain Redo",
+              history.Redo())
+
+            check($"{label} Unchain Redo assignments",
+              mm.WorkZoneAssignments.SequenceEqual(
+                  unchainedAssignments))
+
+            check($"{label} Unchain Redo profiles",
+              part.GeoProfiles.Count = 0)
+
+            check($"{label} Unchain Redo directions",
+              originalB(True) AndAlso
+              originalC(True))
+
+            check($"{label} final history",
+              history.UndoCount = 4 AndAlso
+              history.RedoCount = 0)
+
+        Next
+
+        '====================================================
+        ' CONFIGURATION SET 2
+        '
+        ' Existing profiles with authoritative assignments,
+        ' stale member assignments and invalid assignments.
+        '====================================================
+
+        For caseIndex As Integer = 0 To 7
+
+            Dim sheet As JobSheet = CreateChainTestSheet()
+            Dim part As Part = sheet.Parts(0)
+            Dim mm As MM3 = sheet.ManufacturingModel
+
+            Dim history As New UndoRedoHistory
+
+            Dim label As String =
+            $"Existing profile WorkZone {caseIndex}"
+
+            Dim layer As New Layer With {
+            .ID = 1,
+            .Name = "ExistingProfileWorkZone",
+            .Visible = True
+        }
+
+            Dim a = CreateChainTestLine(
+            0, 0, 2, 0, layer)
+
+            Dim b = CreateChainTestLine(
+            4, 0, 2, 0, layer)
+
+            Dim c = CreateChainTestLine(
+            4, 0, 6, 0, layer)
+
+            part.Geometry.AddRange(
+            New GeoEntity() {a, b, c})
+
+            Dim profile As New GeoProfile With {
+            .ID = 10,
+            .IsClosed = False,
+            .SignedArea = 0.0R
+        }
+
+            profile.Entities.AddRange(
+            New GeoEntity() {a, b})
+
+            profile.Segments.Add(
+            New GeoProfileSegment With {
+                .Entity = a,
+                .Reversed = False
+            })
+
+            profile.Segments.Add(
+            New GeoProfileSegment With {
+                .Entity = b,
+                .Reversed = True
+            })
+
+            part.GeoProfiles.Add(profile)
+
+            Dim expectedZone As Integer? = 1
+
+            Dim expectedRechain As Boolean = True
+            Dim expectedUnchain As Boolean = True
+
+            Select Case caseIndex
+
+                Case 0
+                    ' Authoritative profile assignment only.
+                    SetChainPartWorkZoneAssignment(
+                    mm, profile, 1)
+
+                    SetChainPartWorkZoneAssignment(
+                    mm, c, 1)
+
+                Case 1
+                    ' Candidate belongs to another WorkZone.
+                    SetChainPartWorkZoneAssignment(
+                    mm, profile, 1)
+
+                    SetChainPartWorkZoneAssignment(
+                    mm, c, 0)
+
+                    expectedRechain = False
+
+                Case 2
+                    ' Stale member assignments conflict
+                    ' with the authoritative profile zone.
+                    SetChainPartWorkZoneAssignment(
+                    mm, profile, 1)
+
+                    SetChainPartWorkZoneAssignment(
+                    mm, a, 0)
+
+                    SetChainPartWorkZoneAssignment(
+                    mm, b, 0)
+
+                    SetChainPartWorkZoneAssignment(
+                    mm, c, 1)
+
+                Case 3
+                    ' Unassigned profile with stale member
+                    ' assignments.
+                    expectedZone = Nothing
+
+                    SetChainPartWorkZoneAssignment(
+                    mm, a, 0)
+
+                    SetChainPartWorkZoneAssignment(
+                    mm, b, 1)
+
+                Case 4
+                    ' Duplicate authoritative assignments.
+                    SetChainPartWorkZoneAssignment(
+                    mm, profile, 1)
+
+                    mm.WorkZoneAssignments.Add(
+                    New MM3WorkZoneAssignment With {
+                        .Entity = profile,
+                        .WorkZoneIndex = 1
+                    })
+
+                    SetChainPartWorkZoneAssignment(
+                    mm, c, 1)
+
+                    expectedRechain = False
+                    expectedUnchain = False
+
+                Case 5
+                    ' Invalid authoritative assignment.
+                    SetChainPartWorkZoneAssignment(
+                    mm, profile, 99)
+
+                    SetChainPartWorkZoneAssignment(
+                    mm, c, 1)
+
+                    expectedRechain = False
+                    expectedUnchain = False
+
+                Case 6
+                    ' Explicit unassigned profile record.
+                    expectedZone = Nothing
+
+                    mm.WorkZoneAssignments.Add(
+                    New MM3WorkZoneAssignment With {
+                        .Entity = profile,
+                        .WorkZoneIndex = Nothing
+                    })
+
+                    SetChainPartWorkZoneAssignment(
+                    mm, a, 0)
+
+                Case 7
+                    ' Simulate manual profile reassignment.
+                    SetChainPartWorkZoneAssignment(
+                    mm, profile, 0)
+
+                    SetChainPartWorkZoneAssignment(
+                    mm, a, 0)
+
+                    SetChainPartWorkZoneAssignment(
+                    mm, b, 0)
+
+                    Dim assignment =
+                    mm.WorkZoneAssignments.First(
+                        Function(item)
+                            Return Object.ReferenceEquals(
+                                item.Entity,
+                                profile)
+                        End Function)
+
+                    assignment.WorkZoneIndex = 1
+
+                    SetChainPartWorkZoneAssignment(
+                    mm, c, 1)
+
+            End Select
+
+            Dim originalAssignments =
+            mm.WorkZoneAssignments.ToList()
+
+            Dim originalGeometry =
+            part.Geometry.ToList()
+
+            Dim originalProfiles =
+            part.GeoProfiles.ToList()
+
+            Dim originalB =
+            CaptureChainTestDirection(b)
+
+            '------------------------------------------------
+            ' Rechain existing profile.
+            '------------------------------------------------
+
+            Dim prepared As GeoProfile = Nothing
+            Dim affected As GeoProfile = Nothing
+
+            Dim accepted As Boolean =
+            TryPreparePartGeoChain(
+                sheet,
+                a,
+                0.001R,
+                prepared,
+                affected)
+
+            check($"{label} Rechain preview",
+              accepted = expectedRechain)
+
+            check($"{label} preview assignment integrity",
+              mm.WorkZoneAssignments.SequenceEqual(
+                  originalAssignments))
+
+            accepted =
+            ChainPartGeoWithUndo(
+                history,
+                sheet,
+                a,
+                0.001R)
+
+            check($"{label} Rechain commit",
+              accepted = expectedRechain)
+
+            If accepted Then
+
+                check($"{label} Rechain identity",
+                  part.GeoProfiles.Count = 1 AndAlso
+                  Object.ReferenceEquals(
+                      part.GeoProfiles(0), profile) AndAlso
+                  profile.ID = 10)
+
+                check($"{label} Rechain membership",
+                  IsChainTestProfileMatch(
+                      profile,
+                      New GeoEntity() {a, b, c},
+                      New Boolean() {False, True, False},
+                      False,
+                      0.0R))
+
+                Dim actualZone As Integer? = Nothing
+
+                check($"{label} Rechain authoritative zone",
+                  TryGetValidatedChainWorkZone(
+                      sheet,
+                      mm,
+                      profile,
+                      actualZone) AndAlso
+                  AreChainWorkZonesCompatible(
+                      expectedZone,
+                      actualZone))
+
+                check($"{label} Rechain member assignments removed",
+                  IsChainPartTestAssignment(mm, a, Nothing) AndAlso
+                  IsChainPartTestAssignment(mm, b, Nothing) AndAlso
+                  IsChainPartTestAssignment(mm, c, Nothing))
+
+                Dim rechainedAssignments =
+                mm.WorkZoneAssignments.ToList()
+
+                check($"{label} Rechain Undo",
+                  history.Undo())
+
+                check($"{label} Rechain Undo assignments",
+                  mm.WorkZoneAssignments.SequenceEqual(
+                      originalAssignments))
+
+                check($"{label} Rechain Redo",
+                  history.Redo())
+
+                check($"{label} Rechain Redo assignments",
+                  mm.WorkZoneAssignments.SequenceEqual(
+                      rechainedAssignments))
+
+            Else
+
+                check($"{label} Rechain rejection assignments",
+                  mm.WorkZoneAssignments.SequenceEqual(
+                      originalAssignments))
+
+                check($"{label} Rechain rejection profiles",
+                  part.GeoProfiles.SequenceEqual(
+                      originalProfiles))
+
+                check($"{label} Rechain rejection history",
+                  history.UndoCount = 0 AndAlso
+                  history.RedoCount = 0)
+
+            End If
+
+            '------------------------------------------------
+            ' Unchain existing profile.
+            '------------------------------------------------
+
+            Dim beforeUnchainAssignments =
+            mm.WorkZoneAssignments.ToList()
+
+            Dim beforeUnchainMembers =
+            profile.Entities.ToList()
+
+            Dim beforeUnchainUndoCount As Integer =
+            history.UndoCount
+
+            accepted =
+            UnchainPartGeoWithUndo(
+                history,
+                sheet,
+                New GeoProfile() {profile})
+
+            check($"{label} Unchain commit",
+              accepted = expectedUnchain)
+
+            If accepted Then
+
+                check($"{label} Unchain profile removed",
+                  part.GeoProfiles.Count = 0)
+
+                check($"{label} Unchain geometry retained",
+                  part.Geometry.SequenceEqual(
+                      originalGeometry))
+
+                check($"{label} Unchain inherited assignments",
+                  beforeUnchainMembers.All(
+                      Function(entity)
+                          Return IsChainPartTestAssignment(
+                              mm,
+                              entity,
+                              expectedZone)
+                      End Function))
+
+                check($"{label} Unchain profile assignment removed",
+                  IsChainPartTestAssignment(
+                      mm, profile, Nothing))
+
+                check($"{label} Unchain native direction",
+                  originalB(True))
+
+                If caseIndex = 1 Then
+
+                    check($"{label} excluded candidate assignment",
+                      IsChainPartTestAssignment(
+                          mm, c, 0))
+
+                End If
+
+                Dim unchainedAssignments =
+                mm.WorkZoneAssignments.ToList()
+
+                check($"{label} Unchain Undo",
+                  history.Undo())
+
+                check($"{label} Unchain Undo assignments",
+                  mm.WorkZoneAssignments.SequenceEqual(
+                      beforeUnchainAssignments))
+
+                check($"{label} Unchain Undo profile identity",
+                  part.GeoProfiles.Count = 1 AndAlso
+                  Object.ReferenceEquals(
+                      part.GeoProfiles(0), profile))
+
+                check($"{label} Unchain Undo direction",
+                  originalB(False))
+
+                check($"{label} Unchain Redo",
+                  history.Redo())
+
+                check($"{label} Unchain Redo assignments",
+                  mm.WorkZoneAssignments.SequenceEqual(
+                      unchainedAssignments))
+
+                check($"{label} Unchain Redo direction",
+                  originalB(True))
+
+                check($"{label} Unchain history",
+                  history.UndoCount =
+                      beforeUnchainUndoCount + 1 AndAlso
+                  history.RedoCount = 0)
+
+            Else
+
+                check($"{label} Unchain rejection assignments",
+                  mm.WorkZoneAssignments.SequenceEqual(
+                      beforeUnchainAssignments))
+
+                check($"{label} Unchain rejection geometry",
+                  part.Geometry.SequenceEqual(
+                      originalGeometry))
+
+                check($"{label} Unchain rejection profiles",
+                  part.GeoProfiles.SequenceEqual(
+                      originalProfiles))
+
+                check($"{label} Unchain rejection direction",
+                  originalB(False))
+
+                check($"{label} Unchain rejection history",
+                  history.UndoCount =
+                      beforeUnchainUndoCount AndAlso
+                  history.RedoCount = 0)
+
+            End If
+
+        Next
+
+        '====================================================
+        ' CONFIGURATION SET 3
+        '
+        ' Multiple-profile Unchain with different WorkZones.
+        '====================================================
+
+        For reverseOrder As Integer = 0 To 1
+
+            Dim sheet As JobSheet = CreateChainTestSheet()
+            Dim part As Part = sheet.Parts(0)
+            Dim mm As MM3 = sheet.ManufacturingModel
+
+            Dim history As New UndoRedoHistory
+
+            Dim label As String =
+            $"Multiple profile WorkZones {reverseOrder}"
+
+            Dim layer As New Layer With {
+            .ID = 1,
+            .Name = "MultipleProfileWorkZones",
+            .Visible = True
+        }
+
+            Dim a = CreateChainTestLine(
+            0, 0, 2, 0, layer)
+
+            Dim b = CreateChainTestLine(
+            4, 0, 2, 0, layer)
+
+            Dim c = CreateChainTestLine(
+            10, 0, 12, 0, layer)
+
+            Dim d = CreateChainTestLine(
+            14, 0, 12, 0, layer)
+
+            part.Geometry.AddRange(
+            New GeoEntity() {a, b, c, d})
+
+            SetChainPartWorkZoneAssignment(mm, a, 0)
+            SetChainPartWorkZoneAssignment(mm, b, 0)
+            SetChainPartWorkZoneAssignment(mm, c, 1)
+            SetChainPartWorkZoneAssignment(mm, d, 1)
+
+            Dim firstAccepted As Boolean =
+            ChainPartGeoWithUndo(
+                history, sheet, a, 0.001R)
+
+            Dim secondAccepted As Boolean =
+            ChainPartGeoWithUndo(
+                history, sheet, c, 0.001R)
+
+            check($"{label} first Chain",
+              firstAccepted)
+
+            check($"{label} second Chain",
+              secondAccepted)
+
+            If Not firstAccepted OrElse
+           Not secondAccepted OrElse
+           part.GeoProfiles.Count <> 2 Then
+
+                Continue For
+
+            End If
+
+            Dim firstProfile As GeoProfile =
+            part.GeoProfiles(0)
+
+            Dim secondProfile As GeoProfile =
+            part.GeoProfiles(1)
+
+            check($"{label} first profile zone",
+              IsChainPartTestAssignment(
+                  mm, firstProfile, 0))
+
+            check($"{label} second profile zone",
+              IsChainPartTestAssignment(
+                  mm, secondProfile, 1))
+
+            Dim originalAssignments =
+            mm.WorkZoneAssignments.ToList()
+
+            Dim originalProfiles =
+            part.GeoProfiles.ToList()
+
+            Dim originalGeometry =
+            part.Geometry.ToList()
+
+            Dim targets As GeoProfile()
+
+            If reverseOrder = 0 Then
+
+                targets = New GeoProfile() {
+                firstProfile,
+                secondProfile,
+                firstProfile
+            }
+
+            Else
+
+                targets = New GeoProfile() {
+                secondProfile,
+                firstProfile,
+                secondProfile
+            }
+
+            End If
+
+            Dim accepted As Boolean =
+            UnchainPartGeoWithUndo(
+                history,
+                sheet,
+                targets)
+
+            check($"{label} Unchain commit",
+              accepted)
+
+            If Not accepted Then Continue For
+
+            check($"{label} profiles removed",
+              part.GeoProfiles.Count = 0)
+
+            check($"{label} geometry retained",
+              part.Geometry.SequenceEqual(
+                  originalGeometry))
+
+            check($"{label} first profile inherited zones",
+              IsChainPartTestAssignment(mm, a, 0) AndAlso
+              IsChainPartTestAssignment(mm, b, 0))
+
+            check($"{label} second profile inherited zones",
+              IsChainPartTestAssignment(mm, c, 1) AndAlso
+              IsChainPartTestAssignment(mm, d, 1))
+
+            check($"{label} obsolete assignments removed",
+              IsChainPartTestAssignment(
+                  mm, firstProfile, Nothing) AndAlso
+              IsChainPartTestAssignment(
+                  mm, secondProfile, Nothing))
+
+            check($"{label} assignment count",
+              mm.WorkZoneAssignments.Count = 4)
+
+            check($"{label} single transaction",
+              history.UndoCount = 3)
+
+            Dim unchainedAssignments =
+            mm.WorkZoneAssignments.ToList()
+
+            check($"{label} Undo",
+              history.Undo())
+
+            check($"{label} Undo assignments",
+              mm.WorkZoneAssignments.SequenceEqual(
+                  originalAssignments))
+
+            check($"{label} Undo profiles",
+              part.GeoProfiles.SequenceEqual(
+                  originalProfiles))
+
+            check($"{label} Redo",
+              history.Redo())
+
+            check($"{label} Redo assignments",
+              mm.WorkZoneAssignments.SequenceEqual(
+                  unchainedAssignments))
+
+            check($"{label} Redo profiles",
+              part.GeoProfiles.Count = 0)
+
+            check($"{label} final history",
+              history.UndoCount = 3 AndAlso
+              history.RedoCount = 0)
+
+        Next
+
+    End Sub
+
+
+
+    '========================================================
+    ' MASTER PARTGEO CHAIN / UNCHAIN REGRESSION
+    '========================================================
+
+    Public Sub TestPartGeoChainUnchainRegression()
+
+        Dim totalPassed As Integer = 0
+        Dim totalFailed As Integer = 0
+
+        Dim groupPassed As Integer = 0
+        Dim groupFailed As Integer = 0
+
+        Dim check As Action(Of String, Boolean) =
+            Sub(description, condition)
+
+                If condition Then
+
+                    totalPassed += 1
+                    groupPassed += 1
+
+                Else
+
+                    totalFailed += 1
+                    groupFailed += 1
+
+                    Debug.WriteLine(
+                        "FAIL | " & description)
+
+                End If
+
+            End Sub
+
+        Dim runGroup As Action(Of String, Action) =
+            Sub(groupName, testAction)
+
+                groupPassed = 0
+                groupFailed = 0
+
+                Debug.WriteLine(
+                    "============================================")
+
+                Debug.WriteLine(groupName)
+
+                Debug.WriteLine(
+                    "============================================")
+
+                Try
+
+                    testAction.Invoke()
+
+                Catch ex As Exception
+
+                    check(
+                        "UNEXPECTED EXCEPTION: " &
+                        ex.ToString(),
+                        False)
+
+                End Try
+
+                Debug.WriteLine(
+                    "--------------------------------------------")
+
+                Debug.WriteLine(
+                    "GROUP PASSED: " & groupPassed)
+
+                Debug.WriteLine(
+                    "GROUP FAILED: " & groupFailed)
+
+                Debug.WriteLine(
+                    "GROUP TOTAL:  " &
+                    (groupPassed + groupFailed))
+
+                Debug.WriteLine(
+                    "============================================")
+
+            End Sub
+
+        runGroup(
+            "PARTGEO CHAIN GROUP A - OPEN PROFILES",
+            Sub()
+                RunChainPartTraversalMatrix(False, check)
+            End Sub)
+
+        runGroup(
+            "PARTGEO CHAIN GROUP B - CLOSED LINE/ARC PROFILES",
+            Sub()
+                RunChainPartTraversalMatrix(True, check)
+            End Sub)
+
+        runGroup(
+            "PARTGEO CHAIN GROUP C - GAP TOLERANCE",
+            Sub()
+                RunChainPartGapTests(check)
+            End Sub)
+
+        runGroup(
+            "PARTGEO CHAIN GROUP D - JUNCTION SELECTION",
+            Sub()
+                RunChainPartJunctionTests(check)
+            End Sub)
+
+        runGroup(
+            "PARTGEO CHAIN GROUP E - CANDIDATE ELIGIBILITY",
+            Sub()
+                RunChainPartEligibilityTests(check)
+            End Sub)
+
+        runGroup(
+            "PARTGEO CHAIN GROUP F - RECHAIN",
+            Sub()
+                RunChainPartRechainTests(check)
+            End Sub)
+
+        runGroup(
+            "PARTGEO CHAIN GROUP G - MULTIPLE UNCHAIN",
+            Sub()
+                RunChainPartMultipleUnchainTests(check)
+            End Sub)
+
+        runGroup(
+            "PARTGEO CHAIN GROUP H - REJECTION INTEGRITY",
+            Sub()
+                RunChainPartRejectionTests(check)
+            End Sub)
+
+        runGroup(
+    "PARTGEO CHAIN GROUP I - WORKZONE OWNERSHIP LIFECYCLE",
+    Sub()
+        RunChainPartWorkZoneOwnershipTests(check)
+    End Sub)
+
+        Debug.WriteLine("")
+        Debug.WriteLine(
+            "============================================")
+
+        Debug.WriteLine(
+            "PARTGEO CHAIN / UNCHAIN REGRESSION SUMMARY")
+
+        Debug.WriteLine(
+            "============================================")
+
+        Debug.WriteLine("TOTAL PASSED: " & totalPassed)
+        Debug.WriteLine("TOTAL FAILED: " & totalFailed)
+
+        Debug.WriteLine(
+            "TOTAL CHECKS: " &
+            (totalPassed + totalFailed))
+
+        Debug.WriteLine(
+            "============================================")
+
+    End Sub
+
+#End Region
+
+    Private Function TryGetChainManufacturingContext(
+        sheet As JobSheet,
+        ByRef part As Part,
+        ByRef mm As MM3
+    ) As Boolean
+
+        part = Nothing
+        mm = Nothing
+
+        If sheet Is Nothing OrElse
+           sheet.Parts Is Nothing OrElse
+           sheet.Parts.Count <> 1 OrElse
+           sheet.Parts(0) Is Nothing OrElse
+           sheet.ManufacturingModel Is Nothing Then
+
+            Return False
+
+        End If
+
+        Dim targetPart As Part = sheet.Parts(0)
+        Dim targetMM As MM3 = sheet.ManufacturingModel
+
+        If targetMM.ManufacturingGeometry Is Nothing OrElse
+           targetMM.WorkZoneAssignments Is Nothing Then
+
+            Return False
+
+        End If
+
+        Dim featureIDs As New HashSet(Of Integer)
+        Dim featureReferences As New HashSet(Of MachiningFeature)
+
+        For Each feature As MachiningFeature In
+            targetMM.ManufacturingGeometry
+
+            If feature Is Nothing OrElse
+               feature.ID <= 0 Then
+
+                Return False
+
+            End If
+
+            If Not featureIDs.Add(feature.ID) OrElse
+               Not featureReferences.Add(feature) Then
+
+                Return False
+
+            End If
+
+        Next
+
+        If targetPart.Features IsNot Nothing AndAlso
+           Not Object.ReferenceEquals(
+               targetPart.Features,
+               targetMM.ManufacturingGeometry) Then
+
+            Dim mirrorReferences As New HashSet(Of MachiningFeature)
+
+            For Each feature As MachiningFeature In targetPart.Features
+
+                If feature Is Nothing OrElse
+                   Not mirrorReferences.Add(feature) Then
+
+                    Return False
+
+                End If
+
+            Next
+
+        End If
+
+        For Each assignment As MM3WorkZoneAssignment In
+            targetMM.WorkZoneAssignments
+
+            If assignment Is Nothing OrElse
+               assignment.Entity Is Nothing Then
+
+                Return False
+
+            End If
+
+        Next
+
+        part = targetPart
+        mm = targetMM
+
+        Return True
+
+    End Function
+
+
+    Private Function IsValidChainManufacturingSegment(
+        segment As IPathSegment
+    ) As Boolean
+
+        If segment Is Nothing Then Return False
+
+        If Not TypeOf segment Is LineSegment2D AndAlso
+           Not TypeOf segment Is ArcSegment2D Then
+
+            Return False
+
+        End If
+
+        If Not IsFinite(segment.StartPointD.X) OrElse
+           Not IsFinite(segment.StartPointD.Y) OrElse
+           Not IsFinite(segment.EndPointD.X) OrElse
+           Not IsFinite(segment.EndPointD.Y) OrElse
+           Not IsFinite(segment.Length) OrElse
+           segment.Length <= 0.0R Then
+
+            Return False
+
+        End If
+
+        Dim arc As ArcSegment2D =
+            TryCast(segment, ArcSegment2D)
+
+        If arc IsNot Nothing Then
+
+            If Not IsFinite(arc.CenterD.X) OrElse
+               Not IsFinite(arc.CenterD.Y) OrElse
+               Not IsFinite(arc.Radius) OrElse
+               Not IsFinite(arc.StartAngle) OrElse
+               Not IsFinite(arc.EndAngle) OrElse
+               arc.Radius <= 0.0R Then
+
+                Return False
+
+            End If
+
+            Dim sweep As Double =
+                Geometry2D.GetDirectedArcSweep(
+                    arc.StartAngle,
+                    arc.EndAngle,
+                    arc.IsClockwise)
+
+            ' Exclude zero-sweep and full-circle arcs.
+
+            If Not IsFinite(sweep) OrElse
+               sweep <= 0.000000000001R OrElse
+               sweep >= 2.0R * Math.PI -
+                        0.000000000001R Then
+
+                Return False
+
+            End If
+
+        End If
+
+        Return True
+
+    End Function
+
+
+    Private Function TryGetChainEffectiveToolIndexAngle(
+        contour As ContourFeature,
+        ByRef effectiveAngle As Double
+    ) As Boolean
+
+        effectiveAngle = 0.0R
+
+        If contour Is Nothing OrElse
+           contour.ToolSetupMemberID <= 0 Then
+
+            Return False
+
+        End If
+
+        Dim angle As Double
+
+        If contour.ToolIndexAngle.HasValue Then
+
+            angle = contour.ToolIndexAngle.Value
+
+        Else
+
+            If AppData.ToolSetupMembers Is Nothing Then
+                Return False
+            End If
+
+            Dim member =
+                AppData.ToolSetupMembers.FirstOrDefault(
+                    Function(m)
+                        Return m.ID = contour.ToolSetupMemberID
+                    End Function)
+
+            If member Is Nothing Then Return False
+
+            angle = member.IndexAngle
+
+        End If
+
+        If Not IsFinite(angle) Then Return False
+
+        ' Normalize equivalent angular representations.
+
+        angle = angle Mod 360.0R
+
+        If angle < 0.0R Then
+            angle += 360.0R
+        End If
+
+        effectiveAngle = angle
+
+        Return True
+
+    End Function
+
+
+    Private Function AreChainManufacturingParametersCompatible(
+        seed As ContourFeature,
+        candidate As ContourFeature
+    ) As Boolean
+
+        If seed Is Nothing OrElse
+           candidate Is Nothing Then
+
+            Return False
+
+        End If
+
+        If seed.ToolSetupMemberID <>
+           candidate.ToolSetupMemberID Then
+
+            Return False
+
+        End If
+
+        If Not IsFinite(seed.OverLap) OrElse
+           Not IsFinite(candidate.OverLap) OrElse
+           seed.OverLap < 0.0R OrElse
+           candidate.OverLap < 0.0R Then
+
+            Return False
+
+        End If
+
+        If seed.OverLap <> candidate.OverLap OrElse
+           seed.DOff <> candidate.DOff Then
+
+            Return False
+
+        End If
+
+        Dim seedAngle As Double
+        Dim candidateAngle As Double
+
+        If Not TryGetChainEffectiveToolIndexAngle(
+            seed, seedAngle) OrElse
+           Not TryGetChainEffectiveToolIndexAngle(
+            candidate, candidateAngle) Then
+
+            Return False
+
+        End If
+
+        ' Different effective index angles are not supported
+        ' by this implementation.
+
+        Return seedAngle = candidateAngle
+
+    End Function
+
+
+    Private Function IsChainManufacturingCandidateCompatible(
+        sheet As JobSheet,
+        mm As MM3,
+        seed As ContourFeature,
+        candidate As ContourFeature,
+        seedWorkZoneIndex As Integer?
+    ) As Boolean
+
+        If Not AreChainManufacturingParametersCompatible(
+            seed, candidate) Then
+
+            Return False
+
+        End If
+
+        Dim candidateWorkZoneIndex As Integer? = Nothing
+
+        If Not TryGetValidatedChainWorkZone(
+            sheet,
+            mm,
+            candidate,
+            candidateWorkZoneIndex) Then
+
+            Return False
+
+        End If
+
+        Return AreChainWorkZonesCompatible(
+            seedWorkZoneIndex,
+            candidateWorkZoneIndex)
+
+    End Function
+
+    Private Function ReverseChainManufacturingSegment(
+    segment As IPathSegment
+) As IPathSegment
+
+        If Not IsValidChainManufacturingSegment(segment) Then
+            Return Nothing
+        End If
+
+        Dim line As LineSegment2D =
+            TryCast(segment, LineSegment2D)
+
+        If line IsNot Nothing Then
+
+            Return New LineSegment2D(
+                line.EndPointD,
+                line.StartPointD)
+
+        End If
+
+        Dim arc As ArcSegment2D =
+            TryCast(segment, ArcSegment2D)
+
+        If arc IsNot Nothing Then
+
+            Return New ArcSegment2D(
+                arc.CenterD,
+                arc.Radius,
+                arc.EndAngle,
+                arc.StartAngle,
+                Not arc.IsClockwise)
+
+        End If
+
+        Return Nothing
+
+    End Function
+
+
+    Private Function GetChainManufacturingStartPoint(
+        segment As IPathSegment,
+        reversed As Boolean
+    ) As PointD
+
+        Return If(reversed,
+                  segment.EndPointD,
+                  segment.StartPointD)
+
+    End Function
+
+
+    Private Function GetChainManufacturingEndPoint(
+        segment As IPathSegment,
+        reversed As Boolean
+    ) As PointD
+
+        Return If(reversed,
+                  segment.StartPointD,
+                  segment.EndPointD)
+
+    End Function
+
+
+    Private Function TryFindNextChainManufacturingSegment(
+        connectionPoint As PointD,
+        candidates As List(
+            Of Tuple(Of ContourFeature, Integer, IPathSegment)),
+        usedCandidates As HashSet(Of Integer),
+        effectiveGapTolerance As Double,
+        ByRef nextIndex As Integer,
+        ByRef matchedNativeEnd As Boolean
+    ) As Boolean
+
+        nextIndex = -1
+        matchedNativeEnd = False
+
+        Dim bestDistance As Double = Double.MaxValue
+
+        For i As Integer = 0 To candidates.Count - 1
+
+            If usedCandidates.Contains(i) Then Continue For
+
+            Dim segment As IPathSegment =
+                candidates(i).Item3
+
+            Dim nativeStart As PointD =
+                segment.StartPointD
+
+            Dim nativeEnd As PointD =
+                segment.EndPointD
+
+            '====================================================
+            ' Evaluate the native start point first.
+            '====================================================
+
+            If AreChainEndpointsConnected(
+                connectionPoint.X,
+                connectionPoint.Y,
+                nativeStart.X,
+                nativeStart.Y,
+                effectiveGapTolerance) Then
+
+                Dim distance As Double =
+                    GetChainEndpointDistance(
+                        connectionPoint.X,
+                        connectionPoint.Y,
+                        nativeStart.X,
+                        nativeStart.Y)
+
+                If distance < bestDistance Then
+
+                    bestDistance = distance
+                    nextIndex = i
+                    matchedNativeEnd = False
+
+                End If
+
+            End If
+
+            '====================================================
+            ' Evaluate the native end point.
+            '====================================================
+
+            If AreChainEndpointsConnected(
+                connectionPoint.X,
+                connectionPoint.Y,
+                nativeEnd.X,
+                nativeEnd.Y,
+                effectiveGapTolerance) Then
+
+                Dim distance As Double =
+                    GetChainEndpointDistance(
+                        connectionPoint.X,
+                        connectionPoint.Y,
+                        nativeEnd.X,
+                        nativeEnd.Y)
+
+                If distance < bestDistance Then
+
+                    bestDistance = distance
+                    nextIndex = i
+                    matchedNativeEnd = True
+
+                End If
+
+            End If
+
+        Next
+
+        Return nextIndex >= 0
+
+    End Function
+
+
+    Private Function IsChainManufacturingWalkClosed(
+        candidates As List(
+            Of Tuple(Of ContourFeature, Integer, IPathSegment)),
+        orderedIndexes As List(Of Integer),
+        reversedFlags As List(Of Boolean),
+        effectiveGapTolerance As Double
+    ) As Boolean
+
+        If orderedIndexes.Count < 2 Then Return False
+
+        Dim lastIndex As Integer =
+            orderedIndexes.Count - 1
+
+        Dim firstPoint As PointD =
+            GetChainManufacturingStartPoint(
+                candidates(orderedIndexes(0)).Item3,
+                reversedFlags(0))
+
+        Dim lastPoint As PointD =
+            GetChainManufacturingEndPoint(
+                candidates(orderedIndexes(lastIndex)).Item3,
+                reversedFlags(lastIndex))
+
+        Return AreChainEndpointsConnected(
+            firstPoint.X,
+            firstPoint.Y,
+            lastPoint.X,
+            lastPoint.Y,
+            effectiveGapTolerance)
+
+    End Function
+
+    Public Function TryPrepareManufacturingGeoChain(
+    sheet As JobSheet,
+    seed As ContourFeature,
+    seedSegmentIndex As Integer,
+    gapTolerance As Double,
+    ByRef preparedPath As Path2D,
+    ByRef absorbedContours As List(Of ContourFeature),
+    ByRef releasedSegments As List(Of IPathSegment),
+    ByRef isLogicallyClosed As Boolean
+) As Boolean
+
+        preparedPath = Nothing
+        absorbedContours = Nothing
+        releasedSegments = Nothing
+        isLogicallyClosed = False
+
+        If seed Is Nothing OrElse
+           seedSegmentIndex < 0 Then
+
+            Return False
+
+        End If
+
+        Dim effectiveGapTolerance As Double
+
+        If Not TryGetChainEffectiveGapTolerance(
+            gapTolerance,
+            effectiveGapTolerance) Then
+
+            Return False
+
+        End If
+
+        Dim part As Part = Nothing
+        Dim mm As MM3 = Nothing
+
+        If Not TryGetChainManufacturingContext(
+            sheet, part, mm) Then
+
+            Return False
+
+        End If
+
+        If Not mm.ManufacturingGeometry.Any(
+            Function(feature)
+                Return Object.ReferenceEquals(feature, seed)
+            End Function) Then
+
+            Return False
+
+        End If
+
+        If seed.Path Is Nothing OrElse
+           seed.Path.Segments Is Nothing Then
+
+            Return False
+
+        End If
+
+        Dim seedSegments As List(Of IPathSegment) =
+            seed.Path.Segments.ToList()
+
+        If seedSegments.Count = 0 OrElse
+           seedSegmentIndex >= seedSegments.Count Then
+
+            Return False
+
+        End If
+
+        For Each segment As IPathSegment In seedSegments
+
+            If Not IsValidChainManufacturingSegment(segment) Then
+                Return False
+            End If
+
+        Next
+
+        If Not AreChainManufacturingParametersCompatible(
+            seed, seed) Then
+
+            Return False
+
+        End If
+
+        Dim seedWorkZoneIndex As Integer? = Nothing
+
+        If Not TryGetValidatedChainWorkZone(
+            sheet,
+            mm,
+            seed,
+            seedWorkZoneIndex) Then
+
+            Return False
+
+        End If
+
+        '====================================================
+        ' Build the eligible candidate collection.
+        '
+        ' Item1 = owning ContourFeature
+        ' Item2 = original segment index
+        ' Item3 = original path segment
+        '
+        ' Preserve authoritative collection ordering.
+        '====================================================
+
+        Dim candidates As New List(
+            Of Tuple(Of ContourFeature, Integer, IPathSegment))
+
+        Dim seedCandidateIndex As Integer = -1
+
+        For Each contour As ContourFeature In
+            mm.ManufacturingGeometry.OfType(Of ContourFeature)()
+
+            If Object.ReferenceEquals(contour, seed) Then
+
+                For i As Integer = 0 To seedSegments.Count - 1
+
+                    If i = seedSegmentIndex Then
+                        seedCandidateIndex = candidates.Count
+                    End If
+
+                    candidates.Add(
+                        Tuple.Create(
+                            contour,
+                            i,
+                            seedSegments(i)))
+
+                Next
+
+                Continue For
+
+            End If
+
+            ' Protect existing independent multi-segment profiles.
+
+            If contour.Path Is Nothing OrElse
+               contour.Path.Segments Is Nothing Then
+
+                Continue For
+
+            End If
+
+            Dim segments As List(Of IPathSegment) =
+                contour.Path.Segments.ToList()
+
+            If segments.Count <> 1 Then Continue For
+
+            If Not IsValidChainManufacturingSegment(
+                segments(0)) Then
+
+                Continue For
+
+            End If
+
+            If Not IsChainManufacturingCandidateCompatible(
+                sheet,
+                mm,
+                seed,
+                contour,
+                seedWorkZoneIndex) Then
+
+                Continue For
+
+            End If
+
+            candidates.Add(
+                Tuple.Create(
+                    contour,
+                    0,
+                    segments(0)))
+
+        Next
+
+        If seedCandidateIndex < 0 Then Return False
+
+        '====================================================
+        ' Initialize traversal in the selected segment's
+        ' existing native direction.
+        '====================================================
+
+        Dim orderedIndexes As New List(Of Integer) From {
+            seedCandidateIndex
+        }
+
+        Dim reversedFlags As New List(Of Boolean) From {
+            False
+        }
+
+        Dim usedCandidates As New HashSet(Of Integer) From {
+            seedCandidateIndex
+        }
+
+        Dim closed As Boolean = False
+
+        '====================================================
+        ' Grow forward.
+        '====================================================
+
+        Do
+
+            Dim lastIndex As Integer =
+                orderedIndexes.Count - 1
+
+            Dim connectionPoint As PointD =
+                GetChainManufacturingEndPoint(
+                    candidates(orderedIndexes(lastIndex)).Item3,
+                    reversedFlags(lastIndex))
+
+            Dim nextIndex As Integer
+            Dim matchedNativeEnd As Boolean
+
+            If Not TryFindNextChainManufacturingSegment(
+                connectionPoint,
+                candidates,
+                usedCandidates,
+                effectiveGapTolerance,
+                nextIndex,
+                matchedNativeEnd) Then
+
+                Exit Do
+
+            End If
+
+            orderedIndexes.Add(nextIndex)
+            reversedFlags.Add(matchedNativeEnd)
+            usedCandidates.Add(nextIndex)
+
+            closed =
+                IsChainManufacturingWalkClosed(
+                    candidates,
+                    orderedIndexes,
+                    reversedFlags,
+                    effectiveGapTolerance)
+
+            If closed Then Exit Do
+
+        Loop
+
+        '====================================================
+        ' Grow backward only when the forward traversal
+        ' did not produce a closed profile.
+        '====================================================
+
+        If Not closed Then
+
+            Do
+
+                Dim connectionPoint As PointD =
+                    GetChainManufacturingStartPoint(
+                        candidates(orderedIndexes(0)).Item3,
+                        reversedFlags(0))
+
+                Dim nextIndex As Integer
+                Dim matchedNativeEnd As Boolean
+
+                If Not TryFindNextChainManufacturingSegment(
+                    connectionPoint,
+                    candidates,
+                    usedCandidates,
+                    effectiveGapTolerance,
+                    nextIndex,
+                    matchedNativeEnd) Then
+
+                    Exit Do
+
+                End If
+
+                orderedIndexes.Insert(0, nextIndex)
+
+                reversedFlags.Insert(
+                    0,
+                    Not matchedNativeEnd)
+
+                usedCandidates.Add(nextIndex)
+
+                closed =
+                    IsChainManufacturingWalkClosed(
+                        candidates,
+                        orderedIndexes,
+                        reversedFlags,
+                        effectiveGapTolerance)
+
+                If closed Then Exit Do
+
+            Loop
+
+        End If
+
+        ' A Chain requires at least two segments.
+
+        If orderedIndexes.Count < 2 Then Return False
+
+        '====================================================
+        ' For a closed profile, make the selected segment
+        ' the first segment.
+        '====================================================
+
+        If closed Then
+
+            Dim seedPosition As Integer =
+                orderedIndexes.IndexOf(seedCandidateIndex)
+
+            If seedPosition > 0 Then
+
+                orderedIndexes =
+                    orderedIndexes.Skip(seedPosition).
+                    Concat(
+                        orderedIndexes.Take(seedPosition)).
+                    ToList()
+
+                reversedFlags =
+                    reversedFlags.Skip(seedPosition).
+                    Concat(
+                        reversedFlags.Take(seedPosition)).
+                    ToList()
+
+            End If
+
+        End If
+
+        '====================================================
+        ' Construct the ordered tool-center path.
+        '====================================================
+
+        Dim resultPath As New Path2D
+
+        Dim resultAbsorbed As New List(Of ContourFeature)
+
+        For i As Integer = 0 To orderedIndexes.Count - 1
+
+            Dim candidate =
+                candidates(orderedIndexes(i))
+
+            Dim segment As IPathSegment =
+                candidate.Item3
+
+            If reversedFlags(i) Then
+
+                segment =
+                    ReverseChainManufacturingSegment(segment)
+
+            End If
+
+            If segment Is Nothing Then Return False
+
+            resultPath.Add(segment)
+
+            If Not Object.ReferenceEquals(
+                candidate.Item1, seed) Then
+
+                If Not resultAbsorbed.Any(
+                    Function(existing)
+                        Return Object.ReferenceEquals(
+                            existing, candidate.Item1)
+                    End Function) Then
+
+                    resultAbsorbed.Add(candidate.Item1)
+
+                End If
+
+            End If
+
+        Next
+
+        '====================================================
+        ' Identify original seed segments that were not
+        ' included in the newly constructed profile.
+        '====================================================
+
+        Dim resultReleased As New List(Of IPathSegment)
+
+        For i As Integer = 0 To candidates.Count - 1
+
+            If Object.ReferenceEquals(
+                candidates(i).Item1, seed) AndAlso
+               Not usedCandidates.Contains(i) Then
+
+                resultReleased.Add(candidates(i).Item3)
+
+            End If
+
+        Next
+
+        '====================================================
+        ' Reject an unchanged profile.
+        '====================================================
+
+        Dim unchanged As Boolean =
+            resultAbsorbed.Count = 0 AndAlso
+            resultReleased.Count = 0 AndAlso
+            orderedIndexes.Count = seedSegments.Count AndAlso
+            closed = seed.IsLogicallyClosed
+
+        If unchanged Then
+
+            For i As Integer = 0 To orderedIndexes.Count - 1
+
+                Dim candidate =
+                    candidates(orderedIndexes(i))
+
+                If Not Object.ReferenceEquals(
+                    candidate.Item1, seed) OrElse
+                   candidate.Item2 <> i OrElse
+                   reversedFlags(i) Then
+
+                    unchanged = False
+                    Exit For
+
+                End If
+
+            Next
+
+        End If
+
+        If unchanged Then Return False
+
+        '====================================================
+        ' Publish prepared results.
+        '====================================================
+
+        preparedPath = resultPath
+        absorbedContours = resultAbsorbed
+        releasedSegments = resultReleased
+        isLogicallyClosed = closed
+
+        Return True
+
+    End Function
+
+    Private Function TryAllocateChainManufacturingIDs(
+    part As Part,
+    mm As MM3,
+    requiredCount As Integer,
+    ByRef firstID As Integer
+) As Boolean
+
+        firstID = 0
+
+        If requiredCount < 0 Then Return False
+
+        If requiredCount = 0 Then Return True
+
+        Dim maximumID As Integer = 0
+
+        For Each feature As MachiningFeature In
+            mm.ManufacturingGeometry
+
+            maximumID = Math.Max(maximumID, feature.ID)
+
+        Next
+
+        If CLng(maximumID) + requiredCount >
+           Integer.MaxValue Then
+
+            Return False
+
+        End If
+
+        Dim nextID As Integer =
+            mm.GetNextFeatureID()
+
+        If nextID <= maximumID OrElse
+           CLng(nextID) + requiredCount - 1 >
+           Integer.MaxValue Then
+
+            Return False
+
+        End If
+
+        ' Protect IDs in a separate Part.Features collection.
+
+        If part.Features IsNot Nothing AndAlso
+           Not Object.ReferenceEquals(
+               part.Features,
+               mm.ManufacturingGeometry) Then
+
+            Dim finalID As Long =
+                CLng(nextID) + requiredCount - 1
+
+            For Each feature As MachiningFeature In part.Features
+
+                If feature.ID >= nextID AndAlso
+                   CLng(feature.ID) <= finalID Then
+
+                    Return False
+
+                End If
+
+            Next
+
+        End If
+
+        firstID = nextID
+
+        Return True
+
+    End Function
+
+
+    Private Function PrepareChainManufacturingFeatureList(
+        source As IEnumerable(Of MachiningFeature),
+        seed As ContourFeature,
+        absorbed As HashSet(Of ContourFeature),
+        additions As Dictionary(
+            Of ContourFeature, List(Of ContourFeature))
+    ) As List(Of MachiningFeature)
+
+        Dim result As New List(Of MachiningFeature)
+
+        Dim sourceContainsSeed As Boolean =
+            seed IsNot Nothing AndAlso
+            source.Any(
+                Function(feature)
+                    Return Object.ReferenceEquals(feature, seed)
+                End Function)
+
+        Dim seedInserted As Boolean = False
+
+        For Each feature As MachiningFeature In source
+
+            Dim contour As ContourFeature =
+                TryCast(feature, ContourFeature)
+
+            If contour IsNot Nothing AndAlso
+               absorbed.Contains(contour) Then
+
+                ' If a separate Part.Features collection contained
+                ' an absorbed contour but not the seed, preserve
+                ' membership by inserting the surviving seed.
+
+                If seed IsNot Nothing AndAlso
+                   Not sourceContainsSeed AndAlso
+                   Not seedInserted Then
+
+                    result.Add(seed)
+                    seedInserted = True
+
+                End If
+
+                Continue For
+
+            End If
+
+            result.Add(feature)
+
+            If contour Is Nothing Then Continue For
+
+            Dim newContours As List(Of ContourFeature) = Nothing
+
+            If additions.TryGetValue(
+                contour, newContours) Then
+
+                For Each newContour As ContourFeature In newContours
+
+                    result.Add(newContour)
+
+                Next
+
+            End If
+
+        Next
+
+        Return result
+
+    End Function
+
+
+    Private Function PrepareChainManufacturingAssignments(
+        source As IEnumerable(Of MM3WorkZoneAssignment),
+        absorbed As HashSet(Of ContourFeature),
+        additions As Dictionary(
+            Of ContourFeature, List(Of ContourFeature))
+    ) As List(Of MM3WorkZoneAssignment)
+
+        Dim result As New List(Of MM3WorkZoneAssignment)
+
+        For Each assignment As MM3WorkZoneAssignment In source
+
+            Dim contour As ContourFeature =
+                TryCast(assignment.Entity, ContourFeature)
+
+            If contour IsNot Nothing AndAlso
+               absorbed.Contains(contour) Then
+
+                Continue For
+
+            End If
+
+            ' Preserve the original assignment object.
+
+            result.Add(assignment)
+
+            If contour Is Nothing Then Continue For
+
+            Dim newContours As List(Of ContourFeature) = Nothing
+
+            If additions.TryGetValue(
+                contour, newContours) Then
+
+                For Each newContour As ContourFeature In newContours
+
+                    result.Add(
+                        New MM3WorkZoneAssignment With {
+                            .Entity = newContour,
+                            .WorkZoneIndex = assignment.WorkZoneIndex
+                        })
+
+                Next
+
+            End If
+
+        Next
+
+        Return result
+
+    End Function
+
+    Private Function CaptureChainManufacturingState(
+    part As Part,
+    mm As MM3
+) As Func(Of Boolean)
+
+        Dim manufacturing =
+            mm.ManufacturingGeometry
+
+        Dim assignments =
+            mm.WorkZoneAssignments
+
+        Dim partFeatures =
+            part.Features
+
+        Dim savedManufacturing =
+            manufacturing.ToList()
+
+        Dim savedAssignments =
+            assignments.ToList()
+
+        Dim savedPartFeatures As List(Of MachiningFeature) =
+            Nothing
+
+        If partFeatures IsNot Nothing AndAlso
+           Not Object.ReferenceEquals(
+               partFeatures, manufacturing) Then
+
+            savedPartFeatures = partFeatures.ToList()
+
+        End If
+
+        Dim restoreActions As New List(Of Action)
+
+        For Each contour As ContourFeature In
+            savedManufacturing.OfType(Of ContourFeature)()
+
+            Dim savedContour As ContourFeature =
+                contour
+
+            Dim savedPath As IPath2D =
+                contour.Path
+
+            Dim savedClosure As Boolean =
+                contour.IsLogicallyClosed
+
+            restoreActions.Add(
+                Sub()
+
+                    savedContour.Path = savedPath
+
+                    savedContour.IsLogicallyClosed =
+                        savedClosure
+
+                End Sub)
+
+        Next
+
+        Return Function()
+
+                   manufacturing.Clear()
+                   manufacturing.AddRange(savedManufacturing)
+
+                   assignments.Clear()
+                   assignments.AddRange(savedAssignments)
+
+                   If savedPartFeatures IsNot Nothing Then
+
+                       partFeatures.Clear()
+
+                       partFeatures.AddRange(
+                           savedPartFeatures)
+
+                   End If
+
+                   For Each restoreAction As Action In restoreActions
+
+                       restoreAction.Invoke()
+
+                   Next
+
+                   Return True
+
+               End Function
+
+    End Function
+
+
+    Private Function RecordChainManufacturingEdit(
+        history As UndoRedoHistory,
+        part As Part,
+        mm As MM3,
+        historyLabel As String,
+        applyEdit As Action
+    ) As Boolean
+
+        If history Is Nothing OrElse
+           history.IsBusy OrElse
+           applyEdit Is Nothing Then
+
+            Return False
+
+        End If
+
+        Dim restoreOriginal As Func(Of Boolean) =
+            CaptureChainManufacturingState(part, mm)
+
+        Dim committed As Boolean = False
+
+        Try
+
+            applyEdit.Invoke()
+
+            Dim restoreResult As Func(Of Boolean) =
+                CaptureChainManufacturingState(part, mm)
+
+            committed =
+                history.RecordAppliedEdit(
+                    historyLabel,
+                    restoreOriginal,
+                    restoreResult)
+
+            Return committed
+
+        Finally
+
+            If Not committed Then
+
+                restoreOriginal.Invoke()
+
+            End If
+
+        End Try
+
+    End Function
+
+    Public Function ChainManufacturingGeoWithUndo(
+    history As UndoRedoHistory,
+    sheet As JobSheet,
+    seed As ContourFeature,
+    seedSegmentIndex As Integer,
+    gapTolerance As Double
+) As Boolean
+
+        If history Is Nothing OrElse
+           history.IsBusy Then
+
+            Return False
+
+        End If
+
+        Dim part As Part = Nothing
+        Dim mm As MM3 = Nothing
+
+        If Not TryGetChainManufacturingContext(
+            sheet, part, mm) Then
+
+            Return False
+
+        End If
+
+        Dim preparedPath As Path2D = Nothing
+
+        Dim absorbedContours As List(Of ContourFeature) =
+            Nothing
+
+        Dim releasedSegments As List(Of IPathSegment) =
+            Nothing
+
+        Dim logicallyClosed As Boolean
+
+        If Not TryPrepareManufacturingGeoChain(
+            sheet,
+            seed,
+            seedSegmentIndex,
+            gapTolerance,
+            preparedPath,
+            absorbedContours,
+            releasedSegments,
+            logicallyClosed) Then
+
+            Return False
+
+        End If
+
+        '====================================================
+        ' Allocate IDs for released segments only.
+        '====================================================
+
+        Dim firstID As Integer
+
+        If Not TryAllocateChainManufacturingIDs(
+            part,
+            mm,
+            releasedSegments.Count,
+            firstID) Then
+
+            Return False
+
+        End If
+
+        Dim releasedContours As New List(Of ContourFeature)
+
+        For i As Integer = 0 To releasedSegments.Count - 1
+
+            Dim replacement As ContourFeature =
+                CreateSplitManufacturingContour(
+                    seed,
+                    releasedSegments(i),
+                    firstID + i)
+
+            If replacement Is Nothing Then Return False
+
+            releasedContours.Add(replacement)
+
+        Next
+
+        Dim absorbed As New HashSet(Of ContourFeature)(
+            absorbedContours)
+
+        Dim additions As New Dictionary(
+            Of ContourFeature, List(Of ContourFeature))
+
+        additions.Add(seed, releasedContours)
+
+        '====================================================
+        ' Prepare replacement collection contents.
+        '====================================================
+
+        Dim preparedManufacturing =
+            PrepareChainManufacturingFeatureList(
+                mm.ManufacturingGeometry,
+                seed,
+                absorbed,
+                additions)
+
+        Dim preparedPartFeatures As List(Of MachiningFeature) =
+            Nothing
+
+        If part.Features IsNot Nothing AndAlso
+           Not Object.ReferenceEquals(
+               part.Features,
+               mm.ManufacturingGeometry) Then
+
+            preparedPartFeatures =
+                PrepareChainManufacturingFeatureList(
+                    part.Features,
+                    seed,
+                    absorbed,
+                    additions)
+
+        End If
+
+        Dim preparedAssignments =
+            PrepareChainManufacturingAssignments(
+                mm.WorkZoneAssignments,
+                absorbed,
+                additions)
+
+        '====================================================
+        ' Commit the operation as one history transaction.
+        '====================================================
+
+        Return RecordChainManufacturingEdit(
+            history,
+            part,
+            mm,
+            "Chain ManufacturingGeo",
+            Sub()
+
+                ' Preserve the selected ContourFeature's identity.
+
+                seed.Path = preparedPath
+
+                seed.IsLogicallyClosed =
+                    logicallyClosed
+
+                mm.ManufacturingGeometry.Clear()
+
+                mm.ManufacturingGeometry.AddRange(
+                    preparedManufacturing)
+
+                If preparedPartFeatures IsNot Nothing Then
+
+                    part.Features.Clear()
+
+                    part.Features.AddRange(
+                        preparedPartFeatures)
+
+                End If
+
+                mm.WorkZoneAssignments.Clear()
+
+                mm.WorkZoneAssignments.AddRange(
+                    preparedAssignments)
+
+            End Sub)
+
+    End Function
+
+    Private Function TryPrepareManufacturingGeoUnchain(
+        sheet As JobSheet,
+        requestedContours As IEnumerable(Of ContourFeature),
+        ByRef preparedContours As List(Of ContourFeature)
+    ) As Boolean
+
+        preparedContours = Nothing
+
+        If requestedContours Is Nothing Then Return False
+
+        Dim part As Part = Nothing
+        Dim mm As MM3 = Nothing
+
+        If Not TryGetChainManufacturingContext(
+            sheet, part, mm) Then
+
+            Return False
+
+        End If
+
+        Dim result As New List(Of ContourFeature)
+
+        Dim visited As New HashSet(Of ContourFeature)
+
+        For Each contour As ContourFeature In requestedContours
+
+            If contour Is Nothing Then Return False
+
+            If Not visited.Add(contour) Then Continue For
+
+            If Not mm.ManufacturingGeometry.Any(
+                Function(feature)
+                    Return Object.ReferenceEquals(
+                        feature, contour)
+                End Function) Then
+
+                Return False
+
+            End If
+
+            If contour.Path Is Nothing OrElse
+               contour.Path.Segments Is Nothing Then
+
+                Return False
+
+            End If
+
+            Dim segments As List(Of IPathSegment) =
+                contour.Path.Segments.ToList()
+
+            ' Standalone geometry, including complete circles,
+            ' is not an Unchain target.
+
+            If segments.Count <= 1 Then Continue For
+
+            For Each segment As IPathSegment In segments
+
+                If Not IsValidChainManufacturingSegment(segment) Then
+                    Return False
+                End If
+
+            Next
+
+            Dim workZoneIndex As Integer? = Nothing
+
+            If Not TryGetValidatedChainWorkZone(
+                sheet,
+                mm,
+                contour,
+                workZoneIndex) Then
+
+                Return False
+
+            End If
+
+            result.Add(contour)
+
+        Next
+
+        If result.Count = 0 Then Return False
+
+        preparedContours = result
+
+        Return True
+
+    End Function
+
+    Public Function UnchainManufacturingGeoWithUndo(
+    history As UndoRedoHistory,
+    sheet As JobSheet,
+    requestedContours As IEnumerable(Of ContourFeature)
+) As Boolean
+
+        If history Is Nothing OrElse
+           history.IsBusy Then
+
+            Return False
+
+        End If
+
+        Dim part As Part = Nothing
+        Dim mm As MM3 = Nothing
+
+        If Not TryGetChainManufacturingContext(
+            sheet, part, mm) Then
+
+            Return False
+
+        End If
+
+        Dim preparedContours As List(Of ContourFeature) =
+            Nothing
+
+        If Not TryPrepareManufacturingGeoUnchain(
+            sheet,
+            requestedContours,
+            preparedContours) Then
+
+            Return False
+
+        End If
+
+        '====================================================
+        ' Determine the required number of feature IDs.
+        '====================================================
+
+        Dim requiredCount As Long = 0
+
+        For Each contour As ContourFeature In preparedContours
+
+            requiredCount +=
+                contour.Path.Segments.Count() - 1
+
+            If requiredCount > Integer.MaxValue Then
+                Return False
+            End If
+
+        Next
+
+        Dim firstID As Integer
+
+        If Not TryAllocateChainManufacturingIDs(
+            part,
+            mm,
+            CInt(requiredCount),
+            firstID) Then
+
+            Return False
+
+        End If
+
+        '====================================================
+        ' Construct independent replacement contours.
+        '
+        ' Preserve the existing contour for its first segment.
+        '====================================================
+
+        Dim additions As New Dictionary(
+            Of ContourFeature, List(Of ContourFeature))
+
+        Dim replacementPaths As New Dictionary(
+            Of ContourFeature, Path2D)
+
+        Dim nextID As Long = firstID
+
+        ' Process targets in authoritative collection order.
+
+        For Each contour As ContourFeature In
+            mm.ManufacturingGeometry.OfType(Of ContourFeature)()
+
+            If Not preparedContours.Contains(contour) Then
+                Continue For
+            End If
+
+            Dim segments As List(Of IPathSegment) =
+                contour.Path.Segments.ToList()
+
+            Dim firstPath As New Path2D
+
+            firstPath.Add(segments(0))
+
+            replacementPaths.Add(contour, firstPath)
+
+            Dim newContours As New List(Of ContourFeature)
+
+            For i As Integer = 1 To segments.Count - 1
+
+                Dim replacement As ContourFeature =
+                    CreateSplitManufacturingContour(
+                        contour,
+                        segments(i),
+                        CInt(nextID))
+
+                If replacement Is Nothing Then Return False
+
+                newContours.Add(replacement)
+
+                nextID += 1
+
+            Next
+
+            additions.Add(contour, newContours)
+
+        Next
+
+        '====================================================
+        ' Prepare all collection changes before committing.
+        '====================================================
+
+        Dim absorbed As New HashSet(Of ContourFeature)
+
+        Dim preparedManufacturing =
+            PrepareChainManufacturingFeatureList(
+                mm.ManufacturingGeometry,
+                Nothing,
+                absorbed,
+                additions)
+
+        Dim preparedPartFeatures As List(Of MachiningFeature) =
+            Nothing
+
+        If part.Features IsNot Nothing AndAlso
+           Not Object.ReferenceEquals(
+               part.Features,
+               mm.ManufacturingGeometry) Then
+
+            preparedPartFeatures =
+                PrepareChainManufacturingFeatureList(
+                    part.Features,
+                    Nothing,
+                    absorbed,
+                    additions)
+
+        End If
+
+        Dim preparedAssignments =
+            PrepareChainManufacturingAssignments(
+                mm.WorkZoneAssignments,
+                absorbed,
+                additions)
+
+        '====================================================
+        ' Commit the entire Unchain operation as one
+        ' Undo/Redo transaction.
+        '====================================================
+
+        Return RecordChainManufacturingEdit(
+            history,
+            part,
+            mm,
+            "Unchain ManufacturingGeo",
+            Sub()
+
+                For Each contour As ContourFeature In preparedContours
+
+                    contour.Path =
+                        replacementPaths(contour)
+
+                    contour.IsLogicallyClosed = False
+
+                Next
+
+                mm.ManufacturingGeometry.Clear()
+
+                mm.ManufacturingGeometry.AddRange(
+                    preparedManufacturing)
+
+                If preparedPartFeatures IsNot Nothing Then
+
+                    part.Features.Clear()
+
+                    part.Features.AddRange(
+                        preparedPartFeatures)
+
+                End If
+
+                mm.WorkZoneAssignments.Clear()
+
+                mm.WorkZoneAssignments.AddRange(
+                    preparedAssignments)
+
+            End Sub)
+
+    End Function
+
+    Private Function CreateChainMfgTestSheet(
+        Optional aliasFeatures As Boolean = False
+    ) As JobSheet
+
+        Dim sheet As New JobSheet
+
+        sheet.Parts.Add(New Part)
+
+        sheet.ManufacturingModel.WorkZones =
+            sheet.WorkZones
+
+        sheet.WorkZones.Add(
+            New WorkZone With {
+                .Index = 0,
+                .XMin = 0,
+                .XMax = 20,
+                .IsActive = True
+            })
+
+        sheet.WorkZones.Add(
+            New WorkZone With {
+                .Index = 1,
+                .XMin = 20,
+                .XMax = 40,
+                .IsActive = True
+            })
+
+        If aliasFeatures Then
+
+            sheet.Parts(0).Features =
+                sheet.ManufacturingModel.ManufacturingGeometry
+
+        End If
+
+        Return sheet
+
+    End Function
+
+
+    Private Function CreateChainMfgTestLine(
+        x1 As Double,
+        y1 As Double,
+        x2 As Double,
+        y2 As Double
+    ) As IPathSegment
+
+        Return New LineSegment2D(
+            New PointD(x1, y1),
+            New PointD(x2, y2))
+
+    End Function
+
+
+    Private Function CreateChainMfgTestContour(
+        id As Integer,
+        ParamArray segments As IPathSegment()
+    ) As ContourFeature
+
+        Dim path As New Path2D
+
+        For Each segment As IPathSegment In segments
+
+            path.Add(segment)
+
+        Next
+
+        Return New ContourFeature With {
+            .ID = id,
+            .Description = "Chain Test " & id.ToString(),
+            .ToolSetupMemberID = 1,
+            .ToolIndexAngle = 45.0R,
+            .OverLap = 0.05R,
+            .DOff = 2,
+            .Path = path,
+            .IsLogicallyClosed = False
+        }
+
+    End Function
+
+
+    Private Sub AddChainMfgTestContour(
+        sheet As JobSheet,
+        contour As ContourFeature,
+        Optional workZoneIndex As Integer? = Nothing,
+        Optional createAssignment As Boolean = False,
+        Optional addToPartFeatures As Boolean = True
+    )
+
+        Dim part As Part =
+            sheet.Parts(0)
+
+        Dim mm As MM3 =
+            sheet.ManufacturingModel
+
+        mm.ManufacturingGeometry.Add(contour)
+
+        If addToPartFeatures AndAlso
+           part.Features IsNot Nothing AndAlso
+           Not Object.ReferenceEquals(
+               part.Features,
+               mm.ManufacturingGeometry) Then
+
+            part.Features.Add(contour)
+
+        End If
+
+        If createAssignment Then
+
+            mm.WorkZoneAssignments.Add(
+                New MM3WorkZoneAssignment With {
+                    .Entity = contour,
+                    .WorkZoneIndex = workZoneIndex
+                })
+
+        End If
+
+    End Sub
+
+
+    Private Function ReverseChainMfgTestSegment(
+        segment As IPathSegment
+    ) As IPathSegment
+
+        ' Independent reversal for constructing expected results.
+        ' Do not call the production Chain reversal function.
+
+        Dim line As LineSegment2D =
+            TryCast(segment, LineSegment2D)
+
+        If line IsNot Nothing Then
+
+            Return New LineSegment2D(
+                line.EndPointD,
+                line.StartPointD)
+
+        End If
+
+        Dim arc As ArcSegment2D =
+            TryCast(segment, ArcSegment2D)
+
+        If arc IsNot Nothing Then
+
+            Return New ArcSegment2D(
+                arc.CenterD,
+                arc.Radius,
+                arc.EndAngle,
+                arc.StartAngle,
+                Not arc.IsClockwise)
+
+        End If
+
+        Throw New InvalidOperationException(
+            "Unsupported regression segment.")
+
+    End Function
+
+
+    Private Function TransformChainMfgTestPoint(
+        x As Double,
+        y As Double,
+        angle As Double,
+        translation As PointD
+    ) As PointD
+
+        Dim cosine As Double = Math.Cos(angle)
+        Dim sine As Double = Math.Sin(angle)
+
+        Return New PointD(
+            translation.X + x * cosine - y * sine,
+            translation.Y + x * sine + y * cosine)
+
+    End Function
+
+
+    Private Function CreateChainMfgTestGeometry(
+        closed As Boolean,
+        rotationDegrees As Double,
+        translation As PointD
+    ) As List(Of IPathSegment)
+
+        Dim angle As Double =
+            rotationDegrees * Math.PI / 180.0R
+
+        Dim result As New List(Of IPathSegment)
+
+        If Not closed Then
+
+            Dim points As PointD() = {
+                TransformChainMfgTestPoint(
+                    0, 0, angle, translation),
+                TransformChainMfgTestPoint(
+                    2, 0, angle, translation),
+                TransformChainMfgTestPoint(
+                    2, 2, angle, translation),
+                TransformChainMfgTestPoint(
+                    4, 2, angle, translation),
+                TransformChainMfgTestPoint(
+                    4, 4, angle, translation)
+            }
+
+            For i As Integer = 0 To points.Length - 2
+
+                result.Add(
+                    New LineSegment2D(
+                        points(i),
+                        points(i + 1)))
+
+            Next
+
+        Else
+
+            ' Closed capsule:
+            ' Two lines and two semicircular arcs.
+
+            result.Add(
+                New LineSegment2D(
+                    TransformChainMfgTestPoint(
+                        0, -1, angle, translation),
+                    TransformChainMfgTestPoint(
+                        4, -1, angle, translation)))
+
+            result.Add(
+                New ArcSegment2D(
+                    TransformChainMfgTestPoint(
+                        4, 0, angle, translation),
+                    1.0R,
+                    angle - Math.PI / 2.0R,
+                    angle + Math.PI / 2.0R,
+                    False))
+
+            result.Add(
+                New LineSegment2D(
+                    TransformChainMfgTestPoint(
+                        4, 1, angle, translation),
+                    TransformChainMfgTestPoint(
+                        0, 1, angle, translation)))
+
+            result.Add(
+                New ArcSegment2D(
+                    TransformChainMfgTestPoint(
+                        0, 0, angle, translation),
+                    1.0R,
+                    angle + Math.PI / 2.0R,
+                    angle + 3.0R * Math.PI / 2.0R,
+                    False))
+
+        End If
+
+        Return result
+
+    End Function
+
+
+    Private Function GetExpectedChainMfgTraversal(
+        original As List(Of IPathSegment),
+        seedIndex As Integer,
+        reversed As Boolean,
+        closed As Boolean
+    ) As List(Of IPathSegment)
+
+        Dim result As New List(Of IPathSegment)
+
+        If closed Then
+
+            Dim direction As Integer =
+                If(reversed, -1, 1)
+
+            For i As Integer = 0 To original.Count - 1
+
+                Dim index As Integer =
+                    (seedIndex +
+                     direction * i +
+                     original.Count) Mod original.Count
+
+                result.Add(
+                    If(reversed,
+                       ReverseChainMfgTestSegment(original(index)),
+                       original(index)))
+
+            Next
+
+        ElseIf reversed Then
+
+            For i As Integer = original.Count - 1 To 0 Step -1
+
+                result.Add(
+                    ReverseChainMfgTestSegment(original(i)))
+
+            Next
+
+        Else
+
+            result.AddRange(original)
+
+        End If
+
+        Return result
+
+    End Function
+
+
+    Private Function ChainMfgTestPointsMatch(
+        first As PointD,
+        second As PointD
+    ) As Boolean
+
+        Const tolerance As Double = 0.00000001R
+
+        Return Math.Abs(first.X - second.X) <= tolerance AndAlso
+               Math.Abs(first.Y - second.Y) <= tolerance
+
+    End Function
+
+
+    Private Function ChainMfgTestSegmentsMatch(
+        actual As IPathSegment,
+        expected As IPathSegment
+    ) As Boolean
+
+        Const tolerance As Double = 0.00000001R
+
+        If actual Is Nothing OrElse
+           expected Is Nothing Then
+
+            Return False
+
+        End If
+
+        If actual.SegmentType <> expected.SegmentType Then
+            Return False
+        End If
+
+        If Not ChainMfgTestPointsMatch(
+            actual.StartPointD,
+            expected.StartPointD) OrElse
+           Not ChainMfgTestPointsMatch(
+            actual.EndPointD,
+            expected.EndPointD) Then
+
+            Return False
+
+        End If
+
+        If Math.Abs(actual.Length - expected.Length) >
+           tolerance Then
+
+            Return False
+
+        End If
+
+        Dim actualArc As ArcSegment2D =
+            TryCast(actual, ArcSegment2D)
+
+        Dim expectedArc As ArcSegment2D =
+            TryCast(expected, ArcSegment2D)
+
+        If expectedArc IsNot Nothing Then
+
+            If actualArc Is Nothing Then Return False
+
+            If Not ChainMfgTestPointsMatch(
+                actualArc.CenterD,
+                expectedArc.CenterD) Then
+
+                Return False
+
+            End If
+
+            If Math.Abs(
+                actualArc.Radius -
+                expectedArc.Radius) > tolerance Then
+
+                Return False
+
+            End If
+
+            If actualArc.IsClockwise <>
+               expectedArc.IsClockwise Then
+
+                Return False
+
+            End If
+
+        End If
+
+        Return True
+
+    End Function
+
+
+    Private Function ChainMfgTestPathMatches(
+        actual As IPath2D,
+        expected As IEnumerable(Of IPathSegment)
+    ) As Boolean
+
+        If actual Is Nothing OrElse
+           actual.Segments Is Nothing OrElse
+           expected Is Nothing Then
+
+            Return False
+
+        End If
+
+        Dim actualSegments =
+            actual.Segments.ToList()
+
+        Dim expectedSegments =
+            expected.ToList()
+
+        If actualSegments.Count <> expectedSegments.Count Then
+            Return False
+        End If
+
+        For i As Integer = 0 To actualSegments.Count - 1
+
+            If Not ChainMfgTestSegmentsMatch(
+                actualSegments(i),
+                expectedSegments(i)) Then
+
+                Return False
+
+            End If
+
+        Next
+
+        Return True
+
+    End Function
+
+
+    Private Function ChainMfgTestSameReferences(Of T As Class)(
+        actual As IEnumerable(Of T),
+        expected As IEnumerable(Of T)
+    ) As Boolean
+
+        If actual Is Nothing OrElse
+           expected Is Nothing Then
+
+            Return Object.ReferenceEquals(
+                actual, expected)
+
+        End If
+
+        Dim actualList = actual.ToList()
+        Dim expectedList = expected.ToList()
+
+        If actualList.Count <> expectedList.Count Then
+            Return False
+        End If
+
+        For i As Integer = 0 To actualList.Count - 1
+
+            If Not Object.ReferenceEquals(
+                actualList(i),
+                expectedList(i)) Then
+
+                Return False
+
+            End If
+
+        Next
+
+        Return True
+
+    End Function
+
+
+    Private Function ChainMfgTestParametersMatch(
+        actual As ContourFeature,
+        expected As ContourFeature
+    ) As Boolean
+
+        Return actual IsNot Nothing AndAlso
+               expected IsNot Nothing AndAlso
+               actual.FeatureType = expected.FeatureType AndAlso
+               actual.Description = expected.Description AndAlso
+               actual.ToolSetupMemberID =
+                   expected.ToolSetupMemberID AndAlso
+               Object.Equals(
+                   actual.ToolIndexAngle,
+                   expected.ToolIndexAngle) AndAlso
+               actual.OverLap = expected.OverLap AndAlso
+               actual.DOff = expected.DOff
+
+    End Function
+
+    Private Function CaptureChainMfgRegressionState(
+    sheet As JobSheet
+) As Func(Of Boolean)
+
+        Dim part As Part =
+            sheet.Parts(0)
+
+        Dim mm As MM3 =
+            sheet.ManufacturingModel
+
+        Dim manufacturing =
+            mm.ManufacturingGeometry
+
+        Dim assignments =
+            mm.WorkZoneAssignments
+
+        Dim features =
+            part.Features
+
+        Dim geometry =
+            part.Geometry
+
+        Dim profiles =
+            part.GeoProfiles
+
+        Dim savedManufacturing =
+            manufacturing.ToList()
+
+        Dim savedAssignments =
+            assignments.ToList()
+
+        Dim savedFeatures =
+            If(features Is Nothing,
+               Nothing,
+               features.ToList())
+
+        Dim savedGeometry =
+            geometry.ToList()
+
+        Dim savedProfiles =
+            profiles.ToList()
+
+        Dim checks As New List(Of Func(Of Boolean))
+
+        For Each feature As MachiningFeature In savedManufacturing
+
+            Dim savedFeature As MachiningFeature = feature
+
+            Dim savedID As Integer = feature.ID
+            Dim savedDescription As String = feature.Description
+
+            Dim savedFeatureType As MachiningFeatureType =
+                feature.FeatureType
+
+            Dim savedMemberID As Integer =
+                feature.ToolSetupMemberID
+
+            Dim savedSelected As Boolean = feature.IsSelected
+            Dim savedHovered As Boolean = feature.IsHovered
+
+            checks.Add(
+                Function()
+
+                    Return savedFeature.ID = savedID AndAlso
+                        savedFeature.Description = savedDescription AndAlso
+                        savedFeature.FeatureType = savedFeatureType AndAlso
+                        savedFeature.ToolSetupMemberID = savedMemberID AndAlso
+                        savedFeature.IsSelected = savedSelected AndAlso
+                        savedFeature.IsHovered = savedHovered
+
+                End Function)
+
+            Dim contour As ContourFeature =
+                TryCast(feature, ContourFeature)
+
+            If contour Is Nothing Then Continue For
+
+            Dim savedContour As ContourFeature = contour
+
+            Dim savedPath As IPath2D =
+                contour.Path
+
+            Dim savedSegments As List(Of IPathSegment) =
+                Nothing
+
+            If savedPath IsNot Nothing Then
+                savedSegments = savedPath.Segments.ToList()
+            End If
+
+            Dim savedClosed As Boolean =
+                contour.IsLogicallyClosed
+
+            Dim savedAngle As Double? =
+                contour.ToolIndexAngle
+
+            Dim savedOverlap As Double =
+                contour.OverLap
+
+            Dim savedDOff As Integer =
+                contour.DOff
+
+            checks.Add(
+                Function()
+
+                    If Not Object.ReferenceEquals(
+                        savedContour.Path, savedPath) Then
+
+                        Return False
+
+                    End If
+
+                    If savedPath IsNot Nothing AndAlso
+                       Not ChainMfgTestSameReferences(
+                           savedContour.Path.Segments,
+                           savedSegments) Then
+
+                        Return False
+
+                    End If
+
+                    Return savedContour.IsLogicallyClosed =
+                               savedClosed AndAlso
+                           Object.Equals(
+                               savedContour.ToolIndexAngle,
+                               savedAngle) AndAlso
+                           savedContour.OverLap = savedOverlap AndAlso
+                           savedContour.DOff = savedDOff
+
+                End Function)
+
+        Next
+
+        For Each assignment As MM3WorkZoneAssignment In savedAssignments
+
+            Dim savedAssignment As MM3WorkZoneAssignment =
+                assignment
+
+            Dim savedEntity As isSelectable =
+                assignment.Entity
+
+            Dim savedZone As Integer? =
+                assignment.WorkZoneIndex
+
+            checks.Add(
+                Function()
+
+                    Return Object.ReferenceEquals(
+                        savedAssignment.Entity,
+                        savedEntity) AndAlso
+                        Object.Equals(
+                            savedAssignment.WorkZoneIndex,
+                            savedZone)
+
+                End Function)
+
+        Next
+
+        Return Function()
+
+                   If Not Object.ReferenceEquals(
+                       manufacturing,
+                       mm.ManufacturingGeometry) OrElse
+                      Not Object.ReferenceEquals(
+                       assignments,
+                       mm.WorkZoneAssignments) OrElse
+                      Not Object.ReferenceEquals(
+                       features,
+                       part.Features) OrElse
+                      Not Object.ReferenceEquals(
+                       geometry,
+                       part.Geometry) OrElse
+                      Not Object.ReferenceEquals(
+                       profiles,
+                       part.GeoProfiles) Then
+
+                       Return False
+
+                   End If
+
+                   If Not ChainMfgTestSameReferences(
+                       manufacturing,
+                       savedManufacturing) OrElse
+                      Not ChainMfgTestSameReferences(
+                       assignments,
+                       savedAssignments) OrElse
+                      Not ChainMfgTestSameReferences(
+                       features,
+                       savedFeatures) OrElse
+                      Not ChainMfgTestSameReferences(
+                       geometry,
+                       savedGeometry) OrElse
+                      Not ChainMfgTestSameReferences(
+                       profiles,
+                       savedProfiles) Then
+
+                       Return False
+
+                   End If
+
+                   For Each stateCheck As Func(Of Boolean) In checks
+
+                       If Not stateCheck.Invoke() Then Return False
+
+                   Next
+
+                   Return True
+
+               End Function
+
+    End Function
+
+    Private Sub RunChainMfgTraversalMatrix(
+    closed As Boolean,
+    check As Action(Of Boolean, String)
+)
+
+        Dim rotations As Double() = {
+            0, 30, 90, 193, 315
+        }
+
+        Dim translations As PointD() = {
+            New PointD(0, 0),
+            New PointD(100.125R, -70.375R)
+        }
+
+        Dim configurations As Integer = 0
+
+        For Each rotation As Double In rotations
+
+            For Each translation As PointD In translations
+
+                For orientationMask As Integer = 0 To 15
+
+                    For seedIndex As Integer = 0 To 3
+
+                        For collectionOrder As Integer = 0 To 1
+
+                            configurations += 1
+
+                            Dim context As String =
+                                $"Configuration {configurations}: " &
+                                $"Rotation={rotation}, " &
+                                $"Mask={orientationMask}, " &
+                                $"Seed={seedIndex}, " &
+                                $"Order={collectionOrder}"
+
+                            Dim sheet As JobSheet =
+                                CreateChainMfgTestSheet(
+                                    collectionOrder = 1)
+
+                            Dim part As Part = sheet.Parts(0)
+                            Dim mm As MM3 = sheet.ManufacturingModel
+
+                            Dim history As New UndoRedoHistory
+
+                            Dim originalGeometry =
+                                CreateChainMfgTestGeometry(
+                                    closed,
+                                    rotation,
+                                    translation)
+
+                            Dim contours As New List(Of ContourFeature)
+
+                            For i As Integer = 0 To 3
+
+                                Dim reversed As Boolean =
+                                    (orientationMask And
+                                     (1 << i)) <> 0
+
+                                Dim segment As IPathSegment =
+                                    originalGeometry(i)
+
+                                If reversed Then
+
+                                    segment =
+                                        ReverseChainMfgTestSegment(
+                                            segment)
+
+                                End If
+
+                                contours.Add(
+                                    CreateChainMfgTestContour(
+                                        i + 1,
+                                        segment))
+
+                            Next
+
+                            If collectionOrder = 0 Then
+
+                                For Each contour As ContourFeature In contours
+
+                                    AddChainMfgTestContour(
+                                        sheet, contour, 0, True)
+
+                                Next
+
+                            Else
+
+                                For i As Integer = 3 To 0 Step -1
+
+                                    AddChainMfgTestContour(
+                                        sheet, contours(i), 0, True)
+
+                                Next
+
+                            End If
+
+                            Dim unaffected As ContourFeature =
+                                CreateChainMfgTestContour(
+                                    99,
+                                    CreateChainMfgTestLine(
+                                        1000, 1000, 1001, 1000))
+
+                            AddChainMfgTestContour(
+                                sheet, unaffected, 1, True)
+
+                            Dim seed As ContourFeature =
+                                contours(seedIndex)
+
+                            Dim originalID As Integer =
+                                seed.ID
+
+                            Dim seedReversed As Boolean =
+                                (orientationMask And
+                                 (1 << seedIndex)) <> 0
+
+                            Dim expected =
+                                GetExpectedChainMfgTraversal(
+                                    originalGeometry,
+                                    seedIndex,
+                                    seedReversed,
+                                    closed)
+
+                            Dim originalState =
+                                CaptureChainMfgRegressionState(sheet)
+
+                            '====================================
+                            ' Preview construction.
+                            '====================================
+
+                            Dim preparedPath As Path2D = Nothing
+
+                            Dim absorbed As List(Of ContourFeature) =
+                                Nothing
+
+                            Dim released As List(Of IPathSegment) =
+                                Nothing
+
+                            Dim logicallyClosed As Boolean
+
+                            Dim prepared As Boolean =
+                                TryPrepareManufacturingGeoChain(
+                                    sheet,
+                                    seed,
+                                    0,
+                                    0.000001R,
+                                    preparedPath,
+                                    absorbed,
+                                    released,
+                                    logicallyClosed)
+
+                            check(prepared,
+                                  context & " Preview construction")
+
+                            check(originalState.Invoke(),
+                                  context & " Preview integrity")
+
+                            check(history.UndoCount = 0,
+                                  context & " Preview history")
+
+                            If Not prepared Then Continue For
+
+                            check(preparedPath.Segments.Count() = 4,
+                                  context & " Preview segment count")
+
+                            check(logicallyClosed = closed,
+                                  context & " Preview logical closure")
+
+                            check(preparedPath.IsClosed = closed,
+                                  context & " Preview geometric closure")
+
+                            check(ChainMfgTestPathMatches(
+                                      preparedPath, expected),
+                                  context & " Preview traversal")
+
+                            check(absorbed.Count = 3,
+                                  context & " Absorbed contour count")
+
+                            check(released.Count = 0,
+                                  context & " Released segment count")
+
+                            '====================================
+                            ' Commit Chain.
+                            '====================================
+
+                            Dim chained As Boolean =
+                                ChainManufacturingGeoWithUndo(
+                                    history,
+                                    sheet,
+                                    seed,
+                                    0,
+                                    0.000001R)
+
+                            check(chained,
+                                  context & " Chain transaction")
+
+                            If Not chained Then Continue For
+
+                            check(mm.ManufacturingGeometry.Count = 2,
+                                  context & " Manufacturing count")
+
+                            check(part.Features.Count = 2,
+                                  context & " Part.Features count")
+
+                            check(Object.ReferenceEquals(
+                                      mm.ManufacturingGeometry(0),
+                                      seed),
+                                  context & " Seed reference")
+
+                            check(seed.ID = originalID,
+                                  context & " Seed ID preservation")
+
+                            check(Object.ReferenceEquals(
+                                      mm.ManufacturingGeometry(1),
+                                      unaffected),
+                                  context & " Unaffected feature")
+
+                            check(seed.IsLogicallyClosed = closed,
+                                  context & " Committed closure")
+
+                            check(seed.Path.IsClosed = closed,
+                                  context & " Committed geometric closure")
+
+                            check(ChainMfgTestPathMatches(
+                                      seed.Path, expected),
+                                  context & " Committed traversal")
+
+                            check(seed.ToolSetupMemberID = 1 AndAlso
+                                  seed.ToolIndexAngle.HasValue AndAlso
+                                  seed.ToolIndexAngle.Value = 45 AndAlso
+                                  seed.OverLap = 0.05R AndAlso
+                                  seed.DOff = 2,
+                                  context & " Manufacturing parameters")
+
+                            check(mm.WorkZoneAssignments.Count = 2,
+                                  context & " Assignment count")
+
+                            check(GetEntityWorkZoneIndex(
+                                      mm, seed).GetValueOrDefault(-1) = 0,
+                                  context & " Seed WorkZone")
+
+                            check(GetEntityWorkZoneIndex(
+                                      mm, unaffected).
+                                      GetValueOrDefault(-1) = 1,
+                                  context & " Unaffected WorkZone")
+
+                            check(history.UndoCount = 1,
+                                  context & " Chain history")
+
+                            Dim chainedState =
+                                CaptureChainMfgRegressionState(sheet)
+
+                            '====================================
+                            ' Chain Undo / Redo.
+                            '====================================
+
+                            check(history.Undo(),
+                                  context & " Chain Undo")
+
+                            check(originalState.Invoke(),
+                                  context & " Chain Undo integrity")
+
+                            check(history.Redo(),
+                                  context & " Chain Redo")
+
+                            check(chainedState.Invoke(),
+                                  context & " Chain Redo integrity")
+
+                            '====================================
+                            ' Reject an unchanged Chain.
+                            '====================================
+
+                            check(Not ChainManufacturingGeoWithUndo(
+                                      history,
+                                      sheet,
+                                      seed,
+                                      0,
+                                      0.000001R),
+                                  context & " Unchanged Chain rejection")
+
+                            check(chainedState.Invoke(),
+                                  context & " No-op integrity")
+
+                            check(history.UndoCount = 1,
+                                  context & " No-op history integrity")
+
+                            '====================================
+                            ' Commit Unchain.
+                            '====================================
+
+                            Dim unchained As Boolean =
+                                UnchainManufacturingGeoWithUndo(
+                                    history,
+                                    sheet,
+                                    New ContourFeature() {seed})
+
+                            check(unchained,
+                                  context & " Unchain transaction")
+
+                            If Not unchained Then Continue For
+
+                            check(mm.ManufacturingGeometry.Count = 5,
+                                  context & " Unchain feature count")
+
+                            check(part.Features.Count = 5,
+                                  context & " Unchain Part.Features count")
+
+                            check(Object.ReferenceEquals(
+                                      mm.ManufacturingGeometry(0),
+                                      seed),
+                                  context & " Unchain seed identity")
+
+                            check(seed.ID = originalID,
+                                  context & " Unchain seed ID")
+
+                            check(Object.ReferenceEquals(
+                                      mm.ManufacturingGeometry.Last(),
+                                      unaffected),
+                                  context & " Unchain unaffected feature")
+
+                            check(mm.WorkZoneAssignments.Count = 5,
+                                  context & " Unchain assignment count")
+
+                            For i As Integer = 0 To 3
+
+                                Dim contour As ContourFeature =
+                                    DirectCast(
+                                        mm.ManufacturingGeometry(i),
+                                        ContourFeature)
+
+                                check(contour.Path.Segments.Count() = 1,
+                                      context & $" Single segment {i}")
+
+                                check(Not contour.IsLogicallyClosed,
+                                      context & $" Open result {i}")
+
+                                check(ChainMfgTestSegmentsMatch(
+                                          contour.Path.Segments.First(),
+                                          expected(i)),
+                                      context & $" Result traversal {i}")
+
+                                check(ChainMfgTestParametersMatch(
+                                          contour, seed),
+                                      context & $" Result parameters {i}")
+
+                                check(GetEntityWorkZoneIndex(
+                                          mm, contour).
+                                          GetValueOrDefault(-1) = 0,
+                                      context & $" Result WorkZone {i}")
+
+                                Dim expectedID As Integer =
+                                    If(i = 0,
+                                       originalID,
+                                       99 + i)
+
+                                check(contour.ID = expectedID,
+                                      context & $" Result ID {i}")
+
+                            Next
+
+                            check(history.UndoCount = 2,
+                                  context & " Unchain history")
+
+                            Dim unchainedState =
+                                CaptureChainMfgRegressionState(sheet)
+
+                            '====================================
+                            ' Unchain Undo / Redo.
+                            '====================================
+
+                            check(history.Undo(),
+                                  context & " Unchain Undo")
+
+                            check(chainedState.Invoke(),
+                                  context & " Unchain Undo integrity")
+
+                            check(history.Undo(),
+                                  context & " Second Undo")
+
+                            check(originalState.Invoke(),
+                                  context & " Complete Undo integrity")
+
+                            check(history.Redo(),
+                                  context & " First Redo")
+
+                            check(chainedState.Invoke(),
+                                  context & " Chain Redo integrity")
+
+                            check(history.Redo(),
+                                  context & " Second Redo")
+
+                            check(unchainedState.Invoke(),
+                                  context & " Complete Redo integrity")
+
+                        Next
+
+                    Next
+
+                Next
+
+            Next
+
+        Next
+
+        Debug.WriteLine(
+            $"CONFIGURATIONS: {configurations}")
+
+    End Sub
+
+    Private Sub RunChainMfgGapToleranceTests(
+    check As Action(Of Boolean, String)
+)
+
+        Dim gaps As Double() = {
+            0.0R,
+            0.0000005R,
+            0.000002R,
+            0.124R,
+            0.125R,
+            0.126R
+        }
+
+        Dim tolerances As Double() = {
+            0.0R,
+            0.0R,
+            0.0R,
+            0.125R,
+            0.125R,
+            0.125R
+        }
+
+        Dim expectedResults As Boolean() = {
+            True,
+            True,
+            False,
+            True,
+            True,
+            False
+        }
+
+        For i As Integer = 0 To gaps.Length - 1
+
+            Dim sheet =
+                CreateChainMfgTestSheet()
+
+            Dim history As New UndoRedoHistory
+
+            Dim a =
+                CreateChainMfgTestContour(
+                    1,
+                    CreateChainMfgTestLine(0, 0, 1, 0))
+
+            Dim b =
+                CreateChainMfgTestContour(
+                    2,
+                    CreateChainMfgTestLine(
+                        1 + gaps(i), 0, 2, 0))
+
+            AddChainMfgTestContour(sheet, a)
+            AddChainMfgTestContour(sheet, b)
+
+            Dim originalState =
+                CaptureChainMfgRegressionState(sheet)
+
+            Dim path As Path2D = Nothing
+
+            Dim absorbed As List(Of ContourFeature) = Nothing
+            Dim released As List(Of IPathSegment) = Nothing
+
+            Dim closed As Boolean
+
+            Dim prepared As Boolean =
+                TryPrepareManufacturingGeoChain(
+                    sheet,
+                    a,
+                    0,
+                    tolerances(i),
+                    path,
+                    absorbed,
+                    released,
+                    closed)
+
+            check(prepared = expectedResults(i),
+                  $"Gap case {i}: Preview")
+
+            check(originalState.Invoke(),
+                  $"Gap case {i}: Preview integrity")
+
+            Dim committed As Boolean =
+                ChainManufacturingGeoWithUndo(
+                    history,
+                    sheet,
+                    a,
+                    0,
+                    tolerances(i))
+
+            check(committed = expectedResults(i),
+                  $"Gap case {i}: Commit")
+
+            If committed Then
+
+                Dim segments =
+                    a.Path.Segments.ToList()
+
+                check(segments.Count = 2,
+                      $"Gap case {i}: Segment count")
+
+                check(segments(0).EndPointD.X = 1.0R AndAlso
+                      segments(1).StartPointD.X = 1.0R + gaps(i),
+                      $"Gap case {i}: Original endpoints")
+
+                check(Not a.IsLogicallyClosed,
+                      $"Gap case {i}: Open profile")
+
+                check(history.Undo(),
+                      $"Gap case {i}: Undo")
+
+                check(originalState.Invoke(),
+                      $"Gap case {i}: Undo integrity")
+
+            Else
+
+                check(originalState.Invoke(),
+                      $"Gap case {i}: Rejection integrity")
+
+                check(history.UndoCount = 0,
+                      $"Gap case {i}: Rejection history")
+
+            End If
+
+        Next
+
+        '====================================================
+        ' Logical closure with physical gaps.
+        '====================================================
+
+        Dim gapSheet =
+            CreateChainMfgTestSheet()
+
+        Dim gapHistory As New UndoRedoHistory
+
+        Dim first =
+            CreateChainMfgTestContour(
+                1,
+                CreateChainMfgTestLine(0, 0, 1, 0))
+
+        Dim second =
+            CreateChainMfgTestContour(
+                2,
+                CreateChainMfgTestLine(
+                    1.005R, 0, 1, 1))
+
+        Dim third =
+            CreateChainMfgTestContour(
+                3,
+                CreateChainMfgTestLine(
+                    1, 1, 0, 0.005R))
+
+        AddChainMfgTestContour(gapSheet, first)
+        AddChainMfgTestContour(gapSheet, second)
+        AddChainMfgTestContour(gapSheet, third)
+
+        check(ChainManufacturingGeoWithUndo(
+                  gapHistory,
+                  gapSheet,
+                  first,
+                  0,
+                  0.01R),
+              "Physical gap closure: Chain")
+
+        check(first.IsLogicallyClosed,
+              "Physical gap closure: Logical closure")
+
+        check(Not first.Path.IsClosed,
+              "Physical gap closure: Geometrically open")
+
+        check(first.Path.Segments.Count() = 3,
+              "Physical gap closure: No added connectors")
+
+        Dim gapSegments =
+            first.Path.Segments.ToList()
+
+        If gapSegments.Count = 3 Then
+
+            check(gapSegments(0).EndPointD.X = 1.0R AndAlso
+                  gapSegments(1).StartPointD.X = 1.005R,
+                  "Physical gap closure: Internal gap retained")
+
+            check(gapSegments(2).EndPointD.Y = 0.005R,
+                  "Physical gap closure: Closing gap retained")
+
+        End If
+
+    End Sub
+
+    Private Sub RunChainMfgJunctionTests(
+    check As Action(Of Boolean, String)
+)
+
+        '====================================================
+        ' Closest candidate takes precedence over list order.
+        '====================================================
+
+        Dim sheet =
+            CreateChainMfgTestSheet()
+
+        Dim history As New UndoRedoHistory
+
+        Dim seed =
+            CreateChainMfgTestContour(
+                1,
+                CreateChainMfgTestLine(0, 0, 1, 0))
+
+        Dim farther =
+            CreateChainMfgTestContour(
+                2,
+                CreateChainMfgTestLine(
+                    1.04R, 0, 2, 0))
+
+        Dim nearer =
+            CreateChainMfgTestContour(
+                3,
+                CreateChainMfgTestLine(
+                    1.01R, 0, 1, 1))
+
+        AddChainMfgTestContour(sheet, seed)
+        AddChainMfgTestContour(sheet, farther)
+        AddChainMfgTestContour(sheet, nearer)
+
+        check(ChainManufacturingGeoWithUndo(
+                  history, sheet, seed, 0, 0.05R),
+              "Nearest candidate: Chain")
+
+        check(sheet.ManufacturingModel.ManufacturingGeometry.
+                  Contains(farther),
+              "Nearest candidate: Farther candidate remains")
+
+        check(Not sheet.ManufacturingModel.ManufacturingGeometry.
+                  Contains(nearer),
+              "Nearest candidate: Nearer candidate absorbed")
+
+        '====================================================
+        ' Equal-distance candidates use collection order.
+        '====================================================
+
+        For order As Integer = 0 To 1
+
+            sheet = CreateChainMfgTestSheet()
+            history = New UndoRedoHistory
+
+            seed =
+                CreateChainMfgTestContour(
+                    1,
+                    CreateChainMfgTestLine(0, 0, 1, 0))
+
+            Dim upper =
+                CreateChainMfgTestContour(
+                    2,
+                    CreateChainMfgTestLine(
+                        1, 0.125R, 1, 1))
+
+            Dim lower =
+                CreateChainMfgTestContour(
+                    3,
+                    CreateChainMfgTestLine(
+                        1, -0.125R, 1, -1))
+
+            AddChainMfgTestContour(sheet, seed)
+
+            Dim expected As ContourFeature =
+                If(order = 0, upper, lower)
+
+            Dim remaining As ContourFeature =
+                If(order = 0, lower, upper)
+
+            AddChainMfgTestContour(sheet, expected)
+            AddChainMfgTestContour(sheet, remaining)
+
+            check(ChainManufacturingGeoWithUndo(
+                      history, sheet, seed, 0, 0.125R),
+                  $"Equal-distance case {order}: Chain")
+
+            check(Not sheet.ManufacturingModel.ManufacturingGeometry.
+                      Contains(expected),
+                  $"Equal-distance case {order}: Expected absorption")
+
+            check(sheet.ManufacturingModel.ManufacturingGeometry.
+                      Contains(remaining),
+                  $"Equal-distance case {order}: Other candidate remains")
+
+        Next
+
+        '====================================================
+        ' Stop immediately after logical closure.
+        '====================================================
+
+        sheet = CreateChainMfgTestSheet()
+        history = New UndoRedoHistory
+
+        seed =
+            CreateChainMfgTestContour(
+                1,
+                CreateChainMfgTestLine(0, 0, 1, 0))
+
+        Dim b =
+            CreateChainMfgTestContour(
+                2,
+                CreateChainMfgTestLine(1, 0, 1, 1))
+
+        Dim c =
+            CreateChainMfgTestContour(
+                3,
+                CreateChainMfgTestLine(1, 1, 0, 0))
+
+        Dim branch =
+            CreateChainMfgTestContour(
+                4,
+                CreateChainMfgTestLine(0, 0, -1, 0))
+
+        AddChainMfgTestContour(sheet, seed)
+        AddChainMfgTestContour(sheet, b)
+        AddChainMfgTestContour(sheet, c)
+        AddChainMfgTestContour(sheet, branch)
+
+        check(ChainManufacturingGeoWithUndo(
+                  history, sheet, seed, 0, 0),
+              "Closure branch: Chain")
+
+        check(seed.IsLogicallyClosed,
+              "Closure branch: Closed")
+
+        check(seed.Path.Segments.Count() = 3,
+              "Closure branch: Expected segment count")
+
+        check(sheet.ManufacturingModel.ManufacturingGeometry.
+                  Contains(branch),
+              "Closure branch: Branch remains independent")
+
+    End Sub
+
+    Private Sub RunChainMfgEligibilityTests(
+    check As Action(Of Boolean, String)
+)
+
+        For scenario As Integer = 0 To 14
+
+            Dim sheet =
+                CreateChainMfgTestSheet()
+
+            Dim mm As MM3 =
+                sheet.ManufacturingModel
+
+            Dim history As New UndoRedoHistory
+
+            Dim seed =
+                CreateChainMfgTestContour(
+                    1,
+                    CreateChainMfgTestLine(0, 0, 1, 0))
+
+            Dim candidate =
+                CreateChainMfgTestContour(
+                    2,
+                    CreateChainMfgTestLine(1, 0, 2, 0))
+
+            Dim expected As Boolean = True
+
+            AddChainMfgTestContour(sheet, seed)
+            AddChainMfgTestContour(sheet, candidate)
+
+            Select Case scenario
+
+                Case 0
+
+                ' Identical manufacturing parameters.
+
+                Case 1
+
+                    candidate.ToolSetupMemberID = 2
+                    expected = False
+
+                Case 2
+
+                    candidate.ToolIndexAngle = 90
+                    expected = False
+
+                Case 3
+
+                    candidate.OverLap = 0.1R
+                    expected = False
+
+                Case 4
+
+                    candidate.DOff = 3
+                    expected = False
+
+                Case 5
+
+                    mm.WorkZoneAssignments.Add(
+                        New MM3WorkZoneAssignment With {
+                            .Entity = seed,
+                            .WorkZoneIndex = 0
+                        })
+
+                    mm.WorkZoneAssignments.Add(
+                        New MM3WorkZoneAssignment With {
+                            .Entity = candidate,
+                            .WorkZoneIndex = 1
+                        })
+
+                    expected = False
+
+                Case 6
+
+                    ' Same WorkZone.
+
+                    mm.WorkZoneAssignments.Add(
+                        New MM3WorkZoneAssignment With {
+                            .Entity = seed,
+                            .WorkZoneIndex = 0
+                        })
+
+                    mm.WorkZoneAssignments.Add(
+                        New MM3WorkZoneAssignment With {
+                            .Entity = candidate,
+                            .WorkZoneIndex = 0
+                        })
+
+                Case 7
+
+                    ' Missing assignment and explicit Nothing
+                    ' are both unassigned.
+
+                    mm.WorkZoneAssignments.Add(
+                        New MM3WorkZoneAssignment With {
+                            .Entity = candidate,
+                            .WorkZoneIndex = Nothing
+                        })
+
+                Case 8
+
+                    ' Equivalent effective tool orientation.
+
+                    candidate.ToolIndexAngle = 405
+
+                Case 9
+
+                    ' Protect existing independent profiles.
+
+                    Dim multiPath As New Path2D
+
+                    multiPath.Add(
+                        CreateChainMfgTestLine(1, 0, 2, 0))
+
+                    multiPath.Add(
+                        CreateChainMfgTestLine(2, 0, 2, 1))
+
+                    candidate.Path = multiPath
+
+                    expected = False
+
+                Case 10
+
+                    ' Full-circle arc is not a Chain candidate.
+
+                    Dim circlePath As New Path2D
+
+                    circlePath.Add(
+                        New ArcSegment2D(
+                            New PointD(0, 0),
+                            1.0R,
+                            0.0R,
+                            2.0R * Math.PI,
+                            False))
+
+                    candidate.Path = circlePath
+
+                    expected = False
+
+                Case 11
+
+                    Dim degeneratePath As New Path2D
+
+                    degeneratePath.Add(
+                        CreateChainMfgTestLine(1, 0, 1, 0))
+
+                    candidate.Path = degeneratePath
+
+                    expected = False
+
+                Case 12
+
+                    candidate.Path = Nothing
+
+                    expected = False
+
+                Case 13
+
+                    ' Duplicate candidate WorkZone membership.
+
+                    For i As Integer = 0 To 1
+
+                        mm.WorkZoneAssignments.Add(
+                            New MM3WorkZoneAssignment With {
+                                .Entity = candidate,
+                                .WorkZoneIndex = Nothing
+                            })
+
+                    Next
+
+                    expected = False
+
+                Case 14
+
+                    ' Assigned versus unassigned.
+
+                    mm.WorkZoneAssignments.Add(
+                        New MM3WorkZoneAssignment With {
+                            .Entity = candidate,
+                            .WorkZoneIndex = 0
+                        })
+
+                    expected = False
+
+            End Select
+
+            Dim originalState =
+                CaptureChainMfgRegressionState(sheet)
+
+            Dim result As Boolean =
+                ChainManufacturingGeoWithUndo(
+                    history, sheet, seed, 0, 0)
+
+            check(result = expected,
+                  $"Eligibility {scenario}: Result")
+
+            If result Then
+
+                check(mm.ManufacturingGeometry.Count = 1,
+                      $"Eligibility {scenario}: Feature count")
+
+                check(seed.Path.Segments.Count() = 2,
+                      $"Eligibility {scenario}: Segment count")
+
+                check(history.Undo(),
+                      $"Eligibility {scenario}: Undo")
+
+                check(originalState.Invoke(),
+                      $"Eligibility {scenario}: Undo integrity")
+
+            Else
+
+                check(originalState.Invoke(),
+                      $"Eligibility {scenario}: Rejection integrity")
+
+                check(history.UndoCount = 0,
+                      $"Eligibility {scenario}: Rejection history")
+
+            End If
+
+        Next
+
+        '====================================================
+        ' Nullable ToolIndexAngle fallback.
+        '
+        ' Use an existing ToolSetupMember when available.
+        ' Do not modify the application's tool setup data.
+        '====================================================
+
+        If AppData.ToolSetupMembers IsNot Nothing Then
+
+            Dim member =
+                AppData.ToolSetupMembers.FirstOrDefault(
+                    Function(m)
+                        Return m.ID > 0 AndAlso
+                               IsFinite(m.IndexAngle)
+                    End Function)
+
+            If member IsNot Nothing Then
+
+                Dim sheet =
+                    CreateChainMfgTestSheet()
+
+                Dim history As New UndoRedoHistory
+
+                Dim seed =
+                    CreateChainMfgTestContour(
+                        1,
+                        CreateChainMfgTestLine(0, 0, 1, 0))
+
+                Dim candidate =
+                    CreateChainMfgTestContour(
+                        2,
+                        CreateChainMfgTestLine(1, 0, 2, 0))
+
+                seed.ToolSetupMemberID = member.ID
+                candidate.ToolSetupMemberID = member.ID
+
+                seed.ToolIndexAngle = Nothing
+
+                candidate.ToolIndexAngle =
+                    member.IndexAngle
+
+                AddChainMfgTestContour(sheet, seed)
+                AddChainMfgTestContour(sheet, candidate)
+
+                check(ChainManufacturingGeoWithUndo(
+                          history, sheet, seed, 0, 0),
+                      "Nullable tool angle: Effective compatibility")
+
+                check(Not seed.ToolIndexAngle.HasValue,
+                      "Nullable tool angle: Nothing preserved")
+
+                Exit Sub
+
+            End If
+
+        End If
+
+        Debug.WriteLine(
+            "Nullable tool angle test skipped: " &
+            "No suitable ToolSetupMember available.")
+
+    End Sub
+
+    Private Sub RunChainMfgRechainTests(
+        check As Action(Of Boolean, String)
+    )
+
+        For mirrorCase As Integer = 0 To 1
+
+            Dim sheet =
+                CreateChainMfgTestSheet()
+
+            Dim part As Part = sheet.Parts(0)
+            Dim mm As MM3 = sheet.ManufacturingModel
+
+            Dim history As New UndoRedoHistory
+
+            Dim firstSegment =
+                CreateChainMfgTestLine(0, 0, 1, 0)
+
+            Dim secondSegment =
+                CreateChainMfgTestLine(1.02R, 0, 2, 0)
+
+            Dim thirdSegment =
+                CreateChainMfgTestLine(2, 0, 3, 0)
+
+            Dim fourthSegment =
+                CreateChainMfgTestLine(3, 0, 4, 0)
+
+            Dim seed =
+                CreateChainMfgTestContour(
+                    10,
+                    firstSegment,
+                    secondSegment,
+                    thirdSegment)
+
+            Dim candidate =
+                CreateChainMfgTestContour(
+                    20,
+                    fourthSegment)
+
+            AddChainMfgTestContour(
+                sheet,
+                seed,
+                0,
+                True,
+                mirrorCase = 0)
+
+            AddChainMfgTestContour(
+                sheet,
+                candidate,
+                0,
+                True)
+
+            Dim originalState =
+                CaptureChainMfgRegressionState(sheet)
+
+            Dim preparedPath As Path2D = Nothing
+
+            Dim absorbed As List(Of ContourFeature) = Nothing
+            Dim released As List(Of IPathSegment) = Nothing
+
+            Dim closed As Boolean
+
+            Dim prepared As Boolean =
+                TryPrepareManufacturingGeoChain(
+                    sheet,
+                    seed,
+                    1,
+                    0.001R,
+                    preparedPath,
+                    absorbed,
+                    released,
+                    closed)
+
+            check(prepared,
+                  $"Rechain {mirrorCase}: Preview")
+
+            check(originalState.Invoke(),
+                  $"Rechain {mirrorCase}: Preview integrity")
+
+            If Not prepared Then Continue For
+
+            check(absorbed.Count = 1 AndAlso
+                  Object.ReferenceEquals(
+                      absorbed(0), candidate),
+                  $"Rechain {mirrorCase}: Absorbed contour")
+
+            check(released.Count = 1 AndAlso
+                  Object.ReferenceEquals(
+                      released(0), firstSegment),
+                  $"Rechain {mirrorCase}: Released segment")
+
+            check(preparedPath.Segments.Count() = 3,
+                  $"Rechain {mirrorCase}: Preview segment count")
+
+            check(Not closed,
+                  $"Rechain {mirrorCase}: Open preview")
+
+            Dim committed As Boolean =
+                ChainManufacturingGeoWithUndo(
+                    history,
+                    sheet,
+                    seed,
+                    1,
+                    0.001R)
+
+            check(committed,
+                  $"Rechain {mirrorCase}: Commit")
+
+            If Not committed Then Continue For
+
+            check(mm.ManufacturingGeometry.Count = 2,
+                  $"Rechain {mirrorCase}: Feature count")
+
+            check(seed.ID = 10,
+                  $"Rechain {mirrorCase}: Seed ID")
+
+            check(Object.ReferenceEquals(
+                      mm.ManufacturingGeometry(0), seed),
+                  $"Rechain {mirrorCase}: Seed identity")
+
+            check(ChainMfgTestSameReferences(
+                      seed.Path.Segments,
+                      New IPathSegment() {
+                          secondSegment,
+                          thirdSegment,
+                          fourthSegment
+                      }),
+                  $"Rechain {mirrorCase}: Ordered traversal")
+
+            Dim releasedContour As ContourFeature =
+                DirectCast(
+                    mm.ManufacturingGeometry(1),
+                    ContourFeature)
+
+            check(releasedContour.ID = 21,
+                  $"Rechain {mirrorCase}: Released ID")
+
+            check(Object.ReferenceEquals(
+                      releasedContour.Path.Segments.First(),
+                      firstSegment),
+                  $"Rechain {mirrorCase}: Released geometry")
+
+            check(Not releasedContour.IsLogicallyClosed,
+                  $"Rechain {mirrorCase}: Released closure")
+
+            check(ChainMfgTestParametersMatch(
+                      releasedContour, seed),
+                  $"Rechain {mirrorCase}: Released parameters")
+
+            check(GetEntityWorkZoneIndex(
+                      mm, releasedContour).
+                      GetValueOrDefault(-1) = 0,
+                  $"Rechain {mirrorCase}: Released WorkZone")
+
+            check(Not mm.ManufacturingGeometry.Contains(candidate),
+                  $"Rechain {mirrorCase}: Candidate removed")
+
+            check(part.Features.Contains(seed),
+                  $"Rechain {mirrorCase}: Surviving mirror membership")
+
+            check(part.Features.Contains(releasedContour) =
+                  (mirrorCase = 0),
+                  $"Rechain {mirrorCase}: Released mirror membership")
+
+            Dim resultState =
+                CaptureChainMfgRegressionState(sheet)
+
+            check(history.UndoCount = 1,
+                  $"Rechain {mirrorCase}: History count")
+
+            check(history.Undo(),
+                  $"Rechain {mirrorCase}: Undo")
+
+            check(originalState.Invoke(),
+                  $"Rechain {mirrorCase}: Undo integrity")
+
+            check(history.Redo(),
+                  $"Rechain {mirrorCase}: Redo")
+
+            check(resultState.Invoke(),
+                  $"Rechain {mirrorCase}: Redo integrity")
+
+        Next
+
+    End Sub
+
+    Private Sub RunChainMfgMultipleUnchainTests(
+    check As Action(Of Boolean, String)
+)
+
+        Dim sheet =
+            CreateChainMfgTestSheet()
+
+        Dim mm As MM3 =
+            sheet.ManufacturingModel
+
+        Dim history As New UndoRedoHistory
+
+        Dim aSegments As IPathSegment() = {
+            CreateChainMfgTestLine(0, 0, 1, 0),
+            CreateChainMfgTestLine(1, 0, 1, 1),
+            CreateChainMfgTestLine(1, 1, 2, 1)
+        }
+
+        Dim bSegments As IPathSegment() = {
+            New ArcSegment2D(
+                New PointD(10, 10),
+                1.0R,
+                0.0R,
+                Math.PI,
+                False),
+            New ArcSegment2D(
+                New PointD(10, 10),
+                1.0R,
+                Math.PI,
+                2.0R * Math.PI,
+                False)
+        }
+
+        Dim a =
+            CreateChainMfgTestContour(
+                10, aSegments)
+
+        Dim b =
+            CreateChainMfgTestContour(
+                20, bSegments)
+
+        b.IsLogicallyClosed = True
+        b.ToolIndexAngle = 90
+        b.ToolSetupMemberID = 2
+        b.OverLap = 0.025R
+        b.DOff = 3
+
+        Dim circle =
+            CreateChainMfgTestContour(
+                30,
+                New ArcSegment2D(
+                    New PointD(20, 20),
+                    2.0R,
+                    0.0R,
+                    2.0R * Math.PI,
+                    False))
+
+        circle.IsLogicallyClosed = True
+
+        ' Deliberately differ from the requested selection order.
+
+        AddChainMfgTestContour(sheet, b, 1, True)
+        AddChainMfgTestContour(sheet, circle)
+        AddChainMfgTestContour(sheet, a, 0, True)
+
+        Dim originalState =
+            CaptureChainMfgRegressionState(sheet)
+
+        Dim committed As Boolean =
+            UnchainManufacturingGeoWithUndo(
+                history,
+                sheet,
+                New ContourFeature() {
+                    a,
+                    b,
+                    a,
+                    circle,
+                    b
+                })
+
+        check(committed,
+              "Multiple Unchain: Commit")
+
+        If Not committed Then Return
+
+        check(mm.ManufacturingGeometry.Count = 6,
+              "Multiple Unchain: Feature count")
+
+        check(history.UndoCount = 1,
+              "Multiple Unchain: Single transaction")
+
+        Dim expectedIDs As Integer() = {
+            20, 31, 30, 10, 32, 33
+        }
+
+        check(mm.ManufacturingGeometry.
+                  Select(Function(f) f.ID).
+                  SequenceEqual(expectedIDs),
+              "Multiple Unchain: ID allocation and ordering")
+
+        check(Object.ReferenceEquals(
+                  mm.ManufacturingGeometry(0), b),
+              "Multiple Unchain: B identity")
+
+        check(Object.ReferenceEquals(
+                  mm.ManufacturingGeometry(2), circle),
+              "Multiple Unchain: Circle identity")
+
+        check(Object.ReferenceEquals(
+                  mm.ManufacturingGeometry(3), a),
+              "Multiple Unchain: A identity")
+
+        check(circle.IsLogicallyClosed,
+              "Multiple Unchain: Circle closure preserved")
+
+        check(circle.Path.Segments.Count() = 1,
+              "Multiple Unchain: Circle remains independent")
+
+        check(Not a.IsLogicallyClosed AndAlso
+              Not b.IsLogicallyClosed,
+              "Multiple Unchain: Result closure")
+
+        Dim bReplacement As ContourFeature =
+            DirectCast(
+                mm.ManufacturingGeometry(1),
+                ContourFeature)
+
+        check(ChainMfgTestParametersMatch(
+                  bReplacement, b),
+              "Multiple Unchain: B process parameters")
+
+        check(Object.ReferenceEquals(
+                  bReplacement.Path.Segments.First(),
+                  bSegments(1)),
+              "Multiple Unchain: B second segment")
+
+        check(GetEntityWorkZoneIndex(
+                  mm, bReplacement).GetValueOrDefault(-1) = 1,
+              "Multiple Unchain: B replacement WorkZone")
+
+        For i As Integer = 0 To 2
+
+            Dim contour As ContourFeature =
+                DirectCast(
+                    mm.ManufacturingGeometry(3 + i),
+                    ContourFeature)
+
+            check(ChainMfgTestParametersMatch(contour, a),
+                  $"Multiple Unchain: A parameters {i}")
+
+            check(Object.ReferenceEquals(
+                      contour.Path.Segments.First(),
+                      aSegments(i)),
+                  $"Multiple Unchain: A geometry {i}")
+
+            check(GetEntityWorkZoneIndex(
+                      mm, contour).GetValueOrDefault(-1) = 0,
+                  $"Multiple Unchain: A WorkZone {i}")
+
+        Next
+
+        Dim resultState =
+            CaptureChainMfgRegressionState(sheet)
+
+        check(history.Undo(),
+              "Multiple Unchain: Undo")
+
+        check(originalState.Invoke(),
+              "Multiple Unchain: Undo integrity")
+
+        check(history.Redo(),
+              "Multiple Unchain: Redo")
+
+        check(resultState.Invoke(),
+              "Multiple Unchain: Redo integrity")
+
+    End Sub
+
+    Private Sub RunChainMfgRejectionTests(
+    check As Action(Of Boolean, String)
+)
+
+        Dim sheet =
+            CreateChainMfgTestSheet()
+
+        Dim history As New UndoRedoHistory
+
+        Dim a =
+            CreateChainMfgTestContour(
+                1,
+                CreateChainMfgTestLine(0, 0, 1, 0))
+
+        Dim b =
+            CreateChainMfgTestContour(
+                2,
+                CreateChainMfgTestLine(1, 0, 2, 0))
+
+        AddChainMfgTestContour(sheet, a)
+        AddChainMfgTestContour(sheet, b)
+
+        Dim originalState =
+            CaptureChainMfgRegressionState(sheet)
+
+        Dim invalidTolerances As Double() = {
+            -0.01R,
+            Double.NaN,
+            Double.PositiveInfinity,
+            Double.NegativeInfinity
+        }
+
+        For Each tolerance As Double In invalidTolerances
+
+            check(Not ChainManufacturingGeoWithUndo(
+                      history, sheet, a, 0, tolerance),
+                  "Invalid Gap Tolerance rejected")
+
+            check(originalState.Invoke(),
+                  "Invalid Gap Tolerance integrity")
+
+            check(history.UndoCount = 0,
+                  "Invalid Gap Tolerance history")
+
+        Next
+
+        check(Not ChainManufacturingGeoWithUndo(
+                  history, sheet, a, -1, 0),
+              "Negative seed index")
+
+        check(Not ChainManufacturingGeoWithUndo(
+                  history, sheet, a, 1, 0),
+              "Out-of-range seed index")
+
+        check(Not ChainManufacturingGeoWithUndo(
+                  history, sheet, Nothing, 0, 0),
+              "Missing seed")
+
+        Dim foreignContour =
+            CreateChainMfgTestContour(
+                3,
+                CreateChainMfgTestLine(0, 0, 1, 0))
+
+        check(Not ChainManufacturingGeoWithUndo(
+                  history, sheet, foreignContour, 0, 0),
+              "Foreign seed rejected")
+
+        check(Not UnchainManufacturingGeoWithUndo(
+                  history,
+                  sheet,
+                  New ContourFeature() {a, b}),
+              "Standalone Unchain rejection")
+
+        check(Not UnchainManufacturingGeoWithUndo(
+                  history,
+                  sheet,
+                  New ContourFeature() {foreignContour}),
+              "Foreign Unchain target rejected")
+
+        check(Not UnchainManufacturingGeoWithUndo(
+                  history,
+                  sheet,
+                  New ContourFeature() {}),
+              "Empty Unchain selection rejected")
+
+        check(originalState.Invoke(),
+              "Invalid selection integrity")
+
+        check(history.UndoCount = 0,
+              "Invalid selection history")
+
+        '====================================================
+        ' Valid operation following rejection.
+        '====================================================
+
+        check(ChainManufacturingGeoWithUndo(
+                  history, sheet, a, 0, 0),
+              "Recovery Chain")
+
+        Dim chainedState =
+            CaptureChainMfgRegressionState(sheet)
+
+        check(history.Undo(),
+              "Recovery Undo")
+
+        check(originalState.Invoke(),
+              "Recovery Undo integrity")
+
+        check(history.CanRedo,
+              "Redo available before rejection")
+
+        check(Not ChainManufacturingGeoWithUndo(
+                  history, sheet, a, -1, 0),
+              "Rejection with available Redo")
+
+        check(originalState.Invoke(),
+              "Rejection with Redo integrity")
+
+        check(history.CanRedo,
+              "Rejection preserves Redo")
+
+        check(history.Redo(),
+              "Recovery Redo")
+
+        check(chainedState.Invoke(),
+              "Recovery Redo integrity")
+
+        '====================================================
+        ' Feature ID exhaustion during Unchain.
+        '====================================================
+
+        Dim exhaustedSheet =
+            CreateChainMfgTestSheet()
+
+        Dim exhaustedHistory As New UndoRedoHistory
+
+        Dim exhausted =
+            CreateChainMfgTestContour(
+                Integer.MaxValue,
+                CreateChainMfgTestLine(0, 0, 1, 0),
+                CreateChainMfgTestLine(1, 0, 2, 0))
+
+        AddChainMfgTestContour(
+            exhaustedSheet, exhausted)
+
+        Dim exhaustedState =
+            CaptureChainMfgRegressionState(exhaustedSheet)
+
+        check(Not UnchainManufacturingGeoWithUndo(
+                  exhaustedHistory,
+                  exhaustedSheet,
+                  New ContourFeature() {exhausted}),
+              "ID exhaustion: Unchain rejection")
+
+        check(exhaustedState.Invoke(),
+              "ID exhaustion: Unchain integrity")
+
+        check(exhaustedHistory.UndoCount = 0,
+              "ID exhaustion: Unchain history")
+
+        '====================================================
+        ' Feature ID exhaustion during Rechain.
+        '====================================================
+
+        Dim rechainSheet =
+            CreateChainMfgTestSheet()
+
+        Dim rechainHistory As New UndoRedoHistory
+
+        Dim rechainSeed =
+            CreateChainMfgTestContour(
+                Integer.MaxValue,
+                CreateChainMfgTestLine(0, 0, 1, 0),
+                CreateChainMfgTestLine(1.1R, 0, 2, 0),
+                CreateChainMfgTestLine(2, 0, 3, 0))
+
+        AddChainMfgTestContour(
+            rechainSheet, rechainSeed)
+
+        Dim rechainState =
+            CaptureChainMfgRegressionState(rechainSheet)
+
+        check(Not ChainManufacturingGeoWithUndo(
+                  rechainHistory,
+                  rechainSheet,
+                  rechainSeed,
+                  1,
+                  0.001R),
+              "ID exhaustion: Rechain rejection")
+
+        check(rechainState.Invoke(),
+              "ID exhaustion: Rechain integrity")
+
+        check(rechainHistory.UndoCount = 0,
+              "ID exhaustion: Rechain history")
+
+        '====================================================
+        ' Invalid target in a multiple Unchain request.
+        ' Reject the entire operation.
+        '====================================================
+
+        Dim batchSheet =
+            CreateChainMfgTestSheet()
+
+        Dim batchHistory As New UndoRedoHistory
+
+        Dim validTarget =
+            CreateChainMfgTestContour(
+                1,
+                CreateChainMfgTestLine(0, 0, 1, 0),
+                CreateChainMfgTestLine(1, 0, 2, 0))
+
+        Dim invalidTarget =
+            CreateChainMfgTestContour(
+                2,
+                CreateChainMfgTestLine(5, 0, 6, 0),
+                CreateChainMfgTestLine(6, 0, 6, 0))
+
+        AddChainMfgTestContour(batchSheet, validTarget)
+        AddChainMfgTestContour(batchSheet, invalidTarget)
+
+        Dim batchState =
+            CaptureChainMfgRegressionState(batchSheet)
+
+        check(Not UnchainManufacturingGeoWithUndo(
+                  batchHistory,
+                  batchSheet,
+                  New ContourFeature() {
+                      validTarget, invalidTarget
+                  }),
+              "Invalid batch: Rejection")
+
+        check(batchState.Invoke(),
+              "Invalid batch: Atomic integrity")
+
+        check(batchHistory.UndoCount = 0,
+              "Invalid batch: History integrity")
+
+        check(UnchainManufacturingGeoWithUndo(
+                  batchHistory,
+                  batchSheet,
+                  New ContourFeature() {validTarget}),
+              "Invalid batch: Recovery")
+
+        check(batchHistory.Undo(),
+              "Invalid batch: Recovery Undo")
+
+        check(batchState.Invoke(),
+              "Invalid batch: Recovery integrity")
+
+    End Sub
+
+    Private Sub RunChainMfgRegressionGroup(
+    groupName As String,
+    groupTest As Action(Of Action(Of Boolean, String)),
+    ByRef totalPassed As Integer,
+    ByRef totalFailed As Integer
+)
+
+        Debug.WriteLine("")
+        Debug.WriteLine("============================================")
+        Debug.WriteLine(groupName)
+        Debug.WriteLine("============================================")
+
+        Dim passed As Integer = 0
+        Dim failed As Integer = 0
+
+        Dim check As Action(Of Boolean, String) =
+            Sub(condition As Boolean, description As String)
+
+                If condition Then
+
+                    passed += 1
+
+                Else
+
+                    failed += 1
+
+                    Debug.WriteLine(
+                        "FAIL: " & description)
+
+                End If
+
+            End Sub
+
+        Try
+
+            groupTest.Invoke(check)
+
+        Catch ex As Exception
+
+            failed += 1
+
+            Debug.WriteLine(
+                "UNEXPECTED EXCEPTION: " & ex.ToString())
+
+        End Try
+
+        totalPassed += passed
+        totalFailed += failed
+
+        Debug.WriteLine("--------------------------------------------")
+        Debug.WriteLine($"GROUP PASSED: {passed}")
+        Debug.WriteLine($"GROUP FAILED: {failed}")
+        Debug.WriteLine($"GROUP TOTAL:  {passed + failed}")
+        Debug.WriteLine("============================================")
+
+    End Sub
+
+    Public Sub TestManufacturingGeoChainUnchainRegression()
+
+        Dim totalPassed As Integer = 0
+        Dim totalFailed As Integer = 0
+
+        RunChainMfgRegressionGroup(
+            "MANUFACTURINGGEO CHAIN GROUP A - OPEN PROFILES",
+            Sub(check)
+                RunChainMfgTraversalMatrix(False, check)
+            End Sub,
+            totalPassed,
+            totalFailed)
+
+        RunChainMfgRegressionGroup(
+            "MANUFACTURINGGEO CHAIN GROUP B - CLOSED LINE/ARC PROFILES",
+            Sub(check)
+                RunChainMfgTraversalMatrix(True, check)
+            End Sub,
+            totalPassed,
+            totalFailed)
+
+        RunChainMfgRegressionGroup(
+            "MANUFACTURINGGEO CHAIN GROUP C - GAP TOLERANCE",
+            AddressOf RunChainMfgGapToleranceTests,
+            totalPassed,
+            totalFailed)
+
+        RunChainMfgRegressionGroup(
+            "MANUFACTURINGGEO CHAIN GROUP D - JUNCTION SELECTION",
+            AddressOf RunChainMfgJunctionTests,
+            totalPassed,
+            totalFailed)
+
+        RunChainMfgRegressionGroup(
+            "MANUFACTURINGGEO CHAIN GROUP E - CANDIDATE ELIGIBILITY",
+            AddressOf RunChainMfgEligibilityTests,
+            totalPassed,
+            totalFailed)
+
+        RunChainMfgRegressionGroup(
+            "MANUFACTURINGGEO CHAIN GROUP F - RECHAIN",
+            AddressOf RunChainMfgRechainTests,
+            totalPassed,
+            totalFailed)
+
+        RunChainMfgRegressionGroup(
+            "MANUFACTURINGGEO CHAIN GROUP G - MULTIPLE UNCHAIN",
+            AddressOf RunChainMfgMultipleUnchainTests,
+            totalPassed,
+            totalFailed)
+
+        RunChainMfgRegressionGroup(
+            "MANUFACTURINGGEO CHAIN GROUP H - REJECTION INTEGRITY",
+            AddressOf RunChainMfgRejectionTests,
+            totalPassed,
+            totalFailed)
+
+        Debug.WriteLine("")
+        Debug.WriteLine("============================================")
+        Debug.WriteLine(
+            "MANUFACTURINGGEO CHAIN / UNCHAIN REGRESSION SUMMARY")
+        Debug.WriteLine("============================================")
+        Debug.WriteLine($"TOTAL PASSED: {totalPassed}")
+        Debug.WriteLine($"TOTAL FAILED: {totalFailed}")
+        Debug.WriteLine($"TOTAL CHECKS: {totalPassed + totalFailed}")
+        Debug.WriteLine("============================================")
+
+    End Sub
+
+    Private Function GetEntityWorkZoneIndex(
+    mm As MM3,
+    entity As isSelectable
+) As Integer?
+
+        If mm Is Nothing OrElse
+           entity Is Nothing OrElse
+           mm.WorkZoneAssignments Is Nothing Then
+
+            Return Nothing
+
+        End If
+
+        Dim assignment As MM3WorkZoneAssignment =
+            mm.WorkZoneAssignments.FirstOrDefault(
+                Function(a) a IsNot Nothing AndAlso
+                            Object.ReferenceEquals(a.Entity, entity))
+
+        If assignment Is Nothing Then
+            Return Nothing
+        End If
+
+        Return assignment.WorkZoneIndex
+
+    End Function
+
+    Public Function UnchainGeometryWithUndo(
+        history As UndoRedoHistory,
+        sheet As JobSheet,
+        requestedPartProfiles As IEnumerable(Of GeoProfile),
+        requestedManufacturingContours As IEnumerable(Of ContourFeature)
+    ) As Boolean
+
+        If history Is Nothing OrElse
+           history.IsBusy OrElse
+           sheet Is Nothing Then
+
+            Return False
+
+        End If
+
+        Dim partRequests As List(Of GeoProfile) =
+            If(requestedPartProfiles Is Nothing,
+               New List(Of GeoProfile),
+               requestedPartProfiles.ToList())
+
+        Dim manufacturingRequests As List(Of ContourFeature) =
+            If(requestedManufacturingContours Is Nothing,
+               New List(Of ContourFeature),
+               requestedManufacturingContours.ToList())
+
+        '====================================================
+        ' No requested profiles.
+        '====================================================
+
+        If partRequests.Count = 0 AndAlso
+           manufacturingRequests.Count = 0 Then
+
+            Return False
+
+        End If
+
+        '====================================================
+        ' PartGeo only.
+        '====================================================
+
+        If manufacturingRequests.Count = 0 Then
+
+            Return UnchainPartGeoWithUndo(
+                history,
+                sheet,
+                partRequests)
+
+        End If
+
+        '====================================================
+        ' ManufacturingGeo only.
+        '====================================================
+
+        If partRequests.Count = 0 Then
+
+            Return UnchainManufacturingGeoWithUndo(
+                history,
+                sheet,
+                manufacturingRequests)
+
+        End If
+
+        '====================================================
+        ' Mixed-domain operation.
+        '
+        ' Prepare and validate BOTH domains before allowing
+        ' either domain to modify the production model.
+        '====================================================
+
+        Dim preparedPartProfiles As List(Of GeoProfile) =
+            Nothing
+
+        Dim directionEntities As List(Of GeoEntity) =
+            Nothing
+
+        If Not TryPreparePartGeoUnchain(
+            sheet,
+            partRequests,
+            preparedPartProfiles,
+            directionEntities) Then
+
+            Return False
+
+        End If
+
+        Dim preparedManufacturingContours _
+            As List(Of ContourFeature) = Nothing
+
+        If Not TryPrepareManufacturingGeoUnchain(
+            sheet,
+            manufacturingRequests,
+            preparedManufacturingContours) Then
+
+            Return False
+
+        End If
+
+        Dim part As Part = sheet.Parts(0)
+
+        Dim mm As MM3 =
+            sheet.ManufacturingModel
+
+        '====================================================
+        ' Capture both original domain states.
+        '====================================================
+
+        Dim restoreOriginalPart As Func(Of Boolean) =
+            CaptureChainPartState(
+                sheet,
+                directionEntities)
+
+        Dim restoreOriginalManufacturing As Func(Of Boolean) =
+            CaptureChainManufacturingState(
+                part,
+                mm)
+
+        Dim restoreOriginal As Func(Of Boolean) =
+            Function()
+
+                Dim partRestored As Boolean =
+                    restoreOriginalPart.Invoke()
+
+                Dim manufacturingRestored As Boolean =
+                    restoreOriginalManufacturing.Invoke()
+
+                Return partRestored AndAlso
+                       manufacturingRestored
+
+            End Function
+
+        '====================================================
+        ' Use a private temporary history for the individual
+        ' transactions.
+        '
+        ' Neither individual transaction is published to
+        ' the operator's model edit history.
+        '====================================================
+
+        Dim temporaryHistory As New UndoRedoHistory
+
+        Dim committed As Boolean = False
+
+        Try
+
+            If Not UnchainPartGeoWithUndo(
+                temporaryHistory,
+                sheet,
+                preparedPartProfiles) Then
+
+                Return False
+
+            End If
+
+            If Not UnchainManufacturingGeoWithUndo(
+                temporaryHistory,
+                sheet,
+                preparedManufacturingContours) Then
+
+                Return False
+
+            End If
+
+            '================================================
+            ' Capture the combined successful result.
+            '================================================
+
+            Dim restoreResultPart As Func(Of Boolean) =
+                CaptureChainPartState(
+                    sheet,
+                    directionEntities)
+
+            Dim restoreResultManufacturing As Func(Of Boolean) =
+                CaptureChainManufacturingState(
+                    part,
+                    mm)
+
+            Dim restoreResult As Func(Of Boolean) =
+                Function()
+
+                    Dim partRestored As Boolean =
+                        restoreResultPart.Invoke()
+
+                    Dim manufacturingRestored As Boolean =
+                        restoreResultManufacturing.Invoke()
+
+                    Return partRestored AndAlso
+                           manufacturingRestored
+
+                End Function
+
+            '================================================
+            ' Publish exactly one operator history entry.
+            '================================================
+
+            committed =
+                history.RecordAppliedEdit(
+                    "Unchain",
+                    restoreOriginal,
+                    restoreResult)
+
+            Return committed
+
+        Finally
+
+            If Not committed Then
+
+                restoreOriginal.Invoke()
+
+            End If
+
+        End Try
+
+    End Function
+
+    Public Function CanUnchainGeometry(
+        sheet As JobSheet,
+        requestedPartProfiles As IEnumerable(Of GeoProfile),
+        requestedManufacturingContours As IEnumerable(Of ContourFeature)
+    ) As Boolean
+
+        If sheet Is Nothing Then Return False
+
+        Dim partRequests As List(Of GeoProfile) =
+            If(requestedPartProfiles Is Nothing,
+               New List(Of GeoProfile),
+               requestedPartProfiles.ToList())
+
+        Dim manufacturingRequests As List(Of ContourFeature) =
+            If(requestedManufacturingContours Is Nothing,
+               New List(Of ContourFeature),
+               requestedManufacturingContours.ToList())
+
+        If partRequests.Count = 0 AndAlso
+           manufacturingRequests.Count = 0 Then
+
+            Return False
+
+        End If
+
+        If partRequests.Count > 0 Then
+
+            Dim preparedProfiles As List(Of GeoProfile) =
+                Nothing
+
+            Dim directionEntities As List(Of GeoEntity) =
+                Nothing
+
+            If Not TryPreparePartGeoUnchain(
+                sheet,
+                partRequests,
+                preparedProfiles,
+                directionEntities) Then
+
+                Return False
+
+            End If
+
+        End If
+
+        If manufacturingRequests.Count > 0 Then
+
+            Dim preparedContours As List(Of ContourFeature) =
+                Nothing
+
+            If Not TryPrepareManufacturingGeoUnchain(
+                sheet,
+                manufacturingRequests,
+                preparedContours) Then
+
+                Return False
+
+            End If
+
+            Dim requiredCount As Long = 0
+
+            For Each contour As ContourFeature In preparedContours
+
+                requiredCount +=
+                    contour.Path.Segments.Count() - 1
+
+                If requiredCount > Integer.MaxValue Then
+                    Return False
+                End If
+
+            Next
+
+            Dim firstID As Integer
+
+            If Not TryAllocateChainManufacturingIDs(
+                sheet.Parts(0),
+                sheet.ManufacturingModel,
+                CInt(requiredCount),
+                firstID) Then
+
+                Return False
+
+            End If
+
+        End If
+
+        Return True
+
+    End Function
+
+    Private Sub RunMixedGeoUnchainTests(
+        check As Action(Of Boolean, String)
+    )
+
+        For scenario As Integer = 0 To 2
+
+            For mirrorCase As Integer = 0 To 1
+
+                Dim context As String =
+                    $"Mixed Unchain {scenario}, Mirror={mirrorCase}"
+
+                Dim sheet As JobSheet =
+                    CreateChainMfgTestSheet(
+                        mirrorCase = 1)
+
+                Dim part As Part =
+                    sheet.Parts(0)
+
+                Dim mm As MM3 =
+                    sheet.ManufacturingModel
+
+                Dim history As New UndoRedoHistory
+
+                Dim layer As New Layer With {
+                    .ID = 1,
+                    .Name = "Mixed Unchain Test",
+                    .Visible = True
+                }
+
+                part.Layers.Add(layer)
+
+                '================================================
+                ' PartGeo profile with a reversed traversal
+                ' segment.
+                '================================================
+
+                Dim a As New GeoLine With {
+                    .StartPoint = New GeoPoint With {
+                        .X = 0,
+                        .Y = 0
+                    },
+                    .EndPoint = New GeoPoint With {
+                        .X = 1,
+                        .Y = 0
+                    },
+                    .Association = layer
+                }
+
+                Dim b As New GeoLine With {
+                    .StartPoint = New GeoPoint With {
+                        .X = 2,
+                        .Y = 0
+                    },
+                    .EndPoint = New GeoPoint With {
+                        .X = 1,
+                        .Y = 0
+                    },
+                    .Association = layer
+                }
+
+                Dim originalBStart As GeoPoint =
+                    b.StartPoint
+
+                Dim originalBEnd As GeoPoint =
+                    b.EndPoint
+
+                part.Geometry.Add(a)
+                part.Geometry.Add(b)
+
+                Dim profile As New GeoProfile With {
+                    .ID = 1,
+                    .IsClosed = False,
+                    .SignedArea = 0.0R
+                }
+
+                profile.Entities.AddRange(
+                    New GeoEntity() {a, b})
+
+                profile.Segments.Add(
+                    New GeoProfileSegment With {
+                        .Entity = a,
+                        .Reversed = False
+                    })
+
+                profile.Segments.Add(
+                    New GeoProfileSegment With {
+                        .Entity = b,
+                        .Reversed = True
+                    })
+
+                part.GeoProfiles.Add(profile)
+
+                '================================================
+                ' ManufacturingGeo profile.
+                '================================================
+
+                Dim featureID As Integer =
+                    If(scenario = 2,
+                       Integer.MaxValue,
+                       10)
+
+                Dim secondSegment As IPathSegment =
+                    If(scenario = 1,
+                       CreateChainMfgTestLine(
+                           11, 0, 11, 0),
+                       CreateChainMfgTestLine(
+                           11, 0, 12, 0))
+
+                Dim contour As ContourFeature =
+                    CreateChainMfgTestContour(
+                        featureID,
+                        CreateChainMfgTestLine(
+                            10, 0, 11, 0),
+                        secondSegment)
+
+                AddChainMfgTestContour(
+                    sheet, contour, 0, True)
+
+                Dim partRequests As GeoProfile() = {
+                    profile
+                }
+
+                Dim manufacturingRequests As ContourFeature() = {
+                    contour
+                }
+
+                Dim originalState =
+                    CaptureChainMfgRegressionState(sheet)
+
+                Dim expectedResult As Boolean =
+                    scenario = 0
+
+                '================================================
+                ' Validate the complete request.
+                '================================================
+
+                check(
+                    CanUnchainGeometry(
+                        sheet,
+                        partRequests,
+                        manufacturingRequests) = expectedResult,
+                    context & ": Validation")
+
+                check(originalState.Invoke(),
+                      context & ": Validation integrity")
+
+                '================================================
+                ' Execute the combined transaction.
+                '================================================
+
+                Dim committed As Boolean =
+                    UnchainGeometryWithUndo(
+                        history,
+                        sheet,
+                        partRequests,
+                        manufacturingRequests)
+
+                check(committed = expectedResult,
+                      context & ": Transaction result")
+
+                If committed Then
+
+                    check(part.GeoProfiles.Count = 0,
+                          context & ": PartGeo Unchain")
+
+                    check(part.Geometry.Count = 2,
+                          context & ": PartGeo geometry count")
+
+                    check(Object.ReferenceEquals(
+                              b.StartPoint,
+                              originalBEnd) AndAlso
+                          Object.ReferenceEquals(
+                              b.EndPoint,
+                              originalBStart),
+                          context & ": PartGeo reversal")
+
+                    check(mm.ManufacturingGeometry.Count = 2,
+                          context & ": ManufacturingGeo Unchain")
+
+                    check(contour.Path.Segments.Count() = 1,
+                          context & ": Original contour retained")
+
+                    check(mm.WorkZoneAssignments.Count = 2,
+                          context & ": WorkZone assignments")
+
+                    check(history.UndoCount = 1,
+                          context & ": Single history transaction")
+
+                    Dim resultState =
+                        CaptureChainMfgRegressionState(sheet)
+
+                    check(history.Undo(),
+                          context & ": Undo")
+
+                    check(originalState.Invoke(),
+                          context & ": Undo structural integrity")
+
+                    check(Object.ReferenceEquals(
+                              b.StartPoint,
+                              originalBStart) AndAlso
+                          Object.ReferenceEquals(
+                              b.EndPoint,
+                              originalBEnd),
+                          context & ": Undo native direction")
+
+                    check(history.Redo(),
+                          context & ": Redo")
+
+                    check(resultState.Invoke(),
+                          context & ": Redo structural integrity")
+
+                    check(Object.ReferenceEquals(
+                              b.StartPoint,
+                              originalBEnd) AndAlso
+                          Object.ReferenceEquals(
+                              b.EndPoint,
+                              originalBStart),
+                          context & ": Redo native direction")
+
+                Else
+
+                    '============================================
+                    ' Scenario 1:
+                    ' Invalid ManufacturingGeo must prevent
+                    ' the entire transaction.
+                    '
+                    ' Scenario 2:
+                    ' ManufacturingGeo ID exhaustion causes
+                    ' rejection following PartGeo modification.
+                    '
+                    ' Both scenarios must preserve both domains.
+                    '============================================
+
+                    check(originalState.Invoke(),
+                          context & ": Rejection structural integrity")
+
+                    check(Object.ReferenceEquals(
+                              b.StartPoint,
+                              originalBStart) AndAlso
+                          Object.ReferenceEquals(
+                              b.EndPoint,
+                              originalBEnd),
+                          context & ": Rejection native direction")
+
+                    check(part.GeoProfiles.Count = 1 AndAlso
+                          Object.ReferenceEquals(
+                              part.GeoProfiles(0), profile),
+                          context & ": Rejection profile identity")
+
+                    check(profile.Segments.Count = 2 AndAlso
+                          profile.Segments(1).Reversed,
+                          context & ": Rejection traversal integrity")
+
+                    check(history.UndoCount = 0,
+                          context & ": Rejection history")
+
+                End If
+
+            Next
+
+        Next
+
+        Debug.WriteLine("CONFIGURATIONS: 6")
+
+    End Sub
+
+
+    Public Sub TestMixedGeoUnchainRegression()
+
+        Dim totalPassed As Integer = 0
+        Dim totalFailed As Integer = 0
+
+        RunChainMfgRegressionGroup(
+            "MIXED PARTGEO / MANUFACTURINGGEO UNCHAIN",
+            AddressOf RunMixedGeoUnchainTests,
+            totalPassed,
+            totalFailed)
+
+        Debug.WriteLine("")
+        Debug.WriteLine("============================================")
+        Debug.WriteLine("MIXED UNCHAIN REGRESSION SUMMARY")
+        Debug.WriteLine("============================================")
+        Debug.WriteLine($"TOTAL PASSED: {totalPassed}")
+        Debug.WriteLine($"TOTAL FAILED: {totalFailed}")
+        Debug.WriteLine($"TOTAL CHECKS: {totalPassed + totalFailed}")
+        Debug.WriteLine("============================================")
 
     End Sub
 
