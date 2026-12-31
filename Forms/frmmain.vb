@@ -6615,7 +6615,6 @@ Public Class frmMain
 
     End Sub
 
-
     Private Sub DrawContourFeature(
     contour As ContourFeature,
     g As Graphics,
@@ -6638,11 +6637,10 @@ Public Class frmMain
         End If
 
         Dim toolMember = AppData.ToolSetupMembers.
-    FirstOrDefault(
-        Function(m) m.ID = contour.ToolSetupMemberID)
+        FirstOrDefault(
+            Function(m) m.ID = contour.ToolSetupMemberID)
 
-        If toolMember Is Nothing Then Exit Sub '
-
+        If toolMember Is Nothing Then Exit Sub
 
         Dim drawColor As Color = tool.Color
         Dim drawWidth As Single = 2.0F
@@ -6655,94 +6653,115 @@ Public Class frmMain
 
             drawColor = Color.Red
 
-        ElseIf contour.IsHovered OrElse _entityListHover.Contains(contour) Then
+        ElseIf contour.IsHovered OrElse
+        _entityListHover.Contains(contour) Then
 
             drawColor = Color.Red
 
         End If
 
-        Using pen As New Pen(drawColor, drawWidth)
+        '--------------------------------------------
+        ' Resolve contour-level display properties.
+        '--------------------------------------------
 
-            pen.DashStyle = Drawing2D.DashStyle.Dash
-
-            For Each segment As IPathSegment In contour.Path.Segments
-
-                ' Draw ManufacturingGeo arc centerline.
-                Dim arc As ArcSegment2D =
-    TryCast(segment, ArcSegment2D)
-
-                If arc IsNot Nothing Then
-
-                    DrawArcCenterline(
-        g,
-        arc.CenterD.X,
-        arc.CenterD.Y,
-        arc.Radius,
-        arc.StartAngle,
-        arc.EndAngle,
-        arc.IsClockwise,
-        vt,
-        panelHeight,
-        pen)
-
-                    ' Draw the physical punch outline at the arc start.
-                    Using toolPen As New Pen(drawColor, drawWidth)
-
-                        toolPen.DashStyle = Drawing2D.DashStyle.Solid
-
-                        Dim indexAngle As Double =
+        Dim indexAngle As Double =
         If(contour.ToolIndexAngle.HasValue,
            contour.ToolIndexAngle.Value,
            toolMember.IndexAngle)
 
-                        DrawToolCuttingProfile(
-        g,
-        shape,
-        arc.StartPointD.X,
-        arc.StartPointD.Y,
-        indexAngle,
-        vt,
-        panelHeight,
-        toolPen)
+        Dim showNibbleHits As Boolean =
+        BarShowNibbleHits.Checked
 
-                    End Using
+        Dim isFirstSegment As Boolean = True
 
-                    Continue For
+        Using pen As New Pen(drawColor, drawWidth)
 
-                End If
+            pen.DashStyle = Drawing2D.DashStyle.Dash
 
-                ' Existing ManufacturingGeo line rendering.
-                If segment.SegmentType <> PathSegmentType.Line Then
-                    Continue For
-                End If
+            Using toolPen As New Pen(drawColor, drawWidth)
 
-                Dim p1 As PointF = WorldToScreen(
-                segment.StartPoint.X,
-                segment.StartPoint.Y,
-                vt,
-                panelHeight)
+                toolPen.DashStyle =
+                Drawing2D.DashStyle.Solid
 
-                Dim p2 As PointF = WorldToScreen(
-                segment.EndPoint.X,
-                segment.EndPoint.Y,
-                vt,
-                panelHeight)
+                For Each segment As IPathSegment In contour.Path.Segments
 
-                g.DrawLine(pen, p1, p2)
+                    '--------------------------------------------
+                    ' Draw the tool outline at the contour start,
+                    ' or preserve existing nibble hit rendering.
+                    '--------------------------------------------
 
-                ' Draw the physical punch outline at the
-                ' starting position of the tool-center path.
-                ' Draw the physical punch outline as a solid line.
-                Using toolPen As New Pen(drawColor, drawWidth)
+                    Dim drawPunchOutline As Boolean =
+                    isFirstSegment OrElse showNibbleHits
 
-                    toolPen.DashStyle = Drawing2D.DashStyle.Solid
+                    isFirstSegment = False
 
-                    Dim indexAngle As Double =
-                        If(contour.ToolIndexAngle.HasValue,
-                           contour.ToolIndexAngle.Value,
-                           toolMember.IndexAngle)
+                    '--------------------------------------------
+                    ' ManufacturingGeo arc.
+                    '--------------------------------------------
 
-                    DrawManufacturingLinePunchOutlines(
+                    Dim arc As ArcSegment2D =
+                    TryCast(segment, ArcSegment2D)
+
+                    If arc IsNot Nothing Then
+
+                        DrawArcCenterline(
+                        g,
+                        arc.CenterD.X,
+                        arc.CenterD.Y,
+                        arc.Radius,
+                        arc.StartAngle,
+                        arc.EndAngle,
+                        arc.IsClockwise,
+                        vt,
+                        panelHeight,
+                        pen)
+
+                        If drawPunchOutline Then
+
+                            DrawToolCuttingProfile(
+                            g,
+                            shape,
+                            arc.StartPointD.X,
+                            arc.StartPointD.Y,
+                            indexAngle,
+                            vt,
+                            panelHeight,
+                            toolPen)
+
+                        End If
+
+                        Continue For
+
+                    End If
+
+                    '--------------------------------------------
+                    ' ManufacturingGeo line.
+                    '--------------------------------------------
+
+                    If segment.SegmentType <>
+                    PathSegmentType.Line Then
+
+                        Continue For
+
+                    End If
+
+                    Dim p1 As PointF = WorldToScreen(
+                    segment.StartPoint.X,
+                    segment.StartPoint.Y,
+                    vt,
+                    panelHeight)
+
+                    Dim p2 As PointF = WorldToScreen(
+                    segment.EndPoint.X,
+                    segment.EndPoint.Y,
+                    vt,
+                    panelHeight)
+
+                    g.DrawLine(pen, p1, p2)
+
+                    If drawPunchOutline Then
+
+                        DrawManufacturingLinePunchOutlines(
                         g,
                         contour,
                         shape,
@@ -6753,15 +6772,15 @@ Public Class frmMain
                         panelHeight,
                         toolPen)
 
-                End Using
+                    End If
 
-            Next
+                Next
+
+            End Using
 
         End Using
 
-
     End Sub
-
     Private Sub DrawManufacturingLinePunchOutlines(
     g As Graphics,
     contour As ContourFeature,
